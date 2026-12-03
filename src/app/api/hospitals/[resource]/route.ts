@@ -56,6 +56,22 @@ export async function GET(
   const { resource } = await context.params;
   await connectDB();
 
+  const kycProtectedGet = [
+    "departments",
+    "branches",
+    "doctors",
+    "investigations",
+    "health-packages",
+    "booking-requests",
+    "service-requests",
+    "withdraw",
+    "withdraw-instruction",
+  ];
+  if (kycProtectedGet.includes(resource)) {
+    const kycErr = await requireHospitalKyc(hospital);
+    if (kycErr) return kycErr;
+  }
+
   if (resource === "dashboard") {
     const [
       wallet,
@@ -238,6 +254,22 @@ export async function POST(
   if (!hospital) return apiError("Unauthenticated", null, 401);
   const { resource } = await context.params;
   await connectDB();
+
+  const kycProtectedGet = [
+    "departments",
+    "branches",
+    "doctors",
+    "investigations",
+    "health-packages",
+    "booking-requests",
+    "service-requests",
+    "withdraw",
+    "withdraw-instruction",
+  ];
+  if (kycProtectedGet.includes(resource)) {
+    const kycErr = await requireHospitalKyc(hospital);
+    if (kycErr) return kycErr;
+  }
 
   const kycProtected = [
     "departments",

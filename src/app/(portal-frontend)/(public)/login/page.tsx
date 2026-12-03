@@ -11,6 +11,7 @@ export default async function UserLoginPage() {
       initialTab="login"
       registrationEnabled={Boolean(settings.user_registration)}
       agreePolicy={Boolean(settings.agree_policy)}
+      securePassword={Boolean(settings.secure_password)}
     />
   );
 }

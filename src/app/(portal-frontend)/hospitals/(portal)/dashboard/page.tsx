@@ -78,7 +78,7 @@ export default function HospitalDashboardPage() {
             height={350}
             series={[{ name: "Booking Revenue", data: data?.monthly || Array(12).fill(0) }]}
             options={{
-              colors: ["#637DFE"],
+              colors: ["#FFFFFF"],
               plotOptions: { bar: { borderRadius: 10, columnWidth: "45%" } },
               dataLabels: { enabled: false },
               xaxis: {

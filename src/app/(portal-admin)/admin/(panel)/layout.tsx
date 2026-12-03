@@ -3,10 +3,14 @@ import { connectDB } from "@/lib/db/mongoose";
 import {
   AdminNotification,
   AdminRole,
+  AdminRolePermission,
+  Language,
   UserSupportTicket,
 } from "@/lib/models";
-import { getAuthenticatedAdmin } from "@/lib/auth/helpers";
+import { getAuthenticatedAdmin, isSuperAdmin } from "@/lib/auth/helpers";
+import { getSession } from "@/lib/auth/session";
 import { getBasicSettings } from "@/lib/data/site-data";
+import { DEFAULT_LANGUAGES } from "@/lib/data/defaults";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { SupportTicketConst } from "@/lib/constants";
 import AdminShell from "@/components/admin/AdminShell";
@@ -18,16 +22,41 @@ export default async function AdminPanelLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const admin = await getAuthenticatedAdmin();
+  const admin = await getAuthenticatedAdmin(undefined, { allowUnverified2FA: true });
   if (!admin) redirect("/admin/login");
 
+  const session = await getSession("admin");
+  if (admin.two_factor_status && session && !session.twoFactorPassed) {
+    redirect("/admin/authorize/google-2fa");
+  }
+
   await connectDB();
-  const [settings, roles, pendingTickets, notifications] = await Promise.all([
-    getBasicSettings(),
-    AdminRole.find({ _id: { $in: admin.role_ids || [] } }).lean(),
-    UserSupportTicket.countDocuments({ status: SupportTicketConst.PENDING }),
-    AdminNotification.find().sort({ createdAt: -1 }).limit(12).lean(),
-  ]);
+  const [settings, roles, superFlag, rolePerms, pendingTickets, notifications, dbLangs] =
+    await Promise.all([
+      getBasicSettings(),
+      AdminRole.find({ _id: { $in: admin.role_ids || [] } }).lean(),
+      isSuperAdmin(admin),
+      admin.role_ids?.length
+        ? AdminRolePermission.find({
+            admin_role_id: { $in: admin.role_ids },
+            status: true,
+          }).lean()
+        : Promise.resolve([]),
+      UserSupportTicket.countDocuments({ status: SupportTicketConst.PENDING }),
+      AdminNotification.find().sort({ createdAt: -1 }).limit(12).lean(),
+      Language.find().sort({ createdAt: 1 }).lean(),
+    ]);
+
+  const allowedRoutes: string[] | null = superFlag
+    ? null
+    : Array.from(
+        new Set(rolePerms.flatMap((p) => (p.permissions || []).map((x) => x.route)))
+      );
+
+  const langList =
+    dbLangs.length > 0
+      ? dbLangs.map((l) => ({ code: l.code, name: l.name }))
+      : DEFAULT_LANGUAGES.map((l) => ({ code: l.code, name: l.name }));
 
   return (
     <AdminShell
@@ -41,6 +70,8 @@ export default async function AdminPanelLayout({
       siteName={settings.site_name}
       webVersion={settings.web_version || "1.0.0"}
       pendingTickets={pendingTickets}
+      allowedRoutes={allowedRoutes}
+      languages={langList}
       notifications={notifications.map((n) => ({
         _id: n._id.toString(),
         title: String(n.message?.title || "Admin Notice"),

@@ -214,6 +214,87 @@ export default function PortalAdminLayout({
           color: #ffffff !important;
           background-color: #7367f0;
         }
+        /* Complete Dark Mode parity for cards, tables, forms & collapsed sidebar */
+        @media only screen and (min-width: 1200px) {
+          body.dark-version .sidebar.active {
+            width: 65px !important;
+          }
+          body.dark-version .sidebar.active:hover {
+            width: 220px !important;
+          }
+          body.dark-version.dark-sidebar .sidebar.active {
+            width: 60px !important;
+          }
+          body.dark-version.dark-sidebar .sidebar.active:hover {
+            width: 225px !important;
+          }
+        }
+        body.dark-version .navbar-wrapper {
+          background: #313844 !important;
+        }
+        body.dark-version.dark-topbar .navbar-wrapper {
+          background: #f1f1f1 !important;
+        }
+        body.dark-version.dark-topbar .dashboard-title-part {
+          background-color: #f1f1f1 !important;
+        }
+        body.dark-version.dark-topbar .dashboard-title-part .title,
+        body.dark-version.dark-topbar .dashboard-title-part p,
+        body.dark-version.dark-topbar .dashboard-title-part .dashboard-path,
+        body.dark-version.dark-topbar .header-top .title,
+        body.dark-version.dark-topbar .header-top .sub-title {
+          color: #343a40 !important;
+        }
+        body.dark-version .bg-white,
+        body.dark-version .custom-card.bg-white,
+        body.dark-version .booking-details-log.bg-white,
+        body.dark-version .card.bg-white {
+          background-color: #313844 !important;
+          color: #f7f7f7 !important;
+          border-color: #3a4250 !important;
+        }
+        body.dark-version .bg-light,
+        body.dark-version form.bg-light,
+        body.dark-version div.bg-light {
+          background-color: #282e38 !important;
+          color: #f7f7f7 !important;
+          border-color: #3a4250 !important;
+        }
+        body.dark-version .border,
+        body.dark-version .border-top,
+        body.dark-version .border-bottom {
+          border-color: #3a4250 !important;
+        }
+        body.dark-version .text-dark {
+          color: #f7f7f7 !important;
+        }
+        body.dark-version .text-muted {
+          color: #9097a7 !important;
+        }
+        body.dark-version input.form--control,
+        body.dark-version select.form--control,
+        body.dark-version textarea.form--control,
+        body.dark-version .form-control,
+        body.dark-version .form-select {
+          background-color: #282e38 !important;
+          color: #f7f7f7 !important;
+          border-color: #3a4250 !important;
+        }
+        body.dark-version .list-group-item {
+          background-color: #282e38 !important;
+          color: #d0d5df !important;
+          border-color: #3a4250 !important;
+        }
+        body.dark-version .table,
+        body.dark-version .table th,
+        body.dark-version .table td {
+          color: #d0d5df !important;
+          border-color: #3a4250 !important;
+          background-color: transparent !important;
+        }
+        body.dark-version .settings-sidebar-area {
+          color: #f7f7f7 !important;
+        }
         /* Mobile hamburger drawer overlay stacking & prevent input zoom */
         @media only screen and (max-width: 1199px) {
           .body-overlay.active {

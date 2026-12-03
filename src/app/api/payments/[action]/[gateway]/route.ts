@@ -42,6 +42,25 @@ async function parseRequestParams(req: NextRequest): Promise<Record<string, stri
   return out;
 }
 
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+async function resolveTempPayment(token: string) {
+  if (!token) return null;
+  let rec = await TemporaryData.findOne({ identifier: token });
+  if (rec) return rec;
+  if (token.length >= 20) {
+    rec = await TemporaryData.findOne({
+      $or: [
+        { "data.response.reference": token },
+        { identifier: { $regex: `^${escapeRegex(token)}` } },
+      ],
+    });
+  }
+  return rec;
+}
+
 async function handlePaymentAction(
   req: NextRequest,
   context: { params: Promise<{ action: string; gateway: string }> }
@@ -49,9 +68,23 @@ async function handlePaymentAction(
   const { action, gateway } = await context.params;
   await connectDB();
   const params = await parseRequestParams(req);
-  const token = params.token || params.tx_ref || params.tran_id || params.PAYMENT_ID || params.order_id || "";
+  const rawToken =
+    params.token ||
+    params.tx_ref ||
+    params.tran_id ||
+    params.PAYMENT_ID ||
+    params.order_id ||
+    params.reference ||
+    params.trxref ||
+    "";
+  const resolvedTemp = await resolveTempPayment(rawToken);
+  const token = resolvedTemp?.identifier || rawToken;
   const isApp = params["r-source"] === "APP";
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+  const appUrl = (
+    req.nextUrl.origin ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    "https://medicsonlineng.vercel.app"
+  ).replace(/\/+$/, "");
 
   // 1. Cancel handler
   if (action === "cancel") {
@@ -157,7 +190,7 @@ async function handlePaymentAction(
   // 4. Success redirect return (/api/payments/success/[gateway])
   if (action === "success") {
     try {
-      const tempData = await TemporaryData.findOne({ identifier: token });
+      const tempData = resolvedTemp || (await resolveTempPayment(token));
       if (!tempData) {
         const existing = await DoctorBooking.findOne({ callback_ref: token });
         if (existing) {

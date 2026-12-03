@@ -617,14 +617,19 @@ export async function GET(
   return apiError("Unsupported admin GET resource.", null, 404);
 }
 
+function revalidateAll() {
+  revalidateTag("site-data");
+  revalidateTag("i18n");
+  revalidatePath("/", "layout");
+}
+
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ resource: string }> }
 ) {
   const res = await handleAdminPost(req, context);
   if (res.ok) {
-    revalidateTag("site-data");
-    revalidateTag("i18n");
+    revalidateAll();
   }
   return res;
 }
@@ -676,7 +681,7 @@ async function handleAdminPost(
         }
       }
       await BasicSettings.findOneAndUpdate({}, update, { upsert: true });
-      revalidatePath("/", "layout");
+      revalidateAll();
       return apiSuccess("Image assets updated!", update);
     }
 
@@ -1439,7 +1444,7 @@ async function handleAdminPost(
       return apiSuccess("SEO settings updated!");
     }
     await BasicSettings.findOneAndUpdate({}, body.data || body, { upsert: true });
-    revalidatePath("/", "layout");
+    revalidateAll();
     return apiSuccess("Basic settings updated!");
   }
 
@@ -1610,7 +1615,7 @@ async function handleAdminPost(
       },
       { upsert: true }
     );
-    revalidatePath("/", "layout");
+    revalidateAll();
     return apiSuccess("System maintenance settings updated!");
   }
 
@@ -1642,7 +1647,7 @@ async function handleAdminPost(
       { key, value: body.value || {}, status: true },
       { upsert: true }
     );
-    revalidatePath("/", "layout");
+    revalidateAll();
     return apiSuccess("Section content saved!");
   }
 
@@ -1734,7 +1739,7 @@ async function handleAdminPost(
       ext.shortcode = body.shortcode as typeof ext.shortcode;
     }
     await ext.save();
-    revalidatePath("/", "layout");
+    revalidateAll();
     return apiSuccess("Extension updated!");
   }
 
@@ -1847,6 +1852,19 @@ async function handleAdminPost(
         input_fields: body.input_fields,
         last_edit_by: admin._id,
       });
+      if (Array.isArray(body.currencies)) {
+        for (const c of body.currencies as Array<Record<string, unknown>>) {
+          if (c._id) {
+            await PaymentGatewayCurrency.findByIdAndUpdate(c._id, {
+              min_limit: Number(c.min_limit || 0),
+              max_limit: Number(c.max_limit || 0),
+              fixed_charge: Number(c.fixed_charge || 0),
+              percent_charge: Number(c.percent_charge || 0),
+              rate: Number(c.rate || 1),
+            });
+          }
+        }
+      }
       return apiSuccess("Manual payout gateway updated!");
     }
     if (op === "delete") {
@@ -1936,7 +1954,7 @@ async function handleAdminPost(
       },
       { upsert: true }
     );
-    revalidatePath("/", "layout");
+    revalidateAll();
     return apiSuccess("GDPR cookie settings updated!");
   }
 

@@ -209,39 +209,62 @@ export async function recordLoginLog(
 
 // --- Route Guards (Server Components & Route Handlers) ---
 export async function getAuthenticatedUser(
-  req?: NextRequest
+  req?: NextRequest,
+  options?: { allowUnverified2FA?: boolean }
 ): Promise<IUser | null> {
   let session = req
     ? await getSessionFromRequest(req, "user")
     : await getSession("user");
+  let isBearer = false;
   if (!session && req) {
     session = await verifyApiBearerToken(req, "user");
+    isBearer = Boolean(session);
   }
   if (!session) return null;
   await connectDB();
   const user = await User.findById(session.id);
   if (!user || !user.status || user.deleted_at) return null;
+  if (
+    !options?.allowUnverified2FA &&
+    !isBearer &&
+    user.two_factor_status &&
+    !session.twoFactorPassed
+  ) {
+    return null;
+  }
   return user;
 }
 
 export async function getAuthenticatedHospital(
-  req?: NextRequest
+  req?: NextRequest,
+  options?: { allowUnverified2FA?: boolean }
 ): Promise<IHospital | null> {
   let session = req
     ? await getSessionFromRequest(req, "hospital")
     : await getSession("hospital");
+  let isBearer = false;
   if (!session && req) {
     session = await verifyApiBearerToken(req, "hospital");
+    isBearer = Boolean(session);
   }
   if (!session) return null;
   await connectDB();
   const hospital = await Hospital.findById(session.id);
   if (!hospital || !hospital.status || hospital.deleted_at) return null;
+  if (
+    !options?.allowUnverified2FA &&
+    !isBearer &&
+    hospital.two_factor_status &&
+    !session.twoFactorPassed
+  ) {
+    return null;
+  }
   return hospital;
 }
 
 export async function getAuthenticatedAdmin(
-  req?: NextRequest
+  req?: NextRequest,
+  options?: { allowUnverified2FA?: boolean }
 ): Promise<IAdmin | null> {
   const session = req
     ? await getSessionFromRequest(req, "admin")
@@ -250,6 +273,13 @@ export async function getAuthenticatedAdmin(
   await connectDB();
   const admin = await Admin.findById(session.id);
   if (!admin || !admin.status) return null;
+  if (
+    !options?.allowUnverified2FA &&
+    admin.two_factor_status &&
+    !session.twoFactorPassed
+  ) {
+    return null;
+  }
   return admin;
 }
 

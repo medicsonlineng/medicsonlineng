@@ -4,6 +4,7 @@ import {
   generateRandomToken,
   getAuthenticatedUser,
 } from "@/lib/auth/helpers";
+import { getSession } from "@/lib/auth/session";
 import { getBasicSettings } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { UserAuthorization, UserNotification } from "@/lib/models";
@@ -25,8 +26,13 @@ export default async function UserPortalLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await getAuthenticatedUser();
+  const user = await getAuthenticatedUser(undefined, { allowUnverified2FA: true });
   if (!user) redirect("/login");
+
+  const session = await getSession("user");
+  if (user.two_factor_status && session && !session.twoFactorPassed) {
+    redirect("/authorize/google-2fa");
+  }
 
   const [settings, notifs] = await Promise.all([
     getBasicSettings(),
@@ -56,24 +62,43 @@ export default async function UserPortalLayout({
     redirect(`/authorize/mail/${authRec.token}`);
   }
 
+  const primary = settings.base_color || "#637DFE";
+  const secondary = settings.secondary_color || "#203499";
+
   return (
-    <PortalDashboardShell
-      portal="user"
-      logoUrl={getPublicAssetUrl(settings.site_logo, "image-assets")}
-      favLogoUrl={getPublicAssetUrl(settings.site_fav, "image-assets")}
-      avatarUrl={getPublicAssetUrl(user.image, "user-profile")}
-      profileHref="/user/profile"
-      supportHref="/user/support-ticket"
-      supportHeading="Need Help?"
-      navItems={USER_NAV}
-      notifications={notifs.map((n) => ({
-        _id: n._id.toString(),
-        title: String(n.message?.title || "Notification"),
-        subtitle: `${String(n.message?.doctor || "")} ${String(n.message?.success || "")}`.trim(),
-        time: new Date(n.createdAt).toLocaleDateString(),
-      }))}
+    <div
+      className="user-theme-root"
+      style={
+        {
+          "--primary-color": primary,
+          "--secondary-color": secondary,
+        } as React.CSSProperties
+      }
     >
-      {children}
-    </PortalDashboardShell>
+      <style>{`
+        :root {
+          --primary-color: ${primary};
+          --secondary-color: ${secondary};
+        }
+      `}</style>
+      <PortalDashboardShell
+        portal="user"
+        logoUrl={getPublicAssetUrl(settings.site_logo, "image-assets")}
+        favLogoUrl={getPublicAssetUrl(settings.site_fav, "image-assets")}
+        avatarUrl={getPublicAssetUrl(user.image, "user-profile")}
+        profileHref="/user/profile"
+        supportHref="/user/support-ticket"
+        supportHeading="Need Help?"
+        navItems={USER_NAV}
+        notifications={notifs.map((n) => ({
+          _id: n._id.toString(),
+          title: String(n.message?.title || "Notification"),
+          subtitle: `${String(n.message?.doctor || "")} ${String(n.message?.success || "")}`.trim(),
+          time: new Date(n.createdAt).toLocaleDateString(),
+        }))}
+      >
+        {children}
+      </PortalDashboardShell>
+    </div>
   );
 }

@@ -32,7 +32,7 @@ export async function GET(
 ) {
   const { action } = await context.params;
   if (action === "me") {
-    const admin = await getAuthenticatedAdmin(req);
+    const admin = await getAuthenticatedAdmin(req, { allowUnverified2FA: true });
     if (!admin) return apiError("Unauthenticated", null, 401);
     const plain = admin.toObject();
     return apiSuccess("Authenticated", {
@@ -177,7 +177,7 @@ export async function POST(
   }
 
   if (action === "2fa-verify") {
-    const admin = await getAuthenticatedAdmin(req);
+    const admin = await getAuthenticatedAdmin(req, { allowUnverified2FA: true });
     if (!admin) return apiError("Unauthenticated", null, 401);
     const code = String(body.code || "").trim();
     if (!admin.two_factor_secret || !verifyTwoFactorCode(admin.two_factor_secret, code)) {

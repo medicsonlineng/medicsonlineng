@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import ConfirmModal from "@/components/shared/ConfirmModal";
 import { useI18n } from "@/components/shared/I18nContext";
@@ -13,8 +13,21 @@ interface NavItem {
   icon: string;
 }
 
+const HOSPITAL_KYC_GATED_PATHS = [
+  "/hospitals/booking-request",
+  "/hospitals/home-service-request",
+  "/hospitals/withdraw-money",
+  "/hospitals/department",
+  "/hospitals/branch",
+  "/hospitals/doctor",
+  "/hospitals/investigation",
+  "/hospitals/health-package",
+];
+
 export default function PortalDashboardShell({
   portal,
+  kycRequired = false,
+  kycPending = false,
   logoUrl,
   favLogoUrl,
   avatarUrl,
@@ -26,6 +39,8 @@ export default function PortalDashboardShell({
   children,
 }: {
   portal: "user" | "hospital";
+  kycRequired?: boolean;
+  kycPending?: boolean;
   logoUrl: string;
   favLogoUrl: string;
   avatarUrl: string;
@@ -43,6 +58,22 @@ export default function PortalDashboardShell({
   const [notifOpen, setNotifOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+
+  useEffect(() => {
+    if (portal === "hospital" && kycRequired) {
+      const gated = HOSPITAL_KYC_GATED_PATHS.some(
+        (p) => pathname === p || pathname.startsWith(`${p}/`)
+      );
+      if (gated) {
+        toast.warning(
+          kycPending
+            ? t("Your KYC information is pending. Please wait for admin confirmation.")
+            : t("Please verify your KYC information before any action.")
+        );
+        router.replace("/hospitals/authorize/kyc");
+      }
+    }
+  }, [portal, kycRequired, kycPending, pathname, router, t]);
 
   const handleLogout = async () => {
     setLoggingOut(true);

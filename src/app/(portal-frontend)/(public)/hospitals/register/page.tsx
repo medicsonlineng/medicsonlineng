@@ -11,6 +11,7 @@ export default async function HospitalRegisterPage() {
       initialTab="register"
       registrationEnabled={Boolean(settings.hospital_registration)}
       agreePolicy={Boolean(settings.hospital_agree_policy)}
+      securePassword={Boolean(settings.hospital_secure_password)}
     />
   );
 }

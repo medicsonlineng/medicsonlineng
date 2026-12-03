@@ -142,6 +142,7 @@ export async function initiateOnlineBookingPayment(params: {
   userEmail: string;
   userName: string;
   source?: "WEB" | "APP";
+  appOrigin?: string;
 }): Promise<InitiateOnlinePaymentResult> {
   await connectDB();
   const tempBooking = await BookingTempData.findOne({ uuid: params.bookingTempUuid });
@@ -163,6 +164,23 @@ export async function initiateOnlineBookingPayment(params: {
   const totalCharge = Number(bData.total_charge || 0);
   const gatewayPayable = Number((gwCurrency.rate * payablePrice).toFixed(2));
 
+  if (
+    gwCurrency.min_limit > 0 &&
+    gatewayPayable < gwCurrency.min_limit
+  ) {
+    throw new Error(
+      `Minimum payment for ${gwCurrency.currency_code} is ${gwCurrency.min_limit} ${gwCurrency.currency_code}.`
+    );
+  }
+  if (
+    gwCurrency.max_limit > 0 &&
+    gatewayPayable > gwCurrency.max_limit
+  ) {
+    throw new Error(
+      `Maximum payment for ${gwCurrency.currency_code} is ${gwCurrency.max_limit} ${gwCurrency.currency_code}.`
+    );
+  }
+
   const doctor = await Doctor.findById(tempBooking.doctor_id);
   if (!doctor) throw new Error("Doctor not found.");
 
@@ -172,7 +190,11 @@ export async function initiateOnlineBookingPayment(params: {
     currency_id: defaultCur._id,
   });
 
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+  const appUrl = (
+    params.appOrigin ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    "https://medicsonlineng.vercel.app"
+  ).replace(/\/+$/, "");
   const token = generateRandomToken(60);
   const rSource = params.source === "APP" ? "&r-source=APP" : "";
   const successUrl = `${appUrl}/api/payments/success/${gateway.alias}?token=${token}${rSource}`;

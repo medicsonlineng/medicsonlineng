@@ -750,6 +750,7 @@ async function handleV1(
         userEmail: user.email,
         userName: `${user.firstname} ${user.lastname || ""}`.trim(),
         source: "APP",
+        appOrigin: req.nextUrl.origin,
       });
       return apiSuccess("Online payment initialized.", res);
     }

@@ -373,7 +373,7 @@ function AdminCareInner() {
       {tab === "permissions" && (
         <div>
           <div className="mb-3" style={{ maxWidth: "320px" }}>
-            <label className="small fw-bold">Select Role</label>
+            <label className="small fw-bold">Assign Permission Page / Task (Select Role)</label>
             <select
               className="form--control"
               value={permRoleId}

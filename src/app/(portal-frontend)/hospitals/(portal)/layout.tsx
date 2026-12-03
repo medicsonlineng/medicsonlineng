@@ -4,6 +4,7 @@ import {
   generateRandomToken,
   getAuthenticatedHospital,
 } from "@/lib/auth/helpers";
+import { getSession } from "@/lib/auth/session";
 import { getBasicSettings } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { DoctorBooking, HospitalAuthorization } from "@/lib/models";
@@ -31,8 +32,13 @@ export default async function HospitalPortalLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const hospital = await getAuthenticatedHospital();
+  const hospital = await getAuthenticatedHospital(undefined, { allowUnverified2FA: true });
   if (!hospital) redirect("/hospitals/login");
+
+  const session = await getSession("hospital");
+  if (hospital.two_factor_status && session && !session.twoFactorPassed) {
+    redirect("/hospitals/authorize/google-2fa");
+  }
 
   const [settings, recentBookings] = await Promise.all([
     getBasicSettings(),
@@ -67,17 +73,31 @@ export default async function HospitalPortalLayout({
 
   const hPrimary = settings.hospital_base_color || "#7A5FFF";
   const hSecondary = settings.hospital_secondary_color || "#552DD3";
+  const kycRequired = Boolean(
+    settings.hospital_kyc_verification && hospital.kyc_verified !== 1
+  );
+  const kycPending = hospital.kyc_verified === 2;
 
   return (
-    <>
+    <div
+      className="hospital-theme-root"
+      style={
+        {
+          "--primary-color": hPrimary,
+          "--secondary-color": hSecondary,
+        } as React.CSSProperties
+      }
+    >
       <style>{`
-        :root {
-          --primary-color: ${hPrimary};
-          --secondary-color: ${hSecondary};
+        :root, .hospital-theme-root {
+          --primary-color: ${hPrimary} !important;
+          --secondary-color: ${hSecondary} !important;
         }
       `}</style>
       <PortalDashboardShell
         portal="hospital"
+        kycRequired={kycRequired}
+        kycPending={kycPending}
         logoUrl={getPublicAssetUrl(settings.hospital_site_logo, "image-assets")}
         favLogoUrl={getPublicAssetUrl(settings.hospital_site_fav, "image-assets")}
         avatarUrl={getPublicAssetUrl(hospital.image, "hospital-profile")}
@@ -94,6 +114,6 @@ export default async function HospitalPortalLayout({
       >
         {children}
       </PortalDashboardShell>
-    </>
+    </div>
   );
 }

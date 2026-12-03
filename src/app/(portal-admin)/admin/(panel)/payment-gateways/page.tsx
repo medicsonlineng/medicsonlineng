@@ -110,6 +110,7 @@ function AdminPaymentGatewaysInner() {
               name: editing.name,
               desc: editing.desc,
               input_fields: editing.input_fields,
+              currencies: editCurrencies,
             }
       ),
     });
@@ -309,6 +310,102 @@ function AdminPaymentGatewaysInner() {
                 <div className="col-12">
                   <label className="small fw-bold">Instructions (HTML)</label>
                   <textarea className="form--control" value={editing.desc || ""} onChange={(e) => setEditing({ ...editing, desc: e.target.value })} />
+                </div>
+                {editCurrencies.length > 0 && (
+                  <div className="col-12 mt-2">
+                    <strong className="small d-block mb-2">Payout Currency Limits &amp; Charges</strong>
+                    {editCurrencies.map((c, idx) => (
+                      <div key={c._id} className="row g-2 mb-2 p-2 bg-white border rounded align-items-end">
+                        <div className="col-md-2 fw-bold small">{c.currency_code} ({c.currency_symbol})</div>
+                        <div className="col-md-2"><label className="small">Rate</label><input type="number" step="any" className="form--control py-1" value={c.rate} onChange={(e) => { const n = [...editCurrencies]; n[idx] = { ...c, rate: Number(e.target.value) }; setEditCurrencies(n); }} /></div>
+                        <div className="col-md-2"><label className="small">Min Limit</label><input type="number" step="any" className="form--control py-1" value={c.min_limit} onChange={(e) => { const n = [...editCurrencies]; n[idx] = { ...c, min_limit: Number(e.target.value) }; setEditCurrencies(n); }} /></div>
+                        <div className="col-md-2"><label className="small">Max Limit</label><input type="number" step="any" className="form--control py-1" value={c.max_limit} onChange={(e) => { const n = [...editCurrencies]; n[idx] = { ...c, max_limit: Number(e.target.value) }; setEditCurrencies(n); }} /></div>
+                        <div className="col-md-2"><label className="small">Fixed Chg</label><input type="number" step="any" className="form--control py-1" value={c.fixed_charge} onChange={(e) => { const n = [...editCurrencies]; n[idx] = { ...c, fixed_charge: Number(e.target.value) }; setEditCurrencies(n); }} /></div>
+                        <div className="col-md-2"><label className="small">% Charge</label><input type="number" step="any" className="form--control py-1" value={c.percent_charge} onChange={(e) => { const n = [...editCurrencies]; n[idx] = { ...c, percent_charge: Number(e.target.value) }; setEditCurrencies(n); }} /></div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="col-12 mt-2">
+                  <div className="d-flex justify-content-between align-items-center mb-2">
+                    <strong className="small">Payout Form Fields</strong>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-primary"
+                      onClick={() =>
+                        setEditing({
+                          ...editing,
+                          input_fields: [
+                            ...(editing.input_fields || []),
+                            { label: "Field Label", name: `field_${(editing.input_fields || []).length + 1}`, type: "text", required: true },
+                          ],
+                        })
+                      }
+                    >
+                      + Add Field
+                    </button>
+                  </div>
+                  {(editing.input_fields || []).map((f, idx) => (
+                    <div key={idx} className="row g-2 mb-2 p-2 bg-white border rounded align-items-end">
+                      <div className="col-md-4">
+                        <label className="small">Label</label>
+                        <input
+                          className="form--control py-1"
+                          value={f.label}
+                          onChange={(e) => {
+                            const next = [...(editing.input_fields || [])];
+                            const lbl = e.target.value;
+                            next[idx] = { ...f, label: lbl, name: lbl.toLowerCase().replace(/[^a-z0-9]+/g, "_") };
+                            setEditing({ ...editing, input_fields: next });
+                          }}
+                        />
+                      </div>
+                      <div className="col-md-3">
+                        <label className="small">Type</label>
+                        <select
+                          className="form--control py-1"
+                          value={f.type || "text"}
+                          onChange={(e) => {
+                            const next = [...(editing.input_fields || [])];
+                            next[idx] = { ...f, type: e.target.value };
+                            setEditing({ ...editing, input_fields: next });
+                          }}
+                        >
+                          <option value="text">Text</option>
+                          <option value="textarea">Textarea</option>
+                          <option value="file">File</option>
+                        </select>
+                      </div>
+                      <div className="col-md-3">
+                        <label className="small d-flex align-items-center gap-1">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(f.required)}
+                            onChange={(e) => {
+                              const next = [...(editing.input_fields || [])];
+                              next[idx] = { ...f, required: e.target.checked };
+                              setEditing({ ...editing, input_fields: next });
+                            }}
+                          />
+                          Required
+                        </label>
+                      </div>
+                      <div className="col-md-2">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn--danger w-100"
+                          onClick={() =>
+                            setEditing({
+                              ...editing,
+                              input_fields: (editing.input_fields || []).filter((_, j) => j !== idx),
+                            })
+                          }
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </>
             )}

@@ -208,6 +208,31 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
   },
 ];
 
+const HREF_PERM_MAP: Record<string, string> = {
+  "/admin/dashboard": "admin.dashboard",
+  "/admin/currency": "admin.currency.index",
+  "/admin/trx-settings": "admin.trx.settings.index",
+  "/admin/booking-log": "admin.booking.log.index",
+  "/admin/money-out": "admin.money.out.index",
+  "/admin/users": "admin.users.index",
+  "/admin/hospitals": "admin.hospitals.index",
+  "/admin/admins": "admin.admins.index",
+  "/admin/web-settings": "admin.web.settings.basic.settings",
+  "/admin/app-settings": "admin.app.settings.splash.screen",
+  "/admin/languages": "admin.languages.index",
+  "/admin/system-maintenance": "admin.system.maintenance.index",
+  "/admin/setup-email": "admin.setup.email.config",
+  "/admin/setup-sections": "admin.setup.sections.section",
+  "/admin/payment-gateways": "admin.payment.gateway.view",
+  "/admin/crypto-assets": "admin.crypto.assets.index",
+  "/admin/push-notification": "admin.push.notification.config",
+  "/admin/subscribers": "admin.subscriber.index",
+  "/admin/contact-messages": "admin.contact.messages.index",
+  "/admin/cookie": "admin.cookie.index",
+  "/admin/server-info": "admin.server.info.index",
+  "/admin/support-ticket": "admin.support.ticket.index",
+};
+
 interface AdminShellProps {
   logoUrl: string;
   favUrl: string;
@@ -219,6 +244,8 @@ interface AdminShellProps {
   siteName: string;
   webVersion: string;
   pendingTickets: number;
+  allowedRoutes?: string[] | null;
+  languages?: Array<{ code: string; name: string }>;
   notifications: Array<{ _id: string; title: string; time: string }>;
   children: React.ReactNode;
 }
@@ -234,12 +261,14 @@ export default function AdminShell({
   siteName,
   webVersion,
   pendingTickets,
+  allowedRoutes = null,
+  languages = [{ code: "en", name: "English" }],
   notifications,
   children,
 }: AdminShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { t, dir } = useI18n();
+  const { t, dir, locale, switchLanguage } = useI18n();
   const [sidebarActive, setSidebarActive] = useState(false);
   const [openDropdowns, setOpenDropdowns] = useState<Record<string, boolean>>({});
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -335,10 +364,10 @@ export default function AdminShell({
         }}
       />
 
-      {/* Right Settings Drawer (240px slide-in) */}
+      {/* Right Settings Drawer (240px slide-in matching PHP right-settings.blade.php) */}
       <div className={`settings-sidebar-area ${settingsOpen ? "active" : ""}`}>
         <div className="settings-sidebar-header d-flex justify-content-between align-items-center p-3 border-bottom">
-          <h5 className="title mb-0">Settings</h5>
+          <h5 className="title mb-0">{t("Settings")}</h5>
           <button
             type="button"
             className="btn btn-sm border-0 bg-transparent"
@@ -348,13 +377,34 @@ export default function AdminShell({
           </button>
         </div>
         <div className="settings-sidebar-body p-3">
+          {languages.length > 0 && (
+            <div className="language-area mb-3">
+              <h5 className="title">{t("Language")}</h5>
+              <div className="radio-wrapper">
+                {languages.map((lang) => (
+                  <div key={lang.code} className="radio-item">
+                    <input
+                      type="radio"
+                      id={`admin-lang-${lang.code}`}
+                      value={lang.code}
+                      name="admin_lang_switch"
+                      checked={locale === lang.code}
+                      onChange={() => switchLanguage(lang.code)}
+                    />
+                    <label htmlFor={`admin-lang-${lang.code}`}>{lang.name}</label>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {[
-            { label: "Dark Mode", value: darkMode, set: setDarkMode },
-            { label: "Light Topbar", value: lightTopbar, set: setLightTopbar },
-            { label: "Dark Sidebar", value: darkSidebar, set: setDarkSidebar },
-            { label: "Dark Min Sidebar", value: darkMinSidebar, set: setDarkMinSidebar },
+            { sectionTitle: "Layout Mode", label: "Dark Mode", value: darkMode, set: setDarkMode },
+            { sectionTitle: "Topbar Color", label: "Light Mode", value: lightTopbar, set: setLightTopbar },
+            { sectionTitle: "Sidebar Color", label: "Dark Mode", value: darkSidebar, set: setDarkSidebar },
+            { sectionTitle: "Min Sidebar Color", label: "Dark Mode", value: darkMinSidebar, set: setDarkMinSidebar },
             {
-              label: "RTL Direction",
+              sectionTitle: "Direction",
+              label: "RTL Support",
               value: rtlDir,
               set: (val: boolean) => {
                 setRtlDir(val);
@@ -362,14 +412,29 @@ export default function AdminShell({
               },
             },
           ].map((item) => (
-            <div key={item.label} className="d-flex justify-content-between align-items-center mb-3">
-              <span className="small fw-semibold">{t(item.label)}</span>
-              <input
-                type="checkbox"
-                checked={item.value}
-                onChange={(e) => item.set(e.target.checked)}
-                style={{ width: "18px", height: "18px", cursor: "pointer" }}
-              />
+            <div key={item.sectionTitle} className="layout-area">
+              <h5 className="title">{t(item.sectionTitle)}</h5>
+              <div className="layout-wrapper">
+                <div className="layout-content">
+                  <span>{t(item.label)}</span>
+                </div>
+                <div className="layout-tab">
+                  <span
+                    className={`layout-tab-switcher ${item.value ? "active" : ""}`}
+                    role="switch"
+                    aria-checked={item.value}
+                    tabIndex={0}
+                    style={{ cursor: "pointer" }}
+                    onClick={() => item.set(!item.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        item.set(!item.value);
+                      }
+                    }}
+                  />
+                </div>
+              </div>
             </div>
           ))}
         </div>
@@ -638,21 +703,33 @@ export default function AdminShell({
           <div className="sidebar-menu-wrapper">
             <ul className="sidebar-menu">
               {SIDEBAR_GROUPS.map((group, gIdx) => {
+                const isHrefAllowed = (href: string) => {
+                  if (!allowedRoutes) return true;
+                  const base = href.split("?")[0];
+                  const permKey = HREF_PERM_MAP[base];
+                  if (!permKey || permKey === "admin.dashboard") return true;
+                  return allowedRoutes.includes(permKey);
+                };
                 const qLower = searchTerm.toLowerCase();
                 const filtered = group.items
                   .map((item) => {
-                    if (!searchTerm) return item;
-                    const selfMatch = item.label.toLowerCase().includes(qLower);
-                    if (selfMatch) return item;
                     if (item.children) {
-                      const matchedChildren = item.children.filter((c) =>
+                      const permittedChildren = item.children.filter((c) => isHrefAllowed(c.href));
+                      if (permittedChildren.length === 0) return null;
+                      if (!searchTerm) return { ...item, children: permittedChildren };
+                      const selfMatch = item.label.toLowerCase().includes(qLower);
+                      if (selfMatch) return { ...item, children: permittedChildren };
+                      const matchedChildren = permittedChildren.filter((c) =>
                         c.label.toLowerCase().includes(qLower)
                       );
                       if (matchedChildren.length > 0) {
                         return { ...item, children: matchedChildren };
                       }
+                      return null;
                     }
-                    return null;
+                    if (item.href && !isHrefAllowed(item.href)) return null;
+                    if (!searchTerm) return item;
+                    return item.label.toLowerCase().includes(qLower) ? item : null;
                   })
                   .filter(Boolean) as SidebarEntry[];
 

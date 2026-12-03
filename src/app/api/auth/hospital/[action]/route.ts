@@ -44,7 +44,7 @@ export async function GET(
 ) {
   const { action } = await context.params;
   if (action === "me") {
-    const hospital = await getAuthenticatedHospital(req);
+    const hospital = await getAuthenticatedHospital(req, { allowUnverified2FA: true });
     if (!hospital) return apiError("Unauthenticated", null, 401);
     const plain = hospital.toObject();
     return apiSuccess("Authenticated", {
@@ -466,7 +466,7 @@ export async function POST(
   }
 
   if (action === "2fa-verify") {
-    const hospital = await getAuthenticatedHospital(req);
+    const hospital = await getAuthenticatedHospital(req, { allowUnverified2FA: true });
     if (!hospital) return apiError("Unauthenticated", null, 401);
     const code = String(body.code || "").trim();
     if (!hospital.two_factor_secret || !verifyTwoFactorCode(hospital.two_factor_secret, code)) {

@@ -164,6 +164,7 @@ export async function PUT(req: NextRequest) {
         userEmail: user.email,
         userName: `${user.firstname} ${user.lastname || ""}`.trim(),
         source: "WEB",
+        appOrigin: req.nextUrl.origin,
       });
       return apiSuccess("Redirecting to payment gateway...", result);
     } catch (err) {

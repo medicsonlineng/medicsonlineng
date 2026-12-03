@@ -12,11 +12,13 @@ export function PortalLoginRegisterClient({
   initialTab = "login",
   registrationEnabled = true,
   agreePolicy = false,
+  securePassword = false,
 }: {
   portal: "user" | "hospital";
   initialTab?: "login" | "register";
   registrationEnabled?: boolean;
   agreePolicy?: boolean;
+  securePassword?: boolean;
 }) {
   const router = useRouter();
   const { t } = useI18n();
@@ -138,13 +140,20 @@ export function PortalLoginRegisterClient({
                 )}
 
                 {!registrationEnabled && (
-                  <div className="form-hader d-flex justify-content-between">
-                    <div className="login-button" style={{ width: "100%" }}>
-                      <button type="button" className="btn login-btn active w-100">
-                        {t("Login")}
-                      </button>
+                  <>
+                    <div className="form-hader d-flex justify-content-between">
+                      <div className="login-button" style={{ width: "100%" }}>
+                        <button type="button" className="btn login-btn active w-100">
+                          {t("Login")}
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                    {initialTab === "register" && (
+                      <div className="alert alert-warning small mt-3 mb-0">
+                        {t("Registration Option Currently Off")}
+                      </div>
+                    )}
+                  </>
                 )}
 
                 {tab === "login" ? (
@@ -272,6 +281,11 @@ export function PortalLoginRegisterClient({
                           >
                             <i className={`fa ${showPass ? "fa-eye" : "fa-eye-slash"}`} aria-hidden="true" />
                           </a>
+                          {securePassword && (
+                            <small className="text-muted d-block mt-1" style={{ fontSize: "11px" }}>
+                              {t("Min 8 chars with uppercase, lowercase, number & symbol.")}
+                            </small>
+                          )}
                         </div>
                         {agreePolicy && (
                           <div className="col-lg-12 form-group">

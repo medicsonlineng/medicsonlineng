@@ -39,7 +39,7 @@ export async function GET(
 ) {
   const { action } = await context.params;
   if (action === "me") {
-    const user = await getAuthenticatedUser(req);
+    const user = await getAuthenticatedUser(req, { allowUnverified2FA: true });
     if (!user) return apiError("Unauthenticated", null, 401);
     const plain = user.toObject();
     return apiSuccess("Authenticated", {
@@ -390,7 +390,7 @@ export async function POST(
   }
 
   if (action === "2fa-verify") {
-    const user = await getAuthenticatedUser(req);
+    const user = await getAuthenticatedUser(req, { allowUnverified2FA: true });
     if (!user) return apiError("Unauthenticated", null, 401);
     const code = String(body.code || "").trim();
     if (!user.two_factor_secret || !verifyTwoFactorCode(user.two_factor_secret, code)) {

@@ -301,7 +301,28 @@ function AdminUsersInner() {
               <h5 className="mb-0">User Details — @{selected.username}</h5>
               <small className="text-muted">Total Bookings: {bookingsCount}</small>
             </div>
-            <button type="button" className="btn btn-sm btn--secondary" onClick={() => setSelected(null)}>Close</button>
+            <div className="d-flex gap-2">
+              <button
+                type="button"
+                className="btn btn-sm btn--primary"
+                onClick={async () => {
+                  const res = await fetch("/api/auth/admin/impersonate", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ type: "user", username: selected.username }),
+                  });
+                  const json = await res.json();
+                  if (res.ok && json?.data?.redirect) {
+                    window.open(json.data.redirect, "_blank");
+                  } else {
+                    toast.error(json?.message?.error?.[0] || "Could not login as user.");
+                  }
+                }}
+              >
+                <i className="las la-sign-in-alt me-1" /> Login as User
+              </button>
+              <button type="button" className="btn btn-sm btn--secondary" onClick={() => setSelected(null)}>Close</button>
+            </div>
           </div>
           <form onSubmit={updateUser} className="row g-3 mb-4">
             <div className="col-md-4">
