@@ -62,7 +62,7 @@ export default function AdminSupportTicketsPage() {
                     <td>{t.subject}</td>
                     <td><span className={badge.class}>{badge.value}</span></td>
                     <td>
-                      <Link href={`/admin/support-ticket/${t.token}`} className="btn btn-sm btn-primary">
+                      <Link href={`/admin/support-ticket/${t.token}`} className="btn btn-sm btn--base">
                         Open Chat
                       </Link>
                     </td>

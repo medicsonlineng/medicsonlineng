@@ -61,10 +61,10 @@ export default function ConfirmModal({
           <div className="d-flex justify-content-end gap-2">
             <button
               type="button"
-              className="btn btn--dark"
+              className="btn btn--info"
               onClick={() => onOpenChange(false)}
               disabled={loading}
-              style={{ padding: "8px 18px", borderRadius: "5px", border: "none" }}
+              style={{ padding: "8px 18px", borderRadius: "5px", border: "none", color: "#fff" }}
             >
               {cancelLabel}
             </button>

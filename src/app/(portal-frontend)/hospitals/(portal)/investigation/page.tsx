@@ -152,7 +152,7 @@ export default function HospitalInvestigationPage() {
                 </div>
               </div>
               <div className="d-flex justify-content-end gap-2">
-                <button type="button" className="btn btn-secondary" onClick={() => setFormOpen(false)}>Cancel</button>
+                <button type="button" className="btn-cancel" onClick={() => setFormOpen(false)}>Cancel</button>
                 <button type="submit" className="btn--base">{editing ? "Update" : "Save"}</button>
               </div>
             </form>
@@ -196,10 +196,10 @@ export default function HospitalInvestigationPage() {
                     <td><SlidingSwitch checked={inv.status} onChange={() => toggleStatus(inv.uuid)} /></td>
                     <td>{(inv.category_ids || []).map((c) => c.name).join(", ")}</td>
                     <td>
-                      <button type="button" className="btn btn-sm me-2 text-white" style={{ background: "linear-gradient(90.88deg, var(--primary-color) 0%, var(--secondary-color) 100%)" }} onClick={() => openEdit(inv)}>
+                      <button type="button" className="btn-edit me-2" onClick={() => openEdit(inv)}>
                         <i className="las la-pen" />
                       </button>
-                      <button type="button" className="btn btn-sm text-white" style={{ background: "#dc3545" }} onClick={() => setDeleteTarget(inv)}>
+                      <button type="button" className="btn-cancel" onClick={() => setDeleteTarget(inv)}>
                         <i className="las la-trash" />
                       </button>
                     </td>

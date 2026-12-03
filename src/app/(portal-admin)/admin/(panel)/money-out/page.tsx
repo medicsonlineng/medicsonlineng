@@ -115,7 +115,7 @@ export default function AdminMoneyOutPage() {
                       <td>{Number(l.total_payable).toFixed(2)} {l.request_currency}</td>
                       <td><span className={badge.class}>{badge.value}</span></td>
                       <td>
-                        <button type="button" className="btn btn-sm text-white" style={{ background: "#7367f0" }} onClick={() => setSelected(l)}>
+                        <button type="button" className="btn btn-sm btn--base" onClick={() => setSelected(l)}>
                           <i className="las la-info-circle" />
                         </button>
                       </td>
@@ -132,7 +132,7 @@ export default function AdminMoneyOutPage() {
         <div className="mt-4 p-4 bg-white rounded">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h5 className="mb-0">Withdrawal Details — {selected.trx_id}</h5>
-            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSelected(null)}>Close</button>
+            <button type="button" className="btn btn-sm btn--secondary" onClick={() => setSelected(null)}>Close</button>
           </div>
           <div className="row g-3 mb-4">
             <div className="col-md-6"><strong>Hospital:</strong> {selected.hospital_id?.hospital_name} ({selected.hospital_id?.email})</div>
@@ -154,7 +154,7 @@ export default function AdminMoneyOutPage() {
           {selected.status === PaymentGatewayConst.STATUS_PENDING && (
             <div className="border-top pt-3">
               <div className="d-flex flex-wrap gap-2 align-items-center">
-                <button type="button" className="btn btn-success" onClick={() => approve(selected._id)}>
+                <button type="button" className="btn btn--success" onClick={() => approve(selected._id)}>
                   Approve Withdrawal
                 </button>
                 <input
@@ -164,7 +164,7 @@ export default function AdminMoneyOutPage() {
                   value={rejectReason}
                   onChange={(e) => setRejectReason(e.target.value)}
                 />
-                <button type="button" className="btn btn-danger" onClick={() => reject(selected._id)}>
+                <button type="button" className="btn btn--danger" onClick={() => reject(selected._id)}>
                   Reject & Refund Wallet
                 </button>
               </div>

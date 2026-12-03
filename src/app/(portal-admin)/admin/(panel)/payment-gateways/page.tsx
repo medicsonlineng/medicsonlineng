@@ -178,7 +178,7 @@ export default function AdminPaymentGatewaysPage() {
         <form onSubmit={createManual} className="p-3 mb-4 border rounded bg-light row g-2">
           <div className="col-12 d-flex justify-content-between align-items-center">
             <strong className="small">Create Manual Money-Out Gateway</strong>
-            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setShowCreate(false)}>Cancel</button>
+            <button type="button" className="btn btn-sm btn--danger" onClick={() => setShowCreate(false)}>Cancel</button>
           </div>
           <div className="col-md-3"><input className="form--control" required placeholder="Gateway Name" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
           <div className="col-md-2"><input className="form--control" required placeholder="Currency (USD)" value={newCurrency} onChange={(e) => setNewCurrency(e.target.value)} /></div>
@@ -215,13 +215,13 @@ export default function AdminPaymentGatewaysPage() {
                   <SlidingSwitch checked={gw.status} activeLabel="Active" inactiveLabel="Disabled" onChange={() => toggleStatus(gw._id)} />
                 </td>
                 <td>
-                  <button type="button" className="btn btn-sm btn-primary me-2" onClick={() => openEdit(gw)}>
+                  <button type="button" className="btn btn-sm btn--base me-2" onClick={() => openEdit(gw)}>
                     Configure
                   </button>
                   {gw.type === "MANUAL" && (
                     <button
                       type="button"
-                      className="btn btn-sm btn-danger"
+                      className="btn btn-sm btn--danger"
                       onClick={async () => {
                         await fetch("/api/admin/payment-gateways", {
                           method: "POST",
@@ -245,7 +245,7 @@ export default function AdminPaymentGatewaysPage() {
         <div className="mt-4 p-4 border rounded bg-light">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h6 className="mb-0">Configure {editing.name}</h6>
-            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setEditing(null)}>Close</button>
+            <button type="button" className="btn btn-sm btn--secondary" onClick={() => setEditing(null)}>Close</button>
           </div>
           <form onSubmit={saveEdit} className="row g-3">
             {editing.type === "AUTOMATIC" ? (

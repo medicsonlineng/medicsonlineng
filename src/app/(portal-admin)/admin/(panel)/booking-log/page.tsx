@@ -99,8 +99,7 @@ export default function AdminBookingLogPage() {
                       <td>
                         <button
                           type="button"
-                          className="btn btn-sm text-white"
-                          style={{ background: "#7367f0" }}
+                          className="btn btn-sm btn--base"
                           onClick={() => setSelected(l)}
                         >
                           <i className="las la-info-circle" />
@@ -119,7 +118,7 @@ export default function AdminBookingLogPage() {
         <div className="booking-details-log mt-4 p-4 bg-white rounded">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h5 className="mb-0">Booking Details — {selected.trx_id}</h5>
-            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSelected(null)}>Close</button>
+            <button type="button" className="btn btn-sm btn--secondary" onClick={() => setSelected(null)}>Close</button>
           </div>
           <div className="row g-3">
             <div className="col-md-4 transaction-area p-3 rounded">
@@ -142,13 +141,13 @@ export default function AdminBookingLogPage() {
             </div>
           </div>
           <div className="mt-3 d-flex gap-2">
-            <button type="button" className="btn btn-sm btn-success" onClick={() => updateStatus(selected.trx_id, PaymentGatewayConst.STATUS_SUCCESS)}>
+            <button type="button" className="btn btn-sm btn--success" onClick={() => updateStatus(selected.trx_id, PaymentGatewayConst.STATUS_SUCCESS)}>
               Mark Complete
             </button>
-            <button type="button" className="btn btn-sm btn-warning text-white" onClick={() => updateStatus(selected.trx_id, PaymentGatewayConst.STATUS_PENDING)}>
+            <button type="button" className="btn btn-sm btn--warning" onClick={() => updateStatus(selected.trx_id, PaymentGatewayConst.STATUS_PENDING)}>
               Mark Pending
             </button>
-            <button type="button" className="btn btn-sm btn-danger" onClick={() => updateStatus(selected.trx_id, PaymentGatewayConst.STATUS_REJECTED)}>
+            <button type="button" className="btn btn-sm btn--danger" onClick={() => updateStatus(selected.trx_id, PaymentGatewayConst.STATUS_REJECTED)}>
               Mark Canceled
             </button>
           </div>

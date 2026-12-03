@@ -223,7 +223,7 @@ export default function HospitalDoctorPage() {
         <div className="add-new-doctor p-4 bg-white rounded shadow-sm mb-4">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h4 className="mb-0">{editing ? "Edit Doctor" : "Add New Doctor"}</h4>
-            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setFormOpen(false)}>Close</button>
+            <button type="button" className="btn-cancel" onClick={() => setFormOpen(false)}>Close</button>
           </div>
           <form onSubmit={handleSave}>
             <div className="row justify-content-center mb-4">
@@ -399,8 +399,8 @@ export default function HospitalDoctorPage() {
                   <div className="col-md-1">
                     <button
                       type="button"
-                      className="row-cross-btn btn text-white w-100"
-                      style={{ background: "#dc3545", height: "45px" }}
+                      className="btn-cancel w-100"
+                      style={{ height: "45px" }}
                       onClick={() => setSchedules((prev) => prev.filter((_, i) => i !== idx))}
                     >
                       <i className="las la-trash" />
@@ -460,10 +460,10 @@ export default function HospitalDoctorPage() {
                     <td>{d.designation}</td>
                     <td>{Number(d.fees).toFixed(2)} USD</td>
                     <td>
-                      <button type="button" className="btn btn-sm me-2 text-white" style={{ background: "linear-gradient(90.88deg, var(--primary-color) 0%, var(--secondary-color) 100%)" }} onClick={() => openEdit(d)}>
+                      <button type="button" className="btn-edit me-2" onClick={() => openEdit(d)}>
                         <i className="las la-pen" />
                       </button>
-                      <button type="button" className="btn btn-sm text-white" style={{ background: "#dc3545" }} onClick={() => setDeleteTarget(d)}>
+                      <button type="button" className="btn-cancel" onClick={() => setDeleteTarget(d)}>
                         <i className="las la-trash" />
                       </button>
                     </td>

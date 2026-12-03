@@ -160,7 +160,7 @@ export default function AdminCurrencyPage() {
                 </td>
                 <td>
                   {!c.default && (
-                    <button type="button" className="btn btn-sm btn-danger" onClick={() => remove(c._id)}>
+                    <button type="button" className="btn btn-sm btn--danger" onClick={() => remove(c._id)}>
                       <i className="las la-trash" />
                     </button>
                   )}

@@ -115,7 +115,7 @@ export default function UserMyBookingsPage() {
             <h5 className="mb-0">Doctor Booking Details — {selected.trx_id}</h5>
             <button
               type="button"
-              className="btn btn-sm btn-secondary"
+              className="btn btn--info btn-sm text-white"
               onClick={() => setSelected(null)}
             >
               Close

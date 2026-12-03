@@ -284,7 +284,7 @@ export default function AdminSetupSectionsPage() {
                   <td>
                     <button
                       type="button"
-                      className="btn btn-sm btn-danger"
+                      className="btn btn-sm btn--danger"
                       onClick={async () => {
                         await fetch("/api/admin/blogs", {
                           method: "POST",
@@ -313,7 +313,7 @@ export default function AdminSetupSectionsPage() {
                   <td>
                     <button
                       type="button"
-                      className="btn btn-sm btn-danger"
+                      className="btn btn-sm btn--danger"
                       onClick={async () => {
                         await fetch("/api/admin/blogs", {
                           method: "POST",
@@ -397,7 +397,7 @@ export default function AdminSetupSectionsPage() {
                       {u.editable !== false && (
                         <button
                           type="button"
-                          className="btn btn-sm btn-danger"
+                          className="btn btn-sm btn--danger"
                           onClick={async () => {
                             await fetch("/api/admin/useful-links", {
                               method: "POST",
@@ -533,7 +533,7 @@ export default function AdminSetupSectionsPage() {
                   <td>
                     <button
                       type="button"
-                      className="btn btn-sm btn-danger"
+                      className="btn btn-sm btn--danger"
                       onClick={() => saveKycFields(kycFields.filter((_, i) => i !== idx))}
                     >
                       <i className="las la-trash" />

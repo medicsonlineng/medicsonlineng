@@ -140,7 +140,7 @@ export default function AdminCryptoAssetsPage() {
                   <td>
                     <button
                       type="button"
-                      className="btn btn-sm btn-danger"
+                      className="btn btn-sm btn--danger"
                       onClick={async () => {
                         await fetch("/api/admin/crypto-assets", {
                           method: "POST",

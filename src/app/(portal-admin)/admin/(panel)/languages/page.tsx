@@ -329,7 +329,7 @@ export default function AdminLanguagesPage() {
               </button>
               <button
                 type="button"
-                className="btn btn-sm btn-secondary"
+                className="btn btn-sm btn--secondary"
                 onClick={() => setInfoLang(null)}
               >
                 <i className="las la-arrow-left me-1" /> Back
@@ -508,7 +508,7 @@ export default function AdminLanguagesPage() {
               <h6 className="mb-0">{t("Add Language")}</h6>
               <button
                 type="button"
-                className="btn btn-sm btn-danger"
+                className="btn btn-sm btn--danger"
                 onClick={() => setShowAdd(false)}
               >
                 {t("Cancel")}
@@ -562,7 +562,7 @@ export default function AdminLanguagesPage() {
               <h6 className="mb-0">{t("Import")}</h6>
               <button
                 type="button"
-                className="btn btn-sm btn-danger"
+                className="btn btn-sm btn--danger"
                 onClick={() => setShowImport(false)}
               >
                 {t("Cancel")}
@@ -614,7 +614,7 @@ export default function AdminLanguagesPage() {
               </h6>
               <button
                 type="button"
-                className="btn btn-sm btn-danger"
+                className="btn btn-sm btn--danger"
                 onClick={() => setEditTarget(null)}
               >
                 {t("Cancel")}
@@ -701,7 +701,7 @@ export default function AdminLanguagesPage() {
                       <button
                         type="button"
                         title={t("Language Information")}
-                        className="btn btn-sm btn-info text-white me-2"
+                        className="btn btn-sm btn--info me-2"
                         onClick={() => openInfo(l)}
                       >
                         <i className="las la-info-circle" />
@@ -710,7 +710,7 @@ export default function AdminLanguagesPage() {
                         <button
                           type="button"
                           title={t("Edit Language")}
-                          className="btn btn-sm btn-primary me-2"
+                          className="btn btn-sm btn--base me-2"
                           onClick={() => openEditModal(l)}
                         >
                           <i className="las la-pen" />
@@ -720,7 +720,7 @@ export default function AdminLanguagesPage() {
                         <button
                           type="button"
                           title="Delete"
-                          className="btn btn-sm btn-danger"
+                          className="btn btn-sm btn--danger"
                           onClick={() => setDeleteTarget(l)}
                         >
                           <i className="las la-trash" />

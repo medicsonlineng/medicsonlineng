@@ -68,7 +68,7 @@ export default function AdminSubscribersPage() {
           <form onSubmit={sendBroadcast} className="p-3 mb-4 bg-light border rounded">
             <div className="d-flex justify-content-between align-items-center mb-2">
               <strong>Send Email to {subscribers.length} Subscriber(s)</strong>
-              <button type="button" className="btn btn-sm btn-danger" onClick={() => setShowMail(false)}>
+              <button type="button" className="btn btn-sm btn--danger" onClick={() => setShowMail(false)}>
                 {t("Cancel")}
               </button>
             </div>
@@ -119,7 +119,7 @@ export default function AdminSubscribersPage() {
                     <td>
                       <button
                         type="button"
-                        className="btn btn-sm btn-danger"
+                        className="btn btn-sm btn--danger"
                         onClick={async () => {
                           await fetch("/api/admin/subscribers", {
                             method: "POST",

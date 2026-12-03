@@ -160,7 +160,7 @@ export default function AdminCarePage() {
                     <td>{a.email}</td>
                     <td>{(a.role_ids || []).map((r) => r.name).join(", ")}</td>
                     <td>
-                      <button type="button" className="btn btn-sm btn-danger" onClick={() => deleteAdmin(a._id)}>
+                      <button type="button" className="btn btn-sm btn--danger" onClick={() => deleteAdmin(a._id)}>
                         <i className="las la-trash" />
                       </button>
                     </td>
@@ -185,7 +185,7 @@ export default function AdminCarePage() {
                 {r.name !== "Super Admin" && (
                   <button
                     type="button"
-                    className="btn btn-sm btn-danger"
+                    className="btn btn-sm btn--danger"
                     onClick={async () => {
                       await fetch("/api/admin/admins", {
                         method: "POST",

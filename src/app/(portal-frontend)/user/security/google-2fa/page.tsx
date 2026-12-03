@@ -70,7 +70,7 @@ export default function UserGoogle2FAPage() {
           )}
           <button
             type="button"
-            className={enabled ? "btn btn-danger w-100 py-2 fw-bold" : "btn--base w-100"}
+            className={enabled ? "btn--base bg--warning w-100" : "btn--base w-100"}
             onClick={() => setConfirmOpen(true)}
           >
             {enabled ? "Disable 2FA Security" : "Enable 2FA Security"}

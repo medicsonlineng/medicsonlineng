@@ -121,7 +121,7 @@ export default function AdminProfilePage() {
             <input className="form--control text-center" readOnly value={twoFa.secret} />
           </div>
           {twoFa.qrSvg && <div className="twofa-qr-code my-3" dangerouslySetInnerHTML={{ __html: twoFa.qrSvg }} />}
-          <button type="button" className={twoFa.status ? "btn btn-danger w-100" : "btn--base w-100"} onClick={toggle2fa}>
+          <button type="button" className={twoFa.status ? "btn--base bg--warning w-100" : "btn--base w-100"} onClick={toggle2fa}>
             {twoFa.status ? "Disable Google 2FA" : "Enable Google 2FA"}
           </button>
         </div>

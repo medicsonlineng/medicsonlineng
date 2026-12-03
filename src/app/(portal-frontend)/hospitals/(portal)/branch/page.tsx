@@ -137,7 +137,7 @@ export default function HospitalBranchPage() {
                 </div>
               </div>
               <div className="d-flex justify-content-end gap-2">
-                <button type="button" className="btn btn-secondary" onClick={() => setFormOpen(false)}>Cancel</button>
+                <button type="button" className="btn-cancel" onClick={() => setFormOpen(false)}>Cancel</button>
                 <button type="submit" className="btn--base">{editing ? "Update" : "Save"}</button>
               </div>
             </form>
@@ -174,10 +174,10 @@ export default function HospitalBranchPage() {
                     </td>
                     <td>{new Date(b.createdAt).toLocaleDateString()}</td>
                     <td>
-                      <button type="button" className="btn btn-sm me-2 text-white" style={{ background: "linear-gradient(90.88deg, var(--primary-color) 0%, var(--secondary-color) 100%)" }} onClick={() => openEdit(b)}>
+                      <button type="button" className="btn-edit me-2" onClick={() => openEdit(b)}>
                         <i className="las la-pen" />
                       </button>
-                      <button type="button" className="btn btn-sm text-white" style={{ background: "#dc3545" }} onClick={() => setDeleteTarget(b)}>
+                      <button type="button" className="btn-cancel" onClick={() => setDeleteTarget(b)}>
                         <i className="las la-trash" />
                       </button>
                     </td>

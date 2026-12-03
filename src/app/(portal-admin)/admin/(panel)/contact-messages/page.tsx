@@ -53,7 +53,7 @@ export default function AdminContactMessagesPage() {
           {messages.length > 0 && (
             <button
               type="button"
-              className="btn btn-sm btn-danger"
+              className="btn btn-sm btn--danger"
               onClick={async () => {
                 await fetch("/api/admin/contact-messages", {
                   method: "POST",
@@ -77,7 +77,7 @@ export default function AdminContactMessagesPage() {
         <form onSubmit={sendReply} className="p-3 mb-4 bg-light border rounded">
           <div className="d-flex justify-content-between mb-2">
             <strong>Reply to {replyTarget.name} ({replyTarget.email})</strong>
-            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setReplyTarget(null)}>Cancel</button>
+            <button type="button" className="btn btn-sm btn--danger" onClick={() => setReplyTarget(null)}>Cancel</button>
           </div>
           <input className="form--control mb-2" required placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
           <textarea className="form--control mb-2" required placeholder="Reply message..." value={replyBody} onChange={(e) => setReplyBody(e.target.value)} />
@@ -106,12 +106,12 @@ export default function AdminContactMessagesPage() {
                   </td>
                   <td>{new Date(m.createdAt).toLocaleDateString()}</td>
                   <td>
-                    <button type="button" className="btn btn-sm btn-primary me-2" onClick={() => setReplyTarget(m)}>
+                    <button type="button" className="btn btn-sm btn--base me-2" onClick={() => setReplyTarget(m)}>
                       Reply
                     </button>
                     <button
                       type="button"
-                      className="btn btn-sm btn-danger"
+                      className="btn btn-sm btn--danger"
                       onClick={async () => {
                         await fetch("/api/admin/contact-messages", {
                           method: "POST",

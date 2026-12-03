@@ -159,7 +159,7 @@ export default function AdminHospitalsPage() {
                       </span>
                     </td>
                     <td>
-                      <button type="button" className="btn btn-sm text-white me-1" style={{ background: "#7367f0" }} onClick={() => inspect(h.username)}>
+                      <button type="button" className="btn btn-sm btn--base me-1" onClick={() => inspect(h.username)}>
                         <i className="las la-info-circle" />
                       </button>
                       <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => impersonate(h.username)} title="Login as Hospital">
@@ -178,7 +178,7 @@ export default function AdminHospitalsPage() {
         <div className="mt-4 p-4 bg-white rounded">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h5 className="mb-0">Hospital Details — {selected.hospital_name}</h5>
-            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSelected(null)}>Close</button>
+            <button type="button" className="btn btn-sm btn--secondary" onClick={() => setSelected(null)}>Close</button>
           </div>
 
           <div className="row g-4">
@@ -203,11 +203,11 @@ export default function AdminHospitalsPage() {
                 )}
               </div>
               <div className="d-flex flex-wrap gap-2">
-                <button type="button" className="btn btn-sm btn-success" onClick={() => kycAction("kyc-approve")}>
+                <button type="button" className="btn btn-sm btn--success" onClick={() => kycAction("kyc-approve")}>
                   Approve KYC
                 </button>
                 <input className="form--control" style={{ maxWidth: "220px" }} placeholder="Reject reason..." value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
-                <button type="button" className="btn btn-sm btn-danger" onClick={() => kycAction("kyc-reject")}>
+                <button type="button" className="btn btn-sm btn--danger" onClick={() => kycAction("kyc-reject")}>
                   Reject KYC
                 </button>
               </div>

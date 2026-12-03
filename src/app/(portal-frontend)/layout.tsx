@@ -84,6 +84,44 @@ export default async function PortalFrontendLayout({
         .rtl .sidebar {
           left: auto;
         }
+        /* Match PHP custom button & modifier background colors */
+        .btn--base.bg--warning {
+          background: #ff9f43 !important;
+          color: #ffffff !important;
+        }
+        .btn--base.bg--danger {
+          background: #ea5455 !important;
+          color: #ffffff !important;
+        }
+        .btn--base.bg--success {
+          background: #28c76f !important;
+          color: #ffffff !important;
+        }
+        .btn--base.bg--info {
+          background: #1e9ff2 !important;
+          color: #ffffff !important;
+        }
+        .btn--base.bg--primary {
+          background: #7367f0 !important;
+          color: #ffffff !important;
+        }
+        .btn--primary,
+        .btn--secondary,
+        .btn--success,
+        .btn--danger,
+        .btn--warning,
+        .btn--info,
+        .btn--dark,
+        .btn-edit,
+        .btn-cancel,
+        .btn-accept {
+          color: #ffffff !important;
+        }
+        .btn-cancel,
+        .btn-edit,
+        .btn-accept {
+          border: none;
+        }
       `}</style>
       {maintenance?.status ? (
         <MaintenanceView

@@ -116,7 +116,7 @@ export default function HospitalBookingRequestPage() {
         <div className="booking-request-details mt-4">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h5 className="mb-0">Booking Request Details ({selected.trx_id})</h5>
-            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSelected(null)}>
+            <button type="button" className="btn btn--info btn-sm text-white" onClick={() => setSelected(null)}>
               Close
             </button>
           </div>
@@ -143,7 +143,6 @@ export default function HospitalBookingRequestPage() {
               <button
                 type="button"
                 className="btn-accept btn text-white px-4 py-2 border-0 rounded"
-                style={{ background: "#198754" }}
                 disabled={updating}
                 onClick={() => updateStatus(selected.uuid, PaymentGatewayConst.STATUS_SUCCESS)}
               >
@@ -152,7 +151,6 @@ export default function HospitalBookingRequestPage() {
               <button
                 type="button"
                 className="btn-cancel btn text-white px-4 py-2 border-0 rounded"
-                style={{ background: "#dc3545" }}
                 disabled={updating}
                 onClick={() => {
                   if (selected.type === GlobalConst.ONLINE_PAYMENT) {

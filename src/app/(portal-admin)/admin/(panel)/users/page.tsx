@@ -133,7 +133,7 @@ export default function AdminUsersPage() {
                     </span>
                   </td>
                   <td>
-                    <button type="button" className="btn btn-sm text-white me-1" style={{ background: "#7367f0" }} onClick={() => setSelected(u)}>
+                    <button type="button" className="btn btn-sm btn--base me-1" onClick={() => setSelected(u)}>
                       <i className="las la-info-circle" />
                     </button>
                     <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => impersonate(u.username)} title="Login as User">
@@ -151,7 +151,7 @@ export default function AdminUsersPage() {
         <div className="mt-4 p-4 bg-white rounded">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h5 className="mb-0">User Details — @{selected.username}</h5>
-            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSelected(null)}>Close</button>
+            <button type="button" className="btn btn-sm btn--secondary" onClick={() => setSelected(null)}>Close</button>
           </div>
           <form onSubmit={updateUser} className="row g-3 mb-4">
             <div className="col-md-4">

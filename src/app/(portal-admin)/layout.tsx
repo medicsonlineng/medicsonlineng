@@ -127,6 +127,93 @@ export default function PortalAdminLayout({
             padding-left: 15px;
           }
         }
+        /* Restore PHP Admin button & outline colors clobbered by .btn { color: #ffffff !important } */
+        .btn.btn-outline-secondary {
+          color: #5a5278 !important;
+          border: 1px solid #d5d2e0;
+          background-color: #ffffff;
+        }
+        .btn.btn-outline-secondary:hover,
+        .btn.btn-outline-secondary:focus {
+          color: #ffffff !important;
+          background-color: #5a5278;
+          border-color: #5a5278;
+        }
+        .btn.btn-outline-primary {
+          color: #7367f0 !important;
+          border: 1px solid #7367f0;
+          background-color: transparent;
+        }
+        .btn.btn-outline-primary:hover,
+        .btn.btn-outline-primary:focus {
+          color: #ffffff !important;
+          background-color: #7367f0;
+          border-color: #7367f0;
+        }
+        .btn.btn-link {
+          color: #5a5278 !important;
+          text-decoration: none;
+        }
+        .btn.btn-link.text-danger {
+          color: #ea5455 !important;
+        }
+        .btn--primary {
+          background-color: #7367f0 !important;
+          color: #ffffff !important;
+        }
+        .btn--secondary {
+          background-color: #868e96 !important;
+          color: #ffffff !important;
+        }
+        .btn--success {
+          background-color: #28c76f !important;
+          color: #ffffff !important;
+        }
+        .btn--danger {
+          background-color: #ea5455 !important;
+          color: #ffffff !important;
+        }
+        .btn--warning {
+          background-color: #ff9f43 !important;
+          color: #ffffff !important;
+        }
+        .btn--info {
+          background-color: #1e9ff2 !important;
+          color: #ffffff !important;
+        }
+        .btn--base.bg--primary {
+          background: #7367f0 !important;
+        }
+        .btn--base.bg--info {
+          background: #1e9ff2 !important;
+        }
+        .btn--base.bg--success {
+          background: #28c76f !important;
+        }
+        .btn--base.bg--danger {
+          background: #ea5455 !important;
+        }
+        .btn--base.bg--warning {
+          background: #ff9f43 !important;
+        }
+        body.dark-version .btn.btn-outline-secondary {
+          color: #d0d5df !important;
+          background-color: #282e38;
+          border-color: #3a4250;
+        }
+        body.dark-version .btn.btn-outline-secondary:hover {
+          color: #ffffff !important;
+          background-color: #5a5278;
+          border-color: #5a5278;
+        }
+        body.dark-version .btn.btn-outline-primary {
+          color: #a99ff7 !important;
+          border-color: #7367f0;
+        }
+        body.dark-version .btn.btn-outline-primary:hover {
+          color: #ffffff !important;
+          background-color: #7367f0;
+        }
       `}</style>
       {children}
     </>

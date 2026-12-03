@@ -110,7 +110,7 @@ export default function HospitalHomeServiceRequestPage() {
         <div className="booking-request-details mt-4">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h5 className="mb-0">Home Service Details ({selected.trx_id})</h5>
-            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSelected(null)}>
+            <button type="button" className="btn btn--info btn-sm text-white" onClick={() => setSelected(null)}>
               Close
             </button>
           </div>
@@ -135,16 +135,14 @@ export default function HospitalHomeServiceRequestPage() {
             <div className="d-flex gap-3">
               <button
                 type="button"
-                className="btn text-white px-4 py-2 border-0 rounded"
-                style={{ background: "#198754" }}
+                className="btn-accept btn text-white px-4 py-2 border-0 rounded"
                 onClick={() => updateStatus(selected.uuid, PaymentGatewayConst.STATUS_SUCCESS)}
               >
                 Complete
               </button>
               <button
                 type="button"
-                className="btn text-white px-4 py-2 border-0 rounded"
-                style={{ background: "#dc3545" }}
+                className="btn-cancel btn text-white px-4 py-2 border-0 rounded"
                 onClick={() => updateStatus(selected.uuid, PaymentGatewayConst.STATUS_REJECTED)}
               >
                 Cancel
