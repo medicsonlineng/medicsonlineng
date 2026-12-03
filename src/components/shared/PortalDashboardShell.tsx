@@ -71,23 +71,23 @@ export default function PortalDashboardShell({
       />
       <div className={`sidebar ${collapsed ? "active" : ""}`}>
         <div className="sidebar-inner">
-          <div className="sidebar-logo">
-            <Link href="/" className="sidebar-main-logo">
-              <img src={logoUrl} alt="Logo" className="sidebar-logo-full" />
-              <img src={favLogoUrl} alt="Logo" className="sidebar-logo-mini" />
-            </Link>
-            <div className="d-xl-none">
-              <button
-                type="button"
-                className="sidebar-menu-bar border-0 bg-transparent"
-                style={{ display: "inline-block" }}
-                onClick={() => setCollapsed(false)}
-              >
-                <i className="fas fa-times" />
-              </button>
-            </div>
-          </div>
           <div className="sidebar-menu-wrapper">
+            <div className="sidebar-logo">
+              <Link href="/" className="sidebar-main-logo">
+                <img src={logoUrl} alt="Logo" className="sidebar-logo-full" />
+                <img src={favLogoUrl} alt="Logo" className="sidebar-logo-mini" />
+              </Link>
+              <div className="d-xl-none">
+                <button
+                  type="button"
+                  className="sidebar-menu-bar border-0 bg-transparent"
+                  style={{ display: "inline-block" }}
+                  onClick={() => setCollapsed(false)}
+                >
+                  <i className="fas fa-times" />
+                </button>
+              </div>
+            </div>
             <ul className="sidebar-menu">
               {navItems.map((item) => {
                 const isActive =
