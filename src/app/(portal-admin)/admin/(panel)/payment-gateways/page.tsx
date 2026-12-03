@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import SlidingSwitch from "@/components/shared/SlidingSwitch";
+import AdminModal from "@/components/admin/AdminModal";
 
 interface GatewayCurrencyRow {
   _id: string;
@@ -183,25 +184,29 @@ function AdminPaymentGatewaysInner() {
         </div>
       </div>
 
-      {showCreate && tab === "MANUAL" && (
-        <form onSubmit={createManual} className="p-3 mb-4 border rounded bg-light row g-2">
-          <div className="col-12 d-flex justify-content-between align-items-center">
-            <strong className="small">Create Manual Money-Out Gateway</strong>
-            <button type="button" className="btn btn-sm btn--danger" onClick={() => setShowCreate(false)}>Cancel</button>
+      <AdminModal
+        open={showCreate && tab === "MANUAL"}
+        onClose={() => setShowCreate(false)}
+        title="Create Manual Money-Out Gateway"
+        size="lg"
+      >
+        <form onSubmit={createManual} className="row g-3">
+          <div className="col-md-6"><label className="small fw-bold mb-1">Gateway Name *</label><input className="form--control" required placeholder="Bank Transfer" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
+          <div className="col-md-3"><label className="small fw-bold mb-1">Currency *</label><input className="form--control" required placeholder="NGN" value={newCurrency} onChange={(e) => setNewCurrency(e.target.value)} /></div>
+          <div className="col-md-3"><label className="small fw-bold mb-1">Symbol *</label><input className="form--control" required placeholder="₦" value={newSymbol} onChange={(e) => setNewSymbol(e.target.value)} /></div>
+          <div className="col-md-4"><label className="small fw-bold mb-1">Min Limit</label><input className="form--control" type="number" step="any" value={newMin} onChange={(e) => setNewMin(e.target.value)} /></div>
+          <div className="col-md-4"><label className="small fw-bold mb-1">Max Limit</label><input className="form--control" type="number" step="any" value={newMax} onChange={(e) => setNewMax(e.target.value)} /></div>
+          <div className="col-md-4"><label className="small fw-bold mb-1">Rate</label><input className="form--control" type="number" step="any" value={newRate} onChange={(e) => setNewRate(e.target.value)} /></div>
+          <div className="col-md-6"><label className="small fw-bold mb-1">Fixed Charge</label><input className="form--control" type="number" step="any" value={newFixed} onChange={(e) => setNewFixed(e.target.value)} /></div>
+          <div className="col-md-6"><label className="small fw-bold mb-1">Percent Charge (%)</label><input className="form--control" type="number" step="any" value={newPercent} onChange={(e) => setNewPercent(e.target.value)} /></div>
+          <div className="col-md-6"><label className="small fw-bold mb-1">Required Input Label</label><input className="form--control" placeholder="e.g. Account Number / IBAN" value={newFieldLabel} onChange={(e) => setNewFieldLabel(e.target.value)} /></div>
+          <div className="col-md-6"><label className="small fw-bold mb-1">Instructions</label><input className="form--control" placeholder="Instructions..." value={newDesc} onChange={(e) => setNewDesc(e.target.value)} /></div>
+          <div className="col-12 d-flex justify-content-end gap-2 pt-3 border-top">
+            <button type="button" className="btn btn--secondary" onClick={() => setShowCreate(false)}>Cancel</button>
+            <button type="submit" className="btn--base">Create Gateway</button>
           </div>
-          <div className="col-md-3"><input className="form--control" required placeholder="Gateway Name" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
-          <div className="col-md-2"><input className="form--control" required placeholder="Currency (NGN)" value={newCurrency} onChange={(e) => setNewCurrency(e.target.value)} /></div>
-          <div className="col-md-1"><input className="form--control" required placeholder="₦" value={newSymbol} onChange={(e) => setNewSymbol(e.target.value)} /></div>
-          <div className="col-md-2"><input className="form--control" type="number" step="any" placeholder="Min" value={newMin} onChange={(e) => setNewMin(e.target.value)} /></div>
-          <div className="col-md-2"><input className="form--control" type="number" step="any" placeholder="Max" value={newMax} onChange={(e) => setNewMax(e.target.value)} /></div>
-          <div className="col-md-2"><input className="form--control" type="number" step="any" placeholder="Rate" value={newRate} onChange={(e) => setNewRate(e.target.value)} /></div>
-          <div className="col-md-2"><input className="form--control" type="number" step="any" placeholder="Fixed Chg" value={newFixed} onChange={(e) => setNewFixed(e.target.value)} /></div>
-          <div className="col-md-2"><input className="form--control" type="number" step="any" placeholder="% Chg" value={newPercent} onChange={(e) => setNewPercent(e.target.value)} /></div>
-          <div className="col-md-4"><input className="form--control" placeholder="Required Input Label (e.g. IBAN)" value={newFieldLabel} onChange={(e) => setNewFieldLabel(e.target.value)} /></div>
-          <div className="col-md-4"><input className="form--control" placeholder="Instructions..." value={newDesc} onChange={(e) => setNewDesc(e.target.value)} /></div>
-          <div className="col-12"><button type="submit" className="btn--base btn-sm">Create Gateway</button></div>
         </form>
-      )}
+      </AdminModal>
 
       <div className="table-responsive">
         <table className="custom-table">
@@ -250,12 +255,13 @@ function AdminPaymentGatewaysInner() {
         </table>
       </div>
 
-      {editing && (
-        <div className="mt-4 p-4 border rounded bg-light">
-          <div className="d-flex justify-content-between align-items-center mb-3">
-            <h6 className="mb-0">Configure {editing.name}</h6>
-            <button type="button" className="btn btn-sm btn--secondary" onClick={() => setEditing(null)}>Close</button>
-          </div>
+      <AdminModal
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title={editing ? `Configure ${editing.name}` : "Configure Payment Gateway"}
+        size="xl"
+      >
+        {editing && (
           <form onSubmit={saveEdit} className="row g-3">
             {editing.type === "AUTOMATIC" ? (
               <>
@@ -409,12 +415,13 @@ function AdminPaymentGatewaysInner() {
                 </div>
               </>
             )}
-            <div className="col-12">
+            <div className="col-12 d-flex justify-content-end gap-2 pt-3 border-top">
+              <button type="button" className="btn btn--secondary" onClick={() => setEditing(null)}>Cancel</button>
               <button type="submit" className="btn--base">Save Gateway Configuration</button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </AdminModal>
     </div>
   );
 }

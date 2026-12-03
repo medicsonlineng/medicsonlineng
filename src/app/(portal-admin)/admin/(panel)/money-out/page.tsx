@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { getBookingStatusInfo, PaymentGatewayConst } from "@/lib/constants";
+import AdminModal from "@/components/admin/AdminModal";
 
 interface MoneyOutRow {
   _id: string;
@@ -34,6 +35,7 @@ function AdminMoneyOutInner() {
   const [tab, setTab] = useState<"all" | "pending" | "complete" | "canceled">(initialTab);
   const [logs, setLogs] = useState<MoneyOutRow[]>([]);
   const [selected, setSelected] = useState<MoneyOutRow | null>(null);
+  const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
 
   useEffect(() => {
@@ -163,26 +165,50 @@ function AdminMoneyOutInner() {
           </div>
 
           {selected.status === PaymentGatewayConst.STATUS_PENDING && (
-            <div className="border-top pt-3">
-              <div className="d-flex flex-wrap gap-2 align-items-center">
-                <button type="button" className="btn btn--success" onClick={() => approve(selected._id)}>
-                  Approve Withdrawal
-                </button>
-                <input
-                  className="form--control"
-                  style={{ maxWidth: "320px" }}
-                  placeholder="Rejection reason (required to reject)..."
-                  value={rejectReason}
-                  onChange={(e) => setRejectReason(e.target.value)}
-                />
-                <button type="button" className="btn btn--danger" onClick={() => reject(selected._id)}>
-                  Reject & Refund Wallet
-                </button>
-              </div>
+            <div className="border-top pt-3 d-flex flex-wrap gap-2">
+              <button type="button" className="btn btn--success" onClick={() => approve(selected._id)}>
+                <i className="las la-check-circle me-1" /> Approve Withdrawal
+              </button>
+              <button type="button" className="btn btn--danger" onClick={() => setRejectModalOpen(true)}>
+                <i className="las la-times-circle me-1" /> Reject &amp; Refund Wallet
+              </button>
             </div>
           )}
         </div>
       )}
+
+      <AdminModal
+        open={rejectModalOpen && Boolean(selected)}
+        onClose={() => setRejectModalOpen(false)}
+        title={`Reject Withdrawal — ${selected?.trx_id || ""}`}
+        size="md"
+      >
+        {selected && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await reject(selected._id);
+              setRejectModalOpen(false);
+            }}
+          >
+            <div className="mb-3">
+              <label className="small fw-bold mb-1">Rejection Reason *</label>
+              <textarea
+                className="form--control"
+                rows={4}
+                required
+                placeholder="Explain why this payout request is rejected..."
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+              />
+            </div>
+            <div className="d-flex justify-content-end gap-2 pt-3 border-top">
+              <button type="button" className="btn btn--secondary" onClick={() => setRejectModalOpen(false)}>Cancel</button>
+              <button type="submit" className="btn btn--danger">Reject &amp; Refund</button>
+            </div>
+          </form>
+        )}
+      </AdminModal>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@/components/shared/I18nContext";
 import ConfirmModal from "@/components/shared/ConfirmModal";
+import AdminModal from "@/components/admin/AdminModal";
 
 interface LangRow {
   _id?: string;
@@ -501,21 +502,11 @@ export default function AdminLanguagesPage() {
           </div>
         </div>
 
-        {/* Add Language Panel */}
-        {showAdd && (
-          <form onSubmit={handleAddLanguage} className="p-3 mb-4 border rounded bg-light">
-            <div className="d-flex justify-content-between align-items-center mb-3">
-              <h6 className="mb-0">{t("Add Language")}</h6>
-              <button
-                type="button"
-                className="btn btn-sm btn--danger"
-                onClick={() => setShowAdd(false)}
-              >
-                {t("Cancel")}
-              </button>
-            </div>
-            <div className="row g-3 align-items-end">
-              <div className="col-md-4">
+        {/* Add Language Modal */}
+        <AdminModal open={showAdd} onClose={() => setShowAdd(false)} title={t("Add Language")} size="md">
+          <form onSubmit={handleAddLanguage}>
+            <div className="row g-3">
+              <div className="col-12">
                 <label className="form-label small fw-semibold">{t("Name")} *</label>
                 <input
                   className="form--control"
@@ -525,7 +516,7 @@ export default function AdminLanguagesPage() {
                   onChange={(e) => setName(e.target.value)}
                 />
               </div>
-              <div className="col-md-3">
+              <div className="col-md-6">
                 <label className="form-label small fw-semibold">{t("Code")} *</label>
                 <input
                   className="form--control"
@@ -535,7 +526,7 @@ export default function AdminLanguagesPage() {
                   onChange={(e) => setCode(e.target.value)}
                 />
               </div>
-              <div className="col-md-3">
+              <div className="col-md-6">
                 <label className="form-label small fw-semibold">{t("Direction")} *</label>
                 <select
                   className="form--control"
@@ -546,30 +537,19 @@ export default function AdminLanguagesPage() {
                   <option value="rtl">RTL</option>
                 </select>
               </div>
-              <div className="col-md-2">
-                <button type="submit" className="btn--base w-100" disabled={submitting}>
-                  {t("Add New")}
-                </button>
-              </div>
+            </div>
+            <div className="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+              <button type="button" className="btn btn--secondary" onClick={() => setShowAdd(false)}>{t("Cancel")}</button>
+              <button type="submit" className="btn--base" disabled={submitting}>{t("Add New")}</button>
             </div>
           </form>
-        )}
+        </AdminModal>
 
-        {/* Import Language Panel */}
-        {showImport && (
-          <form onSubmit={handleImport} className="p-3 mb-4 border rounded bg-light">
-            <div className="d-flex justify-content-between align-items-center mb-3">
-              <h6 className="mb-0">{t("Import")}</h6>
-              <button
-                type="button"
-                className="btn btn-sm btn--danger"
-                onClick={() => setShowImport(false)}
-              >
-                {t("Cancel")}
-              </button>
-            </div>
-            <div className="row g-3 align-items-end">
-              <div className="col-md-4">
+        {/* Import Language Modal */}
+        <AdminModal open={showImport} onClose={() => setShowImport(false)} title={t("Import")} size="md">
+          <form onSubmit={handleImport}>
+            <div className="row g-3">
+              <div className="col-12">
                 <label className="form-label small fw-semibold">{t("Languages")} *</label>
                 <select
                   className="form--control"
@@ -583,7 +563,7 @@ export default function AdminLanguagesPage() {
                   ))}
                 </select>
               </div>
-              <div className="col-md-5">
+              <div className="col-12">
                 <label className="form-label small fw-semibold">
                   {t("Language File (.xlsx, .csv, .json)")} *
                 </label>
@@ -596,69 +576,62 @@ export default function AdminLanguagesPage() {
                   required
                 />
               </div>
-              <div className="col-md-3">
-                <button type="submit" className="btn--base w-100" disabled={submitting}>
-                  {t("Update")}
-                </button>
-              </div>
+            </div>
+            <div className="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+              <button type="button" className="btn btn--secondary" onClick={() => setShowImport(false)}>{t("Cancel")}</button>
+              <button type="submit" className="btn--base" disabled={submitting}>{t("Update")}</button>
             </div>
           </form>
-        )}
+        </AdminModal>
 
-        {/* Edit Language Panel */}
-        {editTarget && (
-          <form onSubmit={handleEditLanguage} className="p-3 mb-4 border rounded bg-light">
-            <div className="d-flex justify-content-between align-items-center mb-3">
-              <h6 className="mb-0">
-                {t("Edit Language")} — {editTarget.name}
-              </h6>
-              <button
-                type="button"
-                className="btn btn-sm btn--danger"
-                onClick={() => setEditTarget(null)}
-              >
-                {t("Cancel")}
-              </button>
-            </div>
-            <div className="row g-3 align-items-end">
-              <div className="col-md-4">
-                <label className="form-label small fw-semibold">{t("Name")} *</label>
-                <input
-                  className="form--control"
-                  required
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                />
+        {/* Edit Language Modal */}
+        <AdminModal
+          open={Boolean(editTarget)}
+          onClose={() => setEditTarget(null)}
+          title={editTarget ? `${t("Edit Language")} — ${editTarget.name}` : t("Edit Language")}
+          size="md"
+        >
+          {editTarget && (
+            <form onSubmit={handleEditLanguage}>
+              <div className="row g-3">
+                <div className="col-12">
+                  <label className="form-label small fw-semibold">{t("Name")} *</label>
+                  <input
+                    className="form--control"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                  />
+                </div>
+                <div className="col-md-6">
+                  <label className="form-label small fw-semibold">{t("Code")} *</label>
+                  <input
+                    className="form--control"
+                    required
+                    disabled={editTarget.code === "en"}
+                    value={editCode}
+                    onChange={(e) => setEditCode(e.target.value)}
+                  />
+                </div>
+                <div className="col-md-6">
+                  <label className="form-label small fw-semibold">{t("Direction")} *</label>
+                  <select
+                    className="form--control"
+                    value={editDir}
+                    onChange={(e) => setEditDir(e.target.value as "ltr" | "rtl")}
+                  >
+                    <option value="ltr">LTR</option>
+                    <option value="rtl">RTL</option>
+                  </select>
+                </div>
               </div>
-              <div className="col-md-3">
-                <label className="form-label small fw-semibold">{t("Code")} *</label>
-                <input
-                  className="form--control"
-                  required
-                  disabled={editTarget.code === "en"}
-                  value={editCode}
-                  onChange={(e) => setEditCode(e.target.value)}
-                />
+              <div className="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                <button type="button" className="btn btn--secondary" onClick={() => setEditTarget(null)}>{t("Cancel")}</button>
+                <button type="submit" className="btn--base" disabled={submitting}>{t("Update")}</button>
               </div>
-              <div className="col-md-3">
-                <label className="form-label small fw-semibold">{t("Direction")} *</label>
-                <select
-                  className="form--control"
-                  value={editDir}
-                  onChange={(e) => setEditDir(e.target.value as "ltr" | "rtl")}
-                >
-                  <option value="ltr">LTR</option>
-                  <option value="rtl">RTL</option>
-                </select>
-              </div>
-              <div className="col-md-2">
-                <button type="submit" className="btn--base w-100" disabled={submitting}>
-                  {t("Update")}
-                </button>
-              </div>
-            </div>
-          </form>
-        )}
+            </form>
+          )}
+        </AdminModal>
 
         <div className="table-responsive">
           <table className="custom-table">

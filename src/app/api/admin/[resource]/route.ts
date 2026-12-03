@@ -1705,21 +1705,35 @@ async function handleAdminPost(
   if (resource === "blogs") {
     const op = String(body.op || "create");
     if (op === "category-create") {
-      const name = String(body.name || "").trim();
-      const slug = slugify(name, { lower: true, strict: true }) || uuidv4();
+      const langMap =
+        body.language && typeof body.language === "object"
+          ? (body.language as Record<string, { name?: string }>)
+          : { en: { name: String(body.name || "").trim() } };
+      const primaryName =
+        langMap.en?.name?.trim() ||
+        Object.values(langMap).find((v) => v?.name?.trim())?.name?.trim() ||
+        String(body.name || "").trim();
+      const slug = slugify(primaryName, { lower: true, strict: true }) || uuidv4();
       await BlogCategory.create({
         slug,
-        name: { language: { en: { name } } },
+        name: { language: langMap },
         status: true,
       });
       return apiSuccess("Blog category created!");
     }
     if (op === "category-update") {
-      const name = String(body.name || "").trim();
-      const slug = slugify(name, { lower: true, strict: true }) || uuidv4();
+      const langMap =
+        body.language && typeof body.language === "object"
+          ? (body.language as Record<string, { name?: string }>)
+          : { en: { name: String(body.name || "").trim() } };
+      const primaryName =
+        langMap.en?.name?.trim() ||
+        Object.values(langMap).find((v) => v?.name?.trim())?.name?.trim() ||
+        String(body.name || "").trim();
+      const slug = slugify(primaryName, { lower: true, strict: true }) || uuidv4();
       await BlogCategory.findByIdAndUpdate(body.id, {
         slug,
-        name: { language: { en: { name } } },
+        name: { language: langMap },
       });
       return apiSuccess("Blog category updated!");
     }
@@ -1747,27 +1761,49 @@ async function handleAdminPost(
       }
       return apiSuccess("Blog status updated.");
     }
-    const title = String(body.title || "").trim();
-    const slug = slugify(title, { lower: true, strict: true }) || uuidv4();
+    const incomingLang =
+      body.language && typeof body.language === "object"
+        ? (body.language as Record<
+            string,
+            { title?: string; description?: string; tags?: string[] }
+          >)
+        : {
+            en: {
+              title: String(body.title || "").trim(),
+              description: String(body.description || ""),
+              tags: Array.isArray(body.tags) ? body.tags : [],
+            },
+          };
+    const primaryTitle =
+      incomingLang.en?.title?.trim() ||
+      Object.values(incomingLang).find((v) => v?.title?.trim())?.title?.trim() ||
+      String(body.title || "").trim();
+    const slug = slugify(primaryTitle, { lower: true, strict: true }) || uuidv4();
+
+    if (op === "update" && body.id) {
+      const existing = await Blog.findById(body.id);
+      if (!existing) return apiError("Blog post not found.", null, 404);
+      const nextImage =
+        body.image || existing.data?.image || "10063a33-7031-4e52-b792-f381d02e744c.webp";
+      await Blog.findByIdAndUpdate(body.id, {
+        category_id: body.category_id || existing.category_id,
+        slug: body.slug || existing.slug || slug,
+        data: {
+          image: nextImage,
+          language: incomingLang,
+        },
+      });
+      return apiSuccess("Blog post updated!");
+    }
     const doc = {
       category_id: body.category_id,
       slug: body.slug || slug,
       status: true,
       data: {
         image: body.image || "10063a33-7031-4e52-b792-f381d02e744c.webp",
-        language: {
-          en: {
-            title,
-            description: String(body.description || ""),
-            tags: Array.isArray(body.tags) ? body.tags : [],
-          },
-        },
+        language: incomingLang,
       },
     };
-    if (op === "update" && body.id) {
-      await Blog.findByIdAndUpdate(body.id, doc);
-      return apiSuccess("Blog post updated!");
-    }
     await Blog.create(doc);
     return apiSuccess("Blog post published!");
   }
@@ -1808,20 +1844,37 @@ async function handleAdminPost(
       }
       return apiSuccess("Useful link status updated.");
     }
-    const title = String(body.title || "").trim();
-    const slug = slugify(title, { lower: true, strict: true }) || uuidv4();
-    const payload = {
-      slug: body.slug || slug,
-      url: body.slug || slug,
-      title: { language: { en: { title } } },
-      content: { language: { en: { content: String(body.content || "") } } },
-      status: true,
-    };
+    const titleLangMap =
+      body.title_language && typeof body.title_language === "object"
+        ? (body.title_language as Record<string, { title?: string }>)
+        : { en: { title: String(body.title || "").trim() } };
+    const contentLangMap =
+      body.content_language && typeof body.content_language === "object"
+        ? (body.content_language as Record<string, { content?: string }>)
+        : { en: { content: String(body.content || "") } };
+    const primaryTitle =
+      titleLangMap.en?.title?.trim() ||
+      Object.values(titleLangMap).find((v) => v?.title?.trim())?.title?.trim() ||
+      String(body.title || "").trim();
+    const slug = slugify(primaryTitle, { lower: true, strict: true }) || uuidv4();
     if (op === "update" && body.id) {
-      await UsefulLink.findByIdAndUpdate(body.id, payload);
+      const existing = await UsefulLink.findById(body.id);
+      if (!existing) return apiError("Useful link not found.", null, 404);
+      await UsefulLink.findByIdAndUpdate(body.id, {
+        title: { language: titleLangMap },
+        content: { language: contentLangMap },
+      });
       return apiSuccess("Useful link updated!");
     }
-    await UsefulLink.create({ ...payload, type: GlobalConst.UNKNOWN, editable: true });
+    await UsefulLink.create({
+      slug: body.slug || slug,
+      url: body.slug || slug,
+      title: { language: titleLangMap },
+      content: { language: contentLangMap },
+      status: true,
+      type: GlobalConst.UNKNOWN,
+      editable: true,
+    });
     return apiSuccess("Useful link created!");
   }
 

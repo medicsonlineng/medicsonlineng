@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import SlidingSwitch from "@/components/shared/SlidingSwitch";
+import AdminModal from "@/components/admin/AdminModal";
 
 interface CryptoAssetRow {
   _id: string;
@@ -39,6 +40,7 @@ export default function AdminCryptoAssetsPage() {
   const [coin, setCoin] = useState("");
   const [chain, setChain] = useState("");
   const [address, setAddress] = useState("");
+  const [addModalOpen, setAddModalOpen] = useState(false);
 
   const load = () => {
     Promise.all([
@@ -76,29 +78,47 @@ export default function AdminCryptoAssetsPage() {
 
   return (
     <div className="table-area">
-      <h5 className="title mb-3">Crypto Assets &amp; Incoming Transactions</h5>
+      <div className="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <h5 className="title mb-0">Crypto Assets &amp; Incoming Transactions</h5>
+        <button type="button" className="btn btn-sm btn--base" onClick={() => setAddModalOpen(true)}>
+          + Add Wallet
+        </button>
+      </div>
 
-      <form onSubmit={addAsset} className="row g-2 p-3 mb-4 bg-light border rounded">
-        <div className="col-md-3">
-          <select className="form--control" value={gwId} onChange={(e) => setGwId(e.target.value)} required>
-            {gateways.map((g) => (
-              <option key={g._id} value={g._id}>{g.name}</option>
-            ))}
-          </select>
-        </div>
-        <div className="col-md-2">
-          <input className="form--control" required placeholder="Coin (e.g. USDT)" value={coin} onChange={(e) => setCoin(e.target.value)} />
-        </div>
-        <div className="col-md-2">
-          <input className="form--control" required placeholder="Chain (e.g. TRC20)" value={chain} onChange={(e) => setChain(e.target.value)} />
-        </div>
-        <div className="col-md-3">
-          <input className="form--control" required placeholder="Wallet Address..." value={address} onChange={(e) => setAddress(e.target.value)} />
-        </div>
-        <div className="col-md-2">
-          <button type="submit" className="btn--base w-100">+ Add Wallet</button>
-        </div>
-      </form>
+      <AdminModal open={addModalOpen} onClose={() => setAddModalOpen(false)} title="Add Crypto Wallet Asset" size="md">
+        <form
+          onSubmit={async (e) => {
+            await addAsset(e);
+            setAddModalOpen(false);
+          }}
+          className="row g-3"
+        >
+          <div className="col-12">
+            <label className="small fw-bold mb-1">Payment Gateway *</label>
+            <select className="form--control" value={gwId} onChange={(e) => setGwId(e.target.value)} required>
+              {gateways.map((g) => (
+                <option key={g._id} value={g._id}>{g.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="col-md-6">
+            <label className="small fw-bold mb-1">Coin *</label>
+            <input className="form--control" required placeholder="e.g. USDT" value={coin} onChange={(e) => setCoin(e.target.value)} />
+          </div>
+          <div className="col-md-6">
+            <label className="small fw-bold mb-1">Chain *</label>
+            <input className="form--control" required placeholder="e.g. TRC20" value={chain} onChange={(e) => setChain(e.target.value)} />
+          </div>
+          <div className="col-12">
+            <label className="small fw-bold mb-1">Wallet Address *</label>
+            <input className="form--control" required placeholder="Wallet Address..." value={address} onChange={(e) => setAddress(e.target.value)} />
+          </div>
+          <div className="col-12 d-flex justify-content-end gap-2 pt-3 border-top">
+            <button type="button" className="btn btn--secondary" onClick={() => setAddModalOpen(false)}>Cancel</button>
+            <button type="submit" className="btn--base">Add Wallet</button>
+          </div>
+        </form>
+      </AdminModal>
 
       <div className="table-responsive mb-4">
         <table className="custom-table">

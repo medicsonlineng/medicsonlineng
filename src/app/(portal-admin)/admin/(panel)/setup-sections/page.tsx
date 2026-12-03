@@ -5,6 +5,10 @@ import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { SiteSectionConst } from "@/lib/constants";
 import SlidingSwitch from "@/components/shared/SlidingSwitch";
+import AdminModal from "@/components/admin/AdminModal";
+import RichTextEditor from "@/components/admin/RichTextEditor";
+import TagInput from "@/components/admin/TagInput";
+import ConfirmModal from "@/components/shared/ConfirmModal";
 
 interface FieldDef {
   key: string;
@@ -285,25 +289,42 @@ function AdminSetupSectionsInner() {
 
   // Meta collections
   const [pages, setPages] = useState<Array<{ _id: string; slug: string; title: string; url: string; status: boolean }>>([]);
-  const [usefulLinks, setUsefulLinks] = useState<Array<{ _id: string; slug: string; status: boolean; editable?: boolean; title: { language?: { en?: { title?: string } } }; content?: { language?: { en?: { content?: string } } } }>>([]);
-  const [blogs, setBlogs] = useState<Array<{ _id: string; slug: string; status: boolean; category_id?: { _id?: string }; data: { image?: string; language?: { en?: { title?: string; description?: string; tags?: string[] } } } }>>([]);
-  const [blogCategories, setBlogCategories] = useState<Array<{ _id: string; slug: string; status?: boolean; name: { language?: { en?: { name?: string } } } }>>([]);
+  const [usefulLinks, setUsefulLinks] = useState<Array<{ _id: string; slug: string; status: boolean; editable?: boolean; title: { language?: Record<string, { title?: string }> }; content?: { language?: Record<string, { content?: string }> } }>>([]);
+  const [blogs, setBlogs] = useState<Array<{ _id: string; slug: string; status: boolean; category_id?: { _id?: string; slug?: string; name?: { language?: Record<string, { name?: string }> } }; data: { image?: string; language?: Record<string, { title?: string; description?: string; tags?: string[] }> } }>>([]);
+  const [blogCategories, setBlogCategories] = useState<Array<{ _id: string; slug: string; status?: boolean; name: { language?: Record<string, { name?: string }> } }>>([]);
   const [extensions, setExtensions] = useState<Array<{ _id: string; name: string; slug: string; status: number; shortcode?: Record<string, { title: string; value: string }> }>>([]);
   const [kycFields, setKycFields] = useState<KycField[]>([]);
 
-  // Blog & category create/edit state
+  // Blog create/edit full PHP card state
+  const [blogEditorOpen, setBlogEditorOpen] = useState(false);
   const [editBlogId, setEditBlogId] = useState<string | null>(null);
-  const [blogTitle, setBlogTitle] = useState("");
+  const [blogLangTab, setBlogLangTab] = useState("en");
+  const [blogLangData, setBlogLangData] = useState<Record<string, { title: string; description: string; tags: string[] }>>({
+    en: { title: "", description: "", tags: [] },
+  });
   const [blogCatId, setBlogCatId] = useState("");
-  const [blogDesc, setBlogDesc] = useState("");
   const [blogImage, setBlogImage] = useState("");
-  const [newCatName, setNewCatName] = useState("");
-  const [editCat, setEditCat] = useState<{ id: string; name: string } | null>(null);
+  const [savingBlog, setSavingBlog] = useState(false);
 
-  // Useful Link create/edit state
+  // Blog Category modal state
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [catLangTab, setCatLangTab] = useState("en");
+  const [editCatId, setEditCatId] = useState<string | null>(null);
+  const [catLangData, setCatLangData] = useState<Record<string, { name: string }>>({ en: { name: "" } });
+
+  // Useful Link modal state
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [linkLangTab, setLinkLangTab] = useState("en");
   const [editLinkId, setEditLinkId] = useState<string | null>(null);
-  const [linkTitle, setLinkTitle] = useState("");
-  const [linkContent, setLinkContent] = useState("");
+  const [linkTitleLang, setLinkTitleLang] = useState<Record<string, { title: string }>>({ en: { title: "" } });
+  const [linkContentLang, setLinkContentLang] = useState<Record<string, { content: string }>>({ en: { content: "" } });
+
+  // Extension modal state
+  const [editExt, setEditExt] = useState<{ _id: string; name: string; slug: string; shortcode?: Record<string, { title: string; value: string }> } | null>(null);
+
+  // Confirm delete state
+  const [deleteTarget, setDeleteTarget] = useState<{ title: string; message: string; onConfirm: () => Promise<void> } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // KYC new field
   const [kycLabel, setKycLabel] = useState("");
@@ -461,28 +482,92 @@ function AdminSetupSectionsInner() {
     ? ((sectionData.contact as JsonMap).social_links as Array<{ icon: string; link: string }>)
     : [];
 
+  const openAddBlog = () => {
+    setEditBlogId(null);
+    setBlogLangTab(langs[0]?.code || "en");
+    const init: Record<string, { title: string; description: string; tags: string[] }> = {};
+    langs.forEach((l) => {
+      init[l.code] = { title: "", description: "", tags: [] };
+    });
+    setBlogLangData(init);
+    setBlogCatId(blogCategories[0]?._id || "");
+    setBlogImage("");
+    setBlogEditorOpen(true);
+  };
+
+  const openEditBlog = (b: typeof blogs[number]) => {
+    setEditBlogId(b._id);
+    setBlogLangTab(langs[0]?.code || "en");
+    const init: Record<string, { title: string; description: string; tags: string[] }> = {};
+    const srcLang = b.data?.language || {};
+    langs.forEach((l) => {
+      const entry = srcLang[l.code] || {};
+      init[l.code] = {
+        title: entry.title || "",
+        description: entry.description || "",
+        tags: Array.isArray(entry.tags) ? entry.tags : [],
+      };
+    });
+    setBlogLangData(init);
+    setBlogCatId(b.category_id?._id || blogCategories[0]?._id || "");
+    setBlogImage(b.data?.image || "");
+    setBlogEditorOpen(true);
+  };
+
   const saveBlog = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch("/api/admin/blogs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        op: editBlogId ? "update" : "create",
-        id: editBlogId || undefined,
-        title: blogTitle,
-        category_id: blogCatId,
-        description: blogDesc.startsWith("<") ? blogDesc : `<p>${blogDesc}</p>`,
-        image: blogImage || undefined,
-      }),
-    });
-    if (res.ok) {
-      toast.success(editBlogId ? "Blog updated!" : "Blog published!");
-      setEditBlogId(null);
-      setBlogTitle("");
-      setBlogDesc("");
-      setBlogImage("");
-      loadMeta();
+    const enTitle = blogLangData.en?.title?.trim() || Object.values(blogLangData).find((v) => v.title.trim())?.title?.trim();
+    if (!enTitle) {
+      toast.error("Please enter a blog title.");
+      return;
     }
+    setSavingBlog(true);
+    try {
+      const res = await fetch("/api/admin/blogs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          op: editBlogId ? "update" : "create",
+          id: editBlogId || undefined,
+          category_id: blogCatId || blogCategories[0]?._id,
+          image: blogImage || undefined,
+          language: blogLangData,
+        }),
+      });
+      if (res.ok) {
+        toast.success(editBlogId ? "Blog updated successfully!" : "Blog published successfully!");
+        setBlogEditorOpen(false);
+        setEditBlogId(null);
+        loadMeta();
+      } else {
+        toast.error("Failed to save blog.");
+      }
+    } finally {
+      setSavingBlog(false);
+    }
+  };
+
+  const openAddCategory = () => {
+    setEditCatId(null);
+    setCatLangTab(langs[0]?.code || "en");
+    const init: Record<string, { name: string }> = {};
+    langs.forEach((l) => {
+      init[l.code] = { name: "" };
+    });
+    setCatLangData(init);
+    setCatModalOpen(true);
+  };
+
+  const openEditCategory = (c: typeof blogCategories[number]) => {
+    setEditCatId(c._id);
+    setCatLangTab(langs[0]?.code || "en");
+    const init: Record<string, { name: string }> = {};
+    const src = c.name?.language || {};
+    langs.forEach((l) => {
+      init[l.code] = { name: src[l.code]?.name || "" };
+    });
+    setCatLangData(init);
+    setCatModalOpen(true);
   };
 
   const saveCategory = async (e: React.FormEvent) => {
@@ -491,17 +576,47 @@ function AdminSetupSectionsInner() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
-        editCat
-          ? { op: "category-update", id: editCat.id, name: editCat.name }
-          : { op: "category-create", name: newCatName }
+        editCatId
+          ? { op: "category-update", id: editCatId, language: catLangData }
+          : { op: "category-create", language: catLangData }
       ),
     });
     if (res.ok) {
-      toast.success(editCat ? "Category updated!" : "Category created!");
-      setEditCat(null);
-      setNewCatName("");
+      toast.success(editCatId ? "Category updated!" : "Category created!");
+      setCatModalOpen(false);
+      setEditCatId(null);
       loadMeta();
+    } else {
+      toast.error("Failed to save category.");
     }
+  };
+
+  const openAddUsefulLink = () => {
+    setEditLinkId(null);
+    setLinkLangTab(langs[0]?.code || "en");
+    const tInit: Record<string, { title: string }> = {};
+    const cInit: Record<string, { content: string }> = {};
+    langs.forEach((l) => {
+      tInit[l.code] = { title: "" };
+      cInit[l.code] = { content: "" };
+    });
+    setLinkTitleLang(tInit);
+    setLinkContentLang(cInit);
+    setLinkModalOpen(true);
+  };
+
+  const openEditUsefulLink = (u: typeof usefulLinks[number]) => {
+    setEditLinkId(u._id);
+    setLinkLangTab(langs[0]?.code || "en");
+    const tInit: Record<string, { title: string }> = {};
+    const cInit: Record<string, { content: string }> = {};
+    langs.forEach((l) => {
+      tInit[l.code] = { title: u.title?.language?.[l.code]?.title || "" };
+      cInit[l.code] = { content: u.content?.language?.[l.code]?.content || "" };
+    });
+    setLinkTitleLang(tInit);
+    setLinkContentLang(cInit);
+    setLinkModalOpen(true);
   };
 
   const saveUsefulLink = async (e: React.FormEvent) => {
@@ -512,28 +627,34 @@ function AdminSetupSectionsInner() {
       body: JSON.stringify({
         op: editLinkId ? "update" : "create",
         id: editLinkId || undefined,
-        title: linkTitle,
-        content: linkContent,
+        title_language: linkTitleLang,
+        content_language: linkContentLang,
       }),
     });
     if (res.ok) {
       toast.success(editLinkId ? "Useful link updated!" : "Useful link added!");
+      setLinkModalOpen(false);
       setEditLinkId(null);
-      setLinkTitle("");
-      setLinkContent("");
       loadMeta();
+    } else {
+      toast.error("Failed to save useful link.");
     }
   };
 
-  const saveExtension = async (ext: { _id: string; shortcode?: Record<string, { title: string; value: string }> }) => {
+  const saveExtension = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editExt) return;
     const res = await fetch("/api/admin/extensions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: ext._id, shortcode: ext.shortcode }),
+      body: JSON.stringify({ id: editExt._id, shortcode: editExt.shortcode }),
     });
     if (res.ok) {
       toast.success("Extension credentials saved!");
+      setEditExt(null);
       loadMeta();
+    } else {
+      toast.error("Failed to save extension.");
     }
   };
 
@@ -807,6 +928,26 @@ function AdminSetupSectionsInner() {
                   </button>
                 </form>
 
+                {activeKey === SiteSectionConst.BLOG_SECTION && (
+                  <div className="p-3 border rounded bg-light d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                    <div>
+                      <strong className="d-block">Web Blog Dashboard ({blogs.length} Blogs / {blogCategories.length} Categories)</strong>
+                      <small className="text-muted">Create, edit, tag, and publish blog articles &amp; categories.</small>
+                    </div>
+                    <div className="d-flex gap-2">
+                      <button type="button" className="btn btn-sm btn--base" onClick={() => { setTab("blogs"); openAddCategory(); }}>
+                        + Add Category
+                      </button>
+                      <button type="button" className="btn btn-sm btn--base" onClick={() => { setTab("blogs"); openAddBlog(); }}>
+                        + Add New Blog
+                      </button>
+                      <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => setTab("blogs")}>
+                        Manage All Blogs
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {schema.itemConfig && (
                   <div className="border rounded p-3">
                     <div className="d-flex justify-content-between align-items-center mb-3">
@@ -816,16 +957,25 @@ function AdminSetupSectionsInner() {
                       </button>
                     </div>
 
-                    {itemModalOpen && (
-                      <form onSubmit={saveItemModal} className="p-3 mb-3 bg-light border rounded">
-                        <div className="d-flex justify-content-between align-items-center mb-2">
-                          <strong className="small">{editingItemId ? "Edit Item" : "Add Section Item"}</strong>
-                          <button type="button" className="btn btn-sm btn--secondary" onClick={() => setItemModalOpen(false)}>Close</button>
-                        </div>
-                        <div className="row g-2 mb-3">
+                    <AdminModal
+                      open={itemModalOpen}
+                      onClose={() => setItemModalOpen(false)}
+                      title={editingItemId ? `Edit ${schema.label} Item` : `Add ${schema.label} Item`}
+                      size="lg"
+                    >
+                      <form onSubmit={saveItemModal}>
+                        <div className="row g-3 mb-3">
                           {schema.itemConfig.hasImage && (
                             <div className="col-md-6">
-                              <label className="small fw-bold">Item Image</label>
+                              <label className="small fw-bold d-block mb-1">Item Image</label>
+                              {Boolean(itemDraft.image) && (
+                                <img
+                                  src={resolveSectionImage(String(itemDraft.image))}
+                                  alt="Item Preview"
+                                  className="mb-2 rounded border d-block"
+                                  style={{ width: "96px", height: "72px", objectFit: "cover" }}
+                                />
+                              )}
                               <input
                                 type="file"
                                 accept="image/*"
@@ -841,7 +991,7 @@ function AdminSetupSectionsInner() {
                           )}
                           {schema.itemConfig.hasIcon && (
                             <div className="col-md-6">
-                              <label className="small fw-bold">Icon Class (FontAwesome)</label>
+                              <label className="small fw-bold">Icon Class (FontAwesome / LineAwesome)</label>
                               <input
                                 className="form--control"
                                 placeholder="fas fa-hospital"
@@ -876,7 +1026,7 @@ function AdminSetupSectionsInner() {
                           )}
                         </div>
 
-                        <ul className="nav nav-tabs mb-2">
+                        <ul className="nav nav-tabs mb-3">
                           {langs.map((l) => (
                             <li key={l.code} className="nav-item">
                               <button
@@ -890,16 +1040,16 @@ function AdminSetupSectionsInner() {
                           ))}
                         </ul>
 
-                        <div className="row g-2 mb-3">
+                        <div className="row g-3 mb-3">
                           {schema.itemConfig.langFields.map((lf) => (
                             <div key={lf.key} className="col-12">
-                              <label className="small fw-semibold">
+                              <label className="small fw-semibold mb-1">
                                 {lf.label} ({itemLangTab.toUpperCase()})
                               </label>
                               {lf.multiline ? (
                                 <textarea
                                   className="form--control"
-                                  rows={2}
+                                  rows={3}
                                   value={getLangField(itemDraft, itemLangTab, lf.key)}
                                   onChange={(e) =>
                                     setItemDraft((prev) => setLangField(prev, itemLangTab, lf.key, e.target.value))
@@ -918,7 +1068,7 @@ function AdminSetupSectionsInner() {
                           ))}
                         </div>
                         {schema.itemConfig.hasDetailsItems && (
-                          <div className="border-top pt-2 mt-2 mb-3">
+                          <div className="border-top pt-3 mt-2 mb-3">
                             <div className="d-flex justify-content-between align-items-center mb-2">
                               <strong className="small">Feature Bullet Points ({itemLangTab.toUpperCase()})</strong>
                               <button
@@ -971,11 +1121,16 @@ function AdminSetupSectionsInner() {
                             })}
                           </div>
                         )}
-                        <button type="submit" className="btn--base btn-sm">
-                          {editingItemId ? "Save Item Changes" : "Add Item"}
-                        </button>
+                        <div className="d-flex justify-content-end gap-2 mt-3 pt-3 border-top">
+                          <button type="button" className="btn btn--secondary" onClick={() => setItemModalOpen(false)}>
+                            Cancel
+                          </button>
+                          <button type="submit" className="btn--base">
+                            {editingItemId ? "Update Item" : "Add Item"}
+                          </button>
+                        </div>
                       </form>
-                    )}
+                    </AdminModal>
 
                     <div className="table-responsive">
                       <table className="custom-table">
@@ -1040,161 +1195,406 @@ function AdminSetupSectionsInner() {
 
       {tab === "blogs" && (
         <div>
-          <form onSubmit={saveCategory} className="row g-2 p-3 mb-3 bg-light border rounded align-items-center">
-            <div className="col-md-8">
-              <input
-                className="form--control"
-                required
-                placeholder={editCat ? "Edit Category Name..." : "New Blog Category Name..."}
-                value={editCat ? editCat.name : newCatName}
-                onChange={(e) => (editCat ? setEditCat({ ...editCat, name: e.target.value }) : setNewCatName(e.target.value))}
-              />
-            </div>
-            <div className="col-md-2">
-              <button type="submit" className="btn--base w-100">{editCat ? "Update Cat" : "+ Add Category"}</button>
-            </div>
-            {editCat && (
-              <div className="col-md-2">
-                <button type="button" className="btn btn-sm btn--secondary w-100" onClick={() => setEditCat(null)}>Cancel</button>
-              </div>
-            )}
-          </form>
-
-          <form onSubmit={saveBlog} className="row g-2 p-3 mb-4 bg-light border rounded">
-            <div className="col-12 d-flex justify-content-between align-items-center mb-1">
-              <strong className="small">{editBlogId ? "Edit Blog Post" : "Create Blog Post"}</strong>
-              {editBlogId && (
+          {blogEditorOpen ? (
+            <div className="custom-card border rounded mb-4">
+              <div className="card-header d-flex justify-content-between align-items-center p-3 border-bottom">
+                <h6 className="title mb-0">
+                  {editBlogId ? "Blog Edit Page" : "New Blog Create"}
+                </h6>
                 <button
                   type="button"
                   className="btn btn-sm btn--secondary"
                   onClick={() => {
+                    setBlogEditorOpen(false);
                     setEditBlogId(null);
-                    setBlogTitle("");
-                    setBlogDesc("");
-                    setBlogImage("");
                   }}
                 >
-                  Cancel Edit
+                  <i className="las la-arrow-left me-1" /> Back to Blogs
                 </button>
-              )}
-            </div>
-            <div className="col-md-4"><input className="form--control" required placeholder="Blog Post Title" value={blogTitle} onChange={(e) => setBlogTitle(e.target.value)} /></div>
-            <div className="col-md-4">
-              <select className="form--control" value={blogCatId} onChange={(e) => setBlogCatId(e.target.value)}>
-                {blogCategories.map((c) => <option key={c._id} value={c._id}>{c.name?.language?.en?.name || c.slug}</option>)}
-              </select>
-            </div>
-            <div className="col-md-4"><input type="file" accept="image/*" className="form--control" style={{ height: "auto" }} onChange={(e) => uploadSectionImg(e.target.files?.[0], setBlogImage)} /></div>
-            <div className="col-12"><textarea className="form--control" rows={3} required placeholder="Content / HTML..." value={blogDesc} onChange={(e) => setBlogDesc(e.target.value)} /></div>
-            <div className="col-12"><button type="submit" className="btn--base">{editBlogId ? "Update Blog Post" : "Publish Blog Post"}</button></div>
-          </form>
+              </div>
+              <div className="card-body p-4">
+                <form className="card-form" onSubmit={saveBlog}>
+                  <div className="row g-4">
+                    <div className="col-xl-4 col-lg-4">
+                      <label className="small fw-bold d-block mb-2">Image</label>
+                      <div
+                        className="border rounded p-3 text-center bg-light d-flex flex-column align-items-center justify-content-center"
+                        style={{ minHeight: "320px" }}
+                      >
+                        <img
+                          src={resolveSectionImage(blogImage)}
+                          alt="Blog Preview"
+                          className="rounded mb-3 border"
+                          style={{ width: "100%", maxHeight: "230px", objectFit: "cover" }}
+                        />
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="form--control"
+                          style={{ height: "auto" }}
+                          onChange={(e) => uploadSectionImg(e.target.files?.[0], setBlogImage)}
+                        />
+                      </div>
+                    </div>
 
-          <table className="custom-table mb-4">
-            <thead><tr><th>Title</th><th>Slug</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody>
-              {blogs.map((b) => (
-                <tr key={b._id}>
-                  <td>{b.data?.language?.en?.title || b.slug}</td>
-                  <td>{b.slug}</td>
-                  <td>
-                    <SlidingSwitch
-                      checked={b.status}
-                      activeLabel="Active"
-                      inactiveLabel="Hidden"
-                      onChange={async () => {
-                        await fetch("/api/admin/blogs", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ op: "status", id: b._id }),
-                        });
-                        loadMeta();
-                      }}
-                    />
-                  </td>
-                  <td>
-                    <div className="d-flex gap-1">
-                      <button
-                        type="button"
-                        className="btn btn-sm btn--base"
-                        onClick={() => {
-                          setEditBlogId(b._id);
-                          setBlogTitle(b.data?.language?.en?.title || "");
-                          setBlogDesc(b.data?.language?.en?.description || "");
-                          setBlogCatId(b.category_id?._id || blogCategories[0]?._id || "");
-                          setBlogImage(b.data?.image || "");
-                        }}
-                      >
-                        <i className="las la-pencil-alt" />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn--danger"
-                        onClick={async () => {
-                          await fetch("/api/admin/blogs", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ op: "delete", id: b._id }),
-                          });
-                          loadMeta();
-                        }}
-                      >
-                        <i className="las la-trash" />
+                    <div className="col-xl-8 col-lg-8">
+                      <div className="product-tab">
+                        <ul className="nav nav-tabs mb-3" role="tablist">
+                          {langs.map((l) => (
+                            <li key={l.code} className="nav-item">
+                              <button
+                                type="button"
+                                className={`nav-link ${blogLangTab === l.code ? "active fw-bold" : ""}`}
+                                onClick={() => setBlogLangTab(l.code)}
+                              >
+                                {l.name}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+
+                        <div className="form-group mb-3">
+                          <label className="small fw-bold mb-1">
+                            Title ({blogLangTab.toUpperCase()}) <span className="text-danger">*</span>
+                          </label>
+                          <input
+                            className="form--control"
+                            required={blogLangTab === "en"}
+                            placeholder="Write Title..."
+                            value={blogLangData[blogLangTab]?.title || ""}
+                            onChange={(e) =>
+                              setBlogLangData((prev) => ({
+                                ...prev,
+                                [blogLangTab]: {
+                                  ...(prev[blogLangTab] || { title: "", description: "", tags: [] }),
+                                  title: e.target.value,
+                                },
+                              }))
+                            }
+                          />
+                        </div>
+
+                        <div className="form-group mb-3">
+                          <label className="small fw-bold mb-1">
+                            Description ({blogLangTab.toUpperCase()}) <span className="text-danger">*</span>
+                          </label>
+                          <RichTextEditor
+                            value={blogLangData[blogLangTab]?.description || ""}
+                            onChange={(html) =>
+                              setBlogLangData((prev) => ({
+                                ...prev,
+                                [blogLangTab]: {
+                                  ...(prev[blogLangTab] || { title: "", description: "", tags: [] }),
+                                  description: html,
+                                },
+                              }))
+                            }
+                            placeholder="Write blog article content..."
+                            minHeight={220}
+                          />
+                        </div>
+
+                        <div className="form-group mb-3">
+                          <label className="small fw-bold mb-1">
+                            Tags ({blogLangTab.toUpperCase()}) <span className="text-danger">*</span>
+                          </label>
+                          <TagInput
+                            tags={blogLangData[blogLangTab]?.tags || []}
+                            onChange={(nextTags) =>
+                              setBlogLangData((prev) => ({
+                                ...prev,
+                                [blogLangTab]: {
+                                  ...(prev[blogLangTab] || { title: "", description: "", tags: [] }),
+                                  tags: nextTags,
+                                },
+                              }))
+                            }
+                            placeholder="Add Tags (press Enter or comma)..."
+                          />
+                        </div>
+
+                        <div className="form-group mb-3">
+                          <label className="small fw-bold mb-1">
+                            Select Category <span className="text-danger">*</span>
+                          </label>
+                          <select
+                            className="form--control"
+                            required
+                            value={blogCatId}
+                            onChange={(e) => setBlogCatId(e.target.value)}
+                          >
+                            <option value="" disabled>
+                              Select Category
+                            </option>
+                            {blogCategories.map((c) => (
+                              <option key={c._id} value={c._id}>
+                                {c.name?.language?.en?.name || c.slug}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="col-12">
+                      <button type="submit" className="btn--base w-100" disabled={savingBlog}>
+                        {savingBlog ? "Saving..." : editBlogId ? "Update" : "Submit"}
                       </button>
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </div>
+                </form>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Web Blog Dashboard (5 PHP KPI Cards + Action Header) */}
+              <div className="custom-card border rounded mb-4">
+                <div className="card-header d-flex flex-wrap justify-content-between align-items-center p-3 border-bottom gap-2">
+                  <h6 className="title mb-0">Web Blog Dashboard</h6>
+                  <div className="d-flex gap-2">
+                    <button type="button" className="btn btn-sm btn--base" onClick={openAddCategory}>
+                      <i className="las la-plus me-1" /> Add Category
+                    </button>
+                    <button type="button" className="btn btn-sm btn--base" onClick={openAddBlog}>
+                      <i className="las la-plus me-1" /> Add New Blog
+                    </button>
+                  </div>
+                </div>
+                <div className="card-body p-3">
+                  <div className="row g-3">
+                    {[
+                      { label: "Total Category", val: blogCategories.length },
+                      { label: "Active Category", val: blogCategories.filter((c) => c.status !== false).length },
+                      { label: "Total Blogs", val: blogs.length },
+                      { label: "Active Blogs", val: blogs.filter((b) => b.status).length },
+                      { label: "Deactive Blogs", val: blogs.filter((b) => !b.status).length },
+                    ].map((stat) => (
+                      <div key={stat.label} className="col-xxl col-xl-4 col-md-4 col-sm-6">
+                        <div className="dashbord-item border rounded p-3 h-100">
+                          <div className="dashboard-content">
+                            <div className="left">
+                              <h6 className="title mb-1">{stat.label}</h6>
+                              <div className="user-info">
+                                <h2 className="user-count mb-0">{stat.val}</h2>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
 
-          <h6>Blog Categories</h6>
-          <table className="custom-table">
-            <thead><tr><th>Name</th><th>Slug</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody>
-              {blogCategories.map((c) => (
-                <tr key={c._id}>
-                  <td>{c.name?.language?.en?.name || c.slug}</td>
-                  <td>{c.slug}</td>
-                  <td>
-                    <SlidingSwitch
-                      checked={c.status !== false}
-                      activeLabel="Active"
-                      inactiveLabel="Hidden"
-                      onChange={async () => {
-                        await fetch("/api/admin/blogs", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ op: "category-status", id: c._id }),
-                        });
-                        loadMeta();
-                      }}
-                    />
-                  </td>
-                  <td>
-                    <div className="d-flex gap-1">
-                      <button type="button" className="btn btn-sm btn--base" onClick={() => setEditCat({ id: c._id, name: c.name?.language?.en?.name || "" })}>
-                        <i className="las la-pencil-alt" />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn--danger"
-                        onClick={async () => {
-                          await fetch("/api/admin/blogs", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ op: "category-delete", id: c._id }),
-                          });
-                          loadMeta();
-                        }}
-                      >
-                        <i className="las la-trash" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+              {/* Blog Posts Table */}
+              <div className="table-responsive mb-4">
+                <table className="custom-table">
+                  <thead>
+                    <tr>
+                      <th>Image</th>
+                      <th>Title</th>
+                      <th>Description</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {blogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="text-center py-4 text-muted">
+                          No blog posts found.
+                        </td>
+                      </tr>
+                    ) : (
+                      blogs.map((b) => {
+                        const rawDesc = (b.data?.language?.en?.description || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+                        const excerpt = rawDesc.length > 70 ? `${rawDesc.slice(0, 70)}...` : rawDesc || "-";
+                        return (
+                          <tr key={b._id}>
+                            <td>
+                              <ul className="user-list mb-0">
+                                <li>
+                                  <img
+                                    src={resolveSectionImage(b.data?.image)}
+                                    alt={b.data?.language?.en?.title || "Blog"}
+                                    style={{ width: "44px", height: "44px", objectFit: "cover", borderRadius: "50%" }}
+                                  />
+                                </li>
+                              </ul>
+                            </td>
+                            <td className="fw-semibold">{b.data?.language?.en?.title || b.slug}</td>
+                            <td className="small text-muted">{excerpt}</td>
+                            <td>
+                              <SlidingSwitch
+                                checked={b.status}
+                                activeLabel="Active"
+                                inactiveLabel="Deactive"
+                                onChange={async () => {
+                                  await fetch("/api/admin/blogs", {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ op: "status", id: b._id }),
+                                  });
+                                  loadMeta();
+                                }}
+                              />
+                            </td>
+                            <td>
+                              <div className="d-flex gap-1">
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn--base"
+                                  title="Edit Blog"
+                                  onClick={() => openEditBlog(b)}
+                                >
+                                  <i className="las la-pencil-alt" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn--danger"
+                                  title="Delete Blog"
+                                  onClick={() =>
+                                    setDeleteTarget({
+                                      title: "Delete Blog Post?",
+                                      message: `Are you sure you want to delete "${b.data?.language?.en?.title || b.slug}"?`,
+                                      onConfirm: async () => {
+                                        await fetch("/api/admin/blogs", {
+                                          method: "POST",
+                                          headers: { "Content-Type": "application/json" },
+                                          body: JSON.stringify({ op: "delete", id: b._id }),
+                                        });
+                                        toast.success("Blog post deleted.");
+                                        loadMeta();
+                                      },
+                                    })
+                                  }
+                                >
+                                  <i className="las la-trash-alt" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Blog Categories Table */}
+              <div className="d-flex justify-content-between align-items-center mb-2">
+                <h6 className="mb-0">Blog Categories</h6>
+                <button type="button" className="btn btn-sm btn--base" onClick={openAddCategory}>
+                  + Add Category
+                </button>
+              </div>
+              <div className="table-responsive">
+                <table className="custom-table">
+                  <thead><tr><th>Name</th><th>Slug</th><th>Status</th><th>Action</th></tr></thead>
+                  <tbody>
+                    {blogCategories.map((c) => (
+                      <tr key={c._id}>
+                        <td>{c.name?.language?.en?.name || c.slug}</td>
+                        <td>{c.slug}</td>
+                        <td>
+                          <SlidingSwitch
+                            checked={c.status !== false}
+                            activeLabel="Active"
+                            inactiveLabel="Deactive"
+                            onChange={async () => {
+                              await fetch("/api/admin/blogs", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ op: "category-status", id: c._id }),
+                              });
+                              loadMeta();
+                            }}
+                          />
+                        </td>
+                        <td>
+                          <div className="d-flex gap-1">
+                            <button type="button" className="btn btn-sm btn--base" onClick={() => openEditCategory(c)}>
+                              <i className="las la-pencil-alt" />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn--danger"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  title: "Delete Blog Category?",
+                                  message: `Are you sure you want to delete category "${c.name?.language?.en?.name || c.slug}"?`,
+                                  onConfirm: async () => {
+                                    await fetch("/api/admin/blogs", {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ op: "category-delete", id: c._id }),
+                                    });
+                                    toast.success("Category deleted.");
+                                    loadMeta();
+                                  },
+                                })
+                              }
+                            >
+                              <i className="las la-trash-alt" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          {/* PHP Blog Category Add/Edit Modal */}
+          <AdminModal
+            open={catModalOpen}
+            onClose={() => setCatModalOpen(false)}
+            title={editCatId ? "Edit Blog Category" : "Add Blog Category"}
+            size="md"
+          >
+            <form onSubmit={saveCategory}>
+              <ul className="nav nav-tabs mb-3">
+                {langs.map((l) => (
+                  <li key={l.code} className="nav-item">
+                    <button
+                      type="button"
+                      className={`nav-link small ${catLangTab === l.code ? "active fw-bold" : ""}`}
+                      onClick={() => setCatLangTab(l.code)}
+                    >
+                      {l.name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="form-group mb-3">
+                <label className="small fw-bold mb-1">
+                  Category Name ({catLangTab.toUpperCase()}) <span className="text-danger">*</span>
+                </label>
+                <input
+                  className="form--control"
+                  required={catLangTab === "en"}
+                  placeholder="Write Category Name..."
+                  value={catLangData[catLangTab]?.name || ""}
+                  onChange={(e) =>
+                    setCatLangData((prev) => ({
+                      ...prev,
+                      [catLangTab]: { name: e.target.value },
+                    }))
+                  }
+                />
+              </div>
+              <div className="d-flex justify-content-end gap-2 pt-3 border-top">
+                <button type="button" className="btn btn--secondary" onClick={() => setCatModalOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn--base">
+                  {editCatId ? "Update" : "Add"}
+                </button>
+              </div>
+            </form>
+          </AdminModal>
         </div>
       )}
 
@@ -1232,142 +1632,232 @@ function AdminSetupSectionsInner() {
 
       {tab === "links" && (
         <div>
-          <h6 className="mb-3">Useful Links &amp; Legal Pages</h6>
-          <form onSubmit={saveUsefulLink} className="row g-2 p-3 mb-3 bg-light border rounded">
-            <div className="col-12 d-flex justify-content-between align-items-center mb-1">
-              <strong className="small">{editLinkId ? "Edit Useful Link" : "Create Useful Link"}</strong>
-              {editLinkId && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn--secondary"
-                  onClick={() => {
-                    setEditLinkId(null);
-                    setLinkTitle("");
-                    setLinkContent("");
-                  }}
-                >
-                  Cancel Edit
-                </button>
-              )}
-            </div>
-            <div className="col-md-4"><input className="form--control" required placeholder="Page Title" value={linkTitle} onChange={(e) => setLinkTitle(e.target.value)} /></div>
-            <div className="col-md-6"><textarea className="form--control" rows={2} required placeholder="HTML Content..." value={linkContent} onChange={(e) => setLinkContent(e.target.value)} /></div>
-            <div className="col-md-2 d-flex align-items-end"><button type="submit" className="btn--base w-100">{editLinkId ? "Update Link" : "+ Add Link"}</button></div>
-          </form>
-          <table className="custom-table">
-            <thead><tr><th>Title</th><th>URL Path</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody>
-              {usefulLinks.map((u) => (
-                <tr key={u._id}>
-                  <td>{u.title?.language?.en?.title || u.slug}</td>
-                  <td>/link/{u.slug}</td>
-                  <td>
-                    <SlidingSwitch
-                      checked={u.status}
-                      activeLabel="On"
-                      inactiveLabel="Off"
-                      onChange={async () => {
-                        await fetch("/api/admin/useful-links", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ op: "status", id: u._id }),
-                        });
-                        loadMeta();
-                      }}
-                    />
-                  </td>
-                  <td>
-                    <div className="d-flex gap-1">
-                      <button
-                        type="button"
-                        className="btn btn-sm btn--base"
-                        onClick={() => {
-                          setEditLinkId(u._id);
-                          setLinkTitle(u.title?.language?.en?.title || "");
-                          setLinkContent(u.content?.language?.en?.content || "");
+          <div className="d-flex justify-content-between align-items-center mb-3">
+            <h6 className="mb-0">Useful Links &amp; Legal Pages</h6>
+            <button type="button" className="btn btn-sm btn--base" onClick={openAddUsefulLink}>
+              + Add Page
+            </button>
+          </div>
+          <div className="table-responsive">
+            <table className="custom-table">
+              <thead><tr><th>Page</th><th>URL Path</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>
+                {usefulLinks.map((u) => (
+                  <tr key={u._id}>
+                    <td>{u.title?.language?.en?.title || u.slug}</td>
+                    <td>/link/{u.slug}</td>
+                    <td>
+                      <SlidingSwitch
+                        checked={u.status}
+                        activeLabel="Active"
+                        inactiveLabel="Deactive"
+                        onChange={async () => {
+                          await fetch("/api/admin/useful-links", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ op: "status", id: u._id }),
+                          });
+                          loadMeta();
                         }}
-                      >
-                        <i className="las la-pencil-alt" />
-                      </button>
-                      {u.editable !== false && (
+                      />
+                    </td>
+                    <td>
+                      <div className="d-flex gap-1">
                         <button
                           type="button"
-                          className="btn btn-sm btn--danger"
-                          onClick={async () => {
-                            await fetch("/api/admin/useful-links", {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({ op: "delete", id: u._id }),
-                            });
-                            loadMeta();
-                          }}
+                          className="btn btn-sm btn--base"
+                          onClick={() => openEditUsefulLink(u)}
                         >
-                          <i className="las la-trash" />
+                          <i className="las la-pencil-alt" />
                         </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                        {u.editable !== false && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn--danger"
+                            onClick={() =>
+                              setDeleteTarget({
+                                title: "Delete Useful Link?",
+                                message: `Are you sure you want to delete "${u.title?.language?.en?.title || u.slug}"?`,
+                                onConfirm: async () => {
+                                  await fetch("/api/admin/useful-links", {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ op: "delete", id: u._id }),
+                                  });
+                                  toast.success("Useful link deleted.");
+                                  loadMeta();
+                                },
+                              })
+                            }
+                          >
+                            <i className="las la-trash-alt" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <AdminModal
+            open={linkModalOpen}
+            onClose={() => setLinkModalOpen(false)}
+            title={editLinkId ? "Edit Useful Link" : "Add Useful Link"}
+            size="lg"
+          >
+            <form onSubmit={saveUsefulLink}>
+              <ul className="nav nav-tabs mb-3">
+                {langs.map((l) => (
+                  <li key={l.code} className="nav-item">
+                    <button
+                      type="button"
+                      className={`nav-link small ${linkLangTab === l.code ? "active fw-bold" : ""}`}
+                      onClick={() => setLinkLangTab(l.code)}
+                    >
+                      {l.name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="form-group mb-3">
+                <label className="small fw-bold mb-1">
+                  Page Name ({linkLangTab.toUpperCase()}) <span className="text-danger">*</span>
+                </label>
+                <input
+                  className="form--control"
+                  required={linkLangTab === "en"}
+                  placeholder="Write Page Title..."
+                  value={linkTitleLang[linkLangTab]?.title || ""}
+                  onChange={(e) =>
+                    setLinkTitleLang((prev) => ({
+                      ...prev,
+                      [linkLangTab]: { title: e.target.value },
+                    }))
+                  }
+                />
+              </div>
+              <div className="form-group mb-3">
+                <label className="small fw-bold mb-1">
+                  Details ({linkLangTab.toUpperCase()}) <span className="text-danger">*</span>
+                </label>
+                <RichTextEditor
+                  value={linkContentLang[linkLangTab]?.content || ""}
+                  onChange={(html) =>
+                    setLinkContentLang((prev) => ({
+                      ...prev,
+                      [linkLangTab]: { content: html },
+                    }))
+                  }
+                  placeholder="Write page content..."
+                  minHeight={220}
+                />
+              </div>
+              <div className="d-flex justify-content-end gap-2 pt-3 border-top">
+                <button type="button" className="btn btn--secondary" onClick={() => setLinkModalOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn--base">
+                  {editLinkId ? "Update" : "Add"}
+                </button>
+              </div>
+            </form>
+          </AdminModal>
         </div>
       )}
 
       {tab === "extensions" && (
         <div>
           <h6 className="mb-3">Extensions (Tawk.to Live Chat &amp; Google reCAPTCHA)</h6>
-          {extensions.map((ext, idx) => (
-            <div key={ext._id} className="p-3 border rounded mb-3">
-              <div className="d-flex justify-content-between align-items-center mb-2">
-                <div>
-                  <strong>{ext.name}</strong> <small className="text-muted">({ext.slug})</small>
-                </div>
-                <SlidingSwitch
-                  checked={ext.status === 1}
-                  activeLabel="Enabled"
-                  inactiveLabel="Disabled"
-                  onChange={async () => {
-                    await fetch("/api/admin/extensions", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ op: "status", id: ext._id }),
-                    });
-                    loadMeta();
-                  }}
-                />
-              </div>
-              {ext.shortcode && (
-                <div className="row g-2 align-items-end pt-2 border-top">
-                  {Object.entries(ext.shortcode).map(([scKey, scVal]) => (
-                    <div key={scKey} className="col-md-4">
-                      <label className="small fw-semibold">{scVal.title || scKey}</label>
-                      <input
-                        className="form--control py-1"
-                        value={scVal.value || ""}
-                        onChange={(e) => {
-                          const next = [...extensions];
-                          next[idx] = {
-                            ...ext,
-                            shortcode: {
-                              ...ext.shortcode,
-                              [scKey]: { ...scVal, value: e.target.value },
-                            },
-                          };
-                          setExtensions(next);
+          <div className="table-responsive">
+            <table className="custom-table">
+              <thead>
+                <tr>
+                  <th>Extension</th>
+                  <th>Slug</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {extensions.map((ext) => (
+                  <tr key={ext._id}>
+                    <td className="fw-semibold">{ext.name}</td>
+                    <td>{ext.slug}</td>
+                    <td>
+                      <SlidingSwitch
+                        checked={ext.status === 1}
+                        activeLabel="Active"
+                        inactiveLabel="Deactive"
+                        onChange={async () => {
+                          await fetch("/api/admin/extensions", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ op: "status", id: ext._id }),
+                          });
+                          loadMeta();
                         }}
+                      />
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn--base"
+                        onClick={() => setEditExt(JSON.parse(JSON.stringify(ext)))}
+                      >
+                        <i className="las la-pencil-alt" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <AdminModal
+            open={Boolean(editExt)}
+            onClose={() => setEditExt(null)}
+            title={editExt ? `Configure Extension — ${editExt.name}` : "Configure Extension"}
+            size="md"
+          >
+            {editExt && (
+              <form onSubmit={saveExtension}>
+                {editExt.shortcode &&
+                  Object.entries(editExt.shortcode).map(([scKey, scVal]) => (
+                    <div key={scKey} className="form-group mb-3">
+                      <label className="small fw-bold mb-1">{scVal.title || scKey} *</label>
+                      <input
+                        className="form--control"
+                        required
+                        value={scVal.value || ""}
+                        onChange={(e) =>
+                          setEditExt((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  shortcode: {
+                                    ...prev.shortcode,
+                                    [scKey]: { ...scVal, value: e.target.value },
+                                  },
+                                }
+                              : null
+                          )
+                        }
                       />
                     </div>
                   ))}
-                  <div className="col-md-2">
-                    <button type="button" className="btn--base btn-sm w-100" onClick={() => saveExtension(ext)}>
-                      Save Keys
-                    </button>
-                  </div>
+                <div className="d-flex justify-content-end gap-2 pt-3 border-top">
+                  <button type="button" className="btn btn--secondary" onClick={() => setEditExt(null)}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn--base">
+                    Update
+                  </button>
                 </div>
-              )}
-            </div>
-          ))}
+              </form>
+            )}
+          </AdminModal>
         </div>
       )}
 
@@ -1440,6 +1930,24 @@ function AdminSetupSectionsInner() {
           </table>
         </div>
       )}
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        onOpenChange={(v) => !v && setDeleteTarget(null)}
+        title={deleteTarget?.title || "Confirm Delete"}
+        description={deleteTarget?.message || "Are you sure you want to delete this item?"}
+        confirmLabel="Delete"
+        loading={deleting}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          setDeleting(true);
+          try {
+            await deleteTarget.onConfirm();
+          } finally {
+            setDeleting(false);
+            setDeleteTarget(null);
+          }
+        }}
+      />
     </div>
   );
 }

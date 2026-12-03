@@ -343,6 +343,29 @@ export default function PortalAdminLayout({
           font-size: 12px;
           white-space: nowrap;
         }
+        /* Rich Text Editor & Admin Modal dark-mode styling */
+        .rte-editable:empty::before {
+          content: attr(data-placeholder);
+          color: #9ca3af;
+          pointer-events: none;
+        }
+        body.dark-version .rte-wrapper {
+          border-color: #3a4250 !important;
+          background-color: #282e38 !important;
+        }
+        body.dark-version .rte-toolbar {
+          background-color: #313844 !important;
+          border-color: #3a4250 !important;
+        }
+        body.dark-version .rte-editable {
+          background-color: #282e38 !important;
+          color: #f7f7f7 !important;
+        }
+        body.dark-version .white-popup {
+          background-color: #313844 !important;
+          color: #f7f7f7 !important;
+          border: 1px solid #3a4250;
+        }
         /* Mobile hamburger drawer overlay stacking & prevent input zoom */
         @media only screen and (max-width: 1199px) {
           .body-overlay.active,

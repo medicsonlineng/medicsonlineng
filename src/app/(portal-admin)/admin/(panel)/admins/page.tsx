@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ADMIN_PERMISSION_ROUTES } from "@/lib/constants";
 import SlidingSwitch from "@/components/shared/SlidingSwitch";
+import AdminModal from "@/components/admin/AdminModal";
 
 interface RoleRow {
   _id: string;
@@ -60,6 +61,8 @@ function AdminCareInner() {
   // Role form & edit
   const [roleName, setRoleName] = useState("");
   const [editRole, setEditRole] = useState<{ id: string; name: string } | null>(null);
+  const [addAdminOpen, setAddAdminOpen] = useState(false);
+  const [addRoleOpen, setAddRoleOpen] = useState(false);
 
   // Permission editor
   const [permRoleId, setPermRoleId] = useState("");
@@ -244,42 +247,77 @@ function AdminCareInner() {
 
       {tab === "admins" && (
         <>
-          <form onSubmit={createAdmin} className="row g-2 p-3 mb-4 bg-light rounded border">
-            <div className="col-md-2"><input className="form--control" required placeholder="First Name" value={firstname} onChange={(e) => setFirstname(e.target.value)} /></div>
-            <div className="col-md-2"><input className="form--control" placeholder="Last Name" value={lastname} onChange={(e) => setLastname(e.target.value)} /></div>
-            <div className="col-md-2"><input className="form--control" required placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} /></div>
-            <div className="col-md-2"><input type="email" className="form--control" required placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-            <div className="col-md-2"><input type="password" className="form--control" required placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} /></div>
-            <div className="col-md-2">
-              <select className="form--control" value={roleId} onChange={(e) => setRoleId(e.target.value)}>
-                {roles.map((r) => <option key={r._id} value={r._id}>{r.name}</option>)}
-              </select>
-            </div>
-            <div className="col-12 mt-2"><button type="submit" className="btn--base">+ Add Admin</button></div>
-          </form>
+          <div className="d-flex justify-content-end mb-3">
+            <button type="button" className="btn btn-sm btn--base" onClick={() => setAddAdminOpen(true)}>
+              + Add Admin
+            </button>
+          </div>
 
-          {editingAdmin && (
-            <form onSubmit={saveEditAdmin} className="row g-2 p-3 mb-4 bg-light border rounded">
-              <div className="col-12 d-flex justify-content-between align-items-center mb-1">
-                <strong>Edit Admin</strong>
-                <button type="button" className="btn btn-sm btn--secondary" onClick={() => setEditingAdmin(null)}>Cancel</button>
+          <AdminModal open={addAdminOpen} onClose={() => setAddAdminOpen(false)} title="Add New Admin" size="lg">
+            <form
+              onSubmit={async (e) => {
+                await createAdmin(e);
+                setAddAdminOpen(false);
+              }}
+              className="row g-3"
+            >
+              <div className="col-md-6">
+                <label className="small fw-bold mb-1">First Name *</label>
+                <input className="form--control" required placeholder="First Name" value={firstname} onChange={(e) => setFirstname(e.target.value)} />
               </div>
-              <div className="col-md-3">
-                <input className="form--control" required value={editingAdmin.firstname} onChange={(e) => setEditingAdmin({ ...editingAdmin, firstname: e.target.value })} placeholder="First Name" />
+              <div className="col-md-6">
+                <label className="small fw-bold mb-1">Last Name</label>
+                <input className="form--control" placeholder="Last Name" value={lastname} onChange={(e) => setLastname(e.target.value)} />
               </div>
-              <div className="col-md-3">
-                <input className="form--control" value={editingAdmin.lastname} onChange={(e) => setEditingAdmin({ ...editingAdmin, lastname: e.target.value })} placeholder="Last Name" />
+              <div className="col-md-6">
+                <label className="small fw-bold mb-1">Username *</label>
+                <input className="form--control" required placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
               </div>
-              <div className="col-md-3">
-                <select className="form--control" value={editingAdmin.roleId} onChange={(e) => setEditingAdmin({ ...editingAdmin, roleId: e.target.value })}>
+              <div className="col-md-6">
+                <label className="small fw-bold mb-1">Email *</label>
+                <input type="email" className="form--control" required placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </div>
+              <div className="col-md-6">
+                <label className="small fw-bold mb-1">Password *</label>
+                <input type="password" className="form--control" required placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+              </div>
+              <div className="col-md-6">
+                <label className="small fw-bold mb-1">Assign Role *</label>
+                <select className="form--control" value={roleId} onChange={(e) => setRoleId(e.target.value)}>
                   {roles.map((r) => <option key={r._id} value={r._id}>{r.name}</option>)}
                 </select>
               </div>
-              <div className="col-md-3 d-flex align-items-center gap-2">
-                <button type="submit" className="btn--base w-100">Save Admin</button>
+              <div className="col-12 d-flex justify-content-end gap-2 pt-3 border-top">
+                <button type="button" className="btn btn--secondary" onClick={() => setAddAdminOpen(false)}>Cancel</button>
+                <button type="submit" className="btn--base">Add Admin</button>
               </div>
             </form>
-          )}
+          </AdminModal>
+
+          <AdminModal open={Boolean(editingAdmin)} onClose={() => setEditingAdmin(null)} title="Edit Admin" size="md">
+            {editingAdmin && (
+              <form onSubmit={saveEditAdmin} className="row g-3">
+                <div className="col-md-6">
+                  <label className="small fw-bold mb-1">First Name *</label>
+                  <input className="form--control" required value={editingAdmin.firstname} onChange={(e) => setEditingAdmin({ ...editingAdmin, firstname: e.target.value })} placeholder="First Name" />
+                </div>
+                <div className="col-md-6">
+                  <label className="small fw-bold mb-1">Last Name</label>
+                  <input className="form--control" value={editingAdmin.lastname} onChange={(e) => setEditingAdmin({ ...editingAdmin, lastname: e.target.value })} placeholder="Last Name" />
+                </div>
+                <div className="col-12">
+                  <label className="small fw-bold mb-1">Role *</label>
+                  <select className="form--control" value={editingAdmin.roleId} onChange={(e) => setEditingAdmin({ ...editingAdmin, roleId: e.target.value })}>
+                    {roles.map((r) => <option key={r._id} value={r._id}>{r.name}</option>)}
+                  </select>
+                </div>
+                <div className="col-12 d-flex justify-content-end gap-2 pt-3 border-top">
+                  <button type="button" className="btn btn--secondary" onClick={() => setEditingAdmin(null)}>Cancel</button>
+                  <button type="submit" className="btn--base">Update Admin</button>
+                </div>
+              </form>
+            )}
+          </AdminModal>
 
           <div className="table-responsive">
             <table className="custom-table">
@@ -328,17 +366,42 @@ function AdminCareInner() {
 
       {tab === "roles" && (
         <>
-          <form onSubmit={createRole} className="d-flex gap-2 mb-4">
-            <input className="form--control" style={{ maxWidth: "300px" }} required placeholder="New Role Name" value={roleName} onChange={(e) => setRoleName(e.target.value)} />
-            <button type="submit" className="btn--base">+ Add Role</button>
-          </form>
-          {editRole && (
-            <form onSubmit={saveEditRole} className="d-flex gap-2 mb-3 p-2 bg-light border rounded">
-              <input className="form--control" style={{ maxWidth: "300px" }} required value={editRole.name} onChange={(e) => setEditRole({ ...editRole, name: e.target.value })} />
-              <button type="submit" className="btn--base btn-sm">Update Role</button>
-              <button type="button" className="btn btn-sm btn--secondary" onClick={() => setEditRole(null)}>Cancel</button>
+          <div className="d-flex justify-content-end mb-3">
+            <button type="button" className="btn btn-sm btn--base" onClick={() => setAddRoleOpen(true)}>
+              + Add Role
+            </button>
+          </div>
+          <AdminModal open={addRoleOpen} onClose={() => setAddRoleOpen(false)} title="Add Admin Role" size="md">
+            <form
+              onSubmit={async (e) => {
+                await createRole(e);
+                setAddRoleOpen(false);
+              }}
+            >
+              <div className="form-group mb-3">
+                <label className="small fw-bold mb-1">Role Name *</label>
+                <input className="form--control" required placeholder="e.g. Support Manager" value={roleName} onChange={(e) => setRoleName(e.target.value)} />
+              </div>
+              <div className="d-flex justify-content-end gap-2 pt-3 border-top">
+                <button type="button" className="btn btn--secondary" onClick={() => setAddRoleOpen(false)}>Cancel</button>
+                <button type="submit" className="btn--base">Add Role</button>
+              </div>
             </form>
-          )}
+          </AdminModal>
+          <AdminModal open={Boolean(editRole)} onClose={() => setEditRole(null)} title="Edit Admin Role" size="md">
+            {editRole && (
+              <form onSubmit={saveEditRole}>
+                <div className="form-group mb-3">
+                  <label className="small fw-bold mb-1">Role Name *</label>
+                  <input className="form--control" required value={editRole.name} onChange={(e) => setEditRole({ ...editRole, name: e.target.value })} />
+                </div>
+                <div className="d-flex justify-content-end gap-2 pt-3 border-top">
+                  <button type="button" className="btn btn--secondary" onClick={() => setEditRole(null)}>Cancel</button>
+                  <button type="submit" className="btn--base">Update Role</button>
+                </div>
+              </form>
+            )}
+          </AdminModal>
           <ul className="list-group">
             {roles.map((r) => (
               <li key={r._id} className="list-group-item d-flex justify-content-between align-items-center">

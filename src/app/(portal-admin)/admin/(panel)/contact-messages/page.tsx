@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import AdminModal from "@/components/admin/AdminModal";
 
 interface ContactRow {
   _id: string;
@@ -73,17 +74,32 @@ export default function AdminContactMessagesPage() {
         </div>
       </div>
 
-      {replyTarget && (
-        <form onSubmit={sendReply} className="p-3 mb-4 bg-light border rounded">
-          <div className="d-flex justify-content-between mb-2">
-            <strong>Reply to {replyTarget.name} ({replyTarget.email})</strong>
-            <button type="button" className="btn btn-sm btn--danger" onClick={() => setReplyTarget(null)}>Cancel</button>
-          </div>
-          <input className="form--control mb-2" required placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
-          <textarea className="form--control mb-2" required placeholder="Reply message..." value={replyBody} onChange={(e) => setReplyBody(e.target.value)} />
-          <button type="submit" className="btn--base">Send Reply</button>
-        </form>
-      )}
+      <AdminModal
+        open={Boolean(replyTarget)}
+        onClose={() => setReplyTarget(null)}
+        title={replyTarget ? `Reply to ${replyTarget.name} (${replyTarget.email})` : "Reply to Message"}
+        size="md"
+      >
+        {replyTarget && (
+          <form onSubmit={sendReply}>
+            <div className="p-2 mb-3 bg-light rounded border small text-muted">
+              <strong>Original Message:</strong> {replyTarget.message}
+            </div>
+            <div className="mb-3">
+              <label className="small fw-bold mb-1">Subject *</label>
+              <input className="form--control" required placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
+            </div>
+            <div className="mb-3">
+              <label className="small fw-bold mb-1">Reply Message *</label>
+              <textarea className="form--control" rows={4} required placeholder="Reply message..." value={replyBody} onChange={(e) => setReplyBody(e.target.value)} />
+            </div>
+            <div className="d-flex justify-content-end gap-2 pt-3 border-top">
+              <button type="button" className="btn btn--secondary" onClick={() => setReplyTarget(null)}>Cancel</button>
+              <button type="submit" className="btn--base">Send Reply</button>
+            </div>
+          </form>
+        )}
+      </AdminModal>
 
       <div className="table-responsive">
         <table className="custom-table">

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@/components/shared/I18nContext";
+import AdminModal from "@/components/admin/AdminModal";
 
 interface SubscriberRow {
   _id: string;
@@ -64,34 +65,44 @@ export default function AdminSubscribersPage() {
           </div>
         </div>
 
-        {showMail && (
-          <form onSubmit={sendBroadcast} className="p-3 mb-4 bg-light border rounded">
-            <div className="d-flex justify-content-between align-items-center mb-2">
-              <strong>Send Email to {subscribers.length} Subscriber(s)</strong>
-              <button type="button" className="btn btn-sm btn--danger" onClick={() => setShowMail(false)}>
+        <AdminModal
+          open={showMail}
+          onClose={() => setShowMail(false)}
+          title={`Send Email to ${subscribers.length} Subscriber(s)`}
+          size="md"
+        >
+          <form onSubmit={sendBroadcast}>
+            <div className="mb-3">
+              <label className="small fw-bold mb-1">Subject *</label>
+              <input
+                className="form--control"
+                required
+                placeholder="Subject..."
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+              />
+            </div>
+            <div className="mb-3">
+              <label className="small fw-bold mb-1">Message *</label>
+              <textarea
+                className="form--control"
+                required
+                rows={5}
+                placeholder="Write your announcement..."
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+              />
+            </div>
+            <div className="d-flex justify-content-end gap-2 pt-3 border-top">
+              <button type="button" className="btn btn--secondary" onClick={() => setShowMail(false)}>
                 {t("Cancel")}
               </button>
+              <button type="submit" className="btn--base" disabled={sending}>
+                {sending ? "Sending..." : "Send Broadcast"}
+              </button>
             </div>
-            <input
-              className="form--control mb-2"
-              required
-              placeholder="Subject..."
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-            />
-            <textarea
-              className="form--control mb-2"
-              required
-              rows={4}
-              placeholder="Write your announcement..."
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-            />
-            <button type="submit" className="btn--base" disabled={sending}>
-              {sending ? "Sending..." : "Send Broadcast"}
-            </button>
           </form>
-        )}
+        </AdminModal>
 
         <div className="table-responsive">
           <table className="custom-table">

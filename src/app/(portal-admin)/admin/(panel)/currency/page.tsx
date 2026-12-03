@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import SlidingSwitch from "@/components/shared/SlidingSwitch";
+import AdminModal from "@/components/admin/AdminModal";
 
 interface CurrencyRow {
   _id: string;
@@ -171,15 +172,16 @@ export default function AdminCurrencyPage() {
         </div>
       </div>
 
-      {formOpen && (
-        <form onSubmit={handleSave} className="p-3 mb-4 border rounded bg-light">
-          <div className="d-flex justify-content-between align-items-center mb-3">
-            <h6 className="mb-0">{editing ? `Edit Currency (${editing.code})` : "Add New Currency"}</h6>
-            <button type="button" className="btn btn-sm btn--secondary" onClick={() => setFormOpen(false)}>Close</button>
-          </div>
+      <AdminModal
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title={editing ? `Edit Currency (${editing.code})` : "Add New Currency"}
+        size="lg"
+      >
+        <form onSubmit={handleSave}>
           <div className="row g-3">
-            <div className="col-md-4">
-              <label className="small fw-bold">Country</label>
+            <div className="col-md-6">
+              <label className="small fw-bold mb-1">Country *</label>
               <select
                 className="form--control"
                 value={country}
@@ -191,39 +193,40 @@ export default function AdminCurrencyPage() {
                 ))}
               </select>
             </div>
-            <div className="col-md-4">
-              <label className="small fw-bold">Currency Name</label>
+            <div className="col-md-6">
+              <label className="small fw-bold mb-1">Currency Name *</label>
               <input className="form--control" required value={name} onChange={(e) => setName(e.target.value)} />
             </div>
-            <div className="col-md-2">
-              <label className="small fw-bold">Code</label>
+            <div className="col-md-4">
+              <label className="small fw-bold mb-1">Code *</label>
               <input className="form--control" required value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="NGN" />
             </div>
-            <div className="col-md-2">
-              <label className="small fw-bold">Symbol</label>
+            <div className="col-md-4">
+              <label className="small fw-bold mb-1">Symbol *</label>
               <input className="form--control" required value={symbol} onChange={(e) => setSymbol(e.target.value)} />
             </div>
             <div className="col-md-4">
-              <label className="small fw-bold">
-                Exchange Rate (1 {defaultCur?.code || "NGN"} = ?)
-              </label>
-              <input type="number" step="0.00001" className="form--control" required value={rate} onChange={(e) => setRate(e.target.value)} />
-            </div>
-            <div className="col-md-4">
-              <label className="small fw-bold">Type</label>
+              <label className="small fw-bold mb-1">Type *</label>
               <select className="form--control" value={type} onChange={(e) => setType(e.target.value as "FIAT" | "CRYPTO")}>
                 <option value="FIAT">FIAT</option>
                 <option value="CRYPTO">CRYPTO</option>
               </select>
             </div>
-            <div className="col-md-4 d-flex align-items-end">
-              <button type="submit" className="btn--base w-100">
-                {editing ? "Update Currency" : "Save Currency"}
-              </button>
+            <div className="col-12">
+              <label className="small fw-bold mb-1">
+                Exchange Rate (1 {defaultCur?.code || "NGN"} = ?) *
+              </label>
+              <input type="number" step="0.00001" className="form--control" required value={rate} onChange={(e) => setRate(e.target.value)} />
             </div>
           </div>
+          <div className="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+            <button type="button" className="btn btn--secondary" onClick={() => setFormOpen(false)}>Cancel</button>
+            <button type="submit" className="btn--base">
+              {editing ? "Update Currency" : "Add Currency"}
+            </button>
+          </div>
         </form>
-      )}
+      </AdminModal>
 
       <div className="table-responsive">
         <table className="custom-table">

@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import SlidingSwitch from "@/components/shared/SlidingSwitch";
+import AdminModal from "@/components/admin/AdminModal";
 
 interface OnboardRow {
   _id: string;
@@ -26,6 +27,7 @@ function AdminAppSettingsInner() {
   const [splashUserImg, setSplashUserImg] = useState("");
   const [splashHospitalImg, setSplashHospitalImg] = useState("");
   const [screens, setScreens] = useState<OnboardRow[]>([]);
+  const [screenModalOpen, setScreenModalOpen] = useState(false);
   const [editingScreen, setEditingScreen] = useState<OnboardRow | null>(null);
   const [newTitle, setNewTitle] = useState("");
   const [newSub, setNewSub] = useState("");
@@ -173,43 +175,92 @@ function AdminAppSettingsInner() {
 
         {tab === "onboard" && (
           <div>
-            <form onSubmit={addOrUpdateScreen} className="row g-2 mb-4 p-3 bg-light rounded border">
-              <div className="col-12 d-flex justify-content-between align-items-center mb-1">
-                <strong className="small">{editingScreen ? "Edit Onboard Screen" : "Add Onboard Screen"}</strong>
-                {editingScreen && (
+            <div className="d-flex justify-content-end mb-3">
+              <button
+                type="button"
+                className="btn btn-sm btn--base"
+                onClick={() => {
+                  setEditingScreen(null);
+                  setNewTitle("");
+                  setNewSub("");
+                  setNewImage("");
+                  setScreenModalOpen(true);
+                }}
+              >
+                + Add Onboard Screen
+              </button>
+            </div>
+
+            <AdminModal
+              open={screenModalOpen || Boolean(editingScreen)}
+              onClose={() => {
+                setScreenModalOpen(false);
+                setEditingScreen(null);
+              }}
+              title={editingScreen ? "Edit Onboard Screen" : "Add Onboard Screen"}
+              size="lg"
+            >
+              <form
+                onSubmit={async (e) => {
+                  await addOrUpdateScreen(e);
+                  setScreenModalOpen(false);
+                }}
+                className="row g-3"
+              >
+                <div className="col-md-5 text-center">
+                  <label className="small fw-bold d-block mb-2">Screen Image</label>
+                  <div className="border rounded p-3 bg-light">
+                    {newImage && (
+                      <img
+                        src={resolveAppImg(newImage)}
+                        alt="Onboard preview"
+                        className="rounded border mb-2"
+                        style={{ maxHeight: "160px", objectFit: "cover" }}
+                      />
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="form--control"
+                      style={{ height: "auto" }}
+                      onChange={(e) => uploadAppImage(e.target.files?.[0], setNewImage)}
+                    />
+                  </div>
+                </div>
+                <div className="col-md-7">
+                  <div className="mb-3">
+                    <label className="small fw-bold mb-1">Portal Type *</label>
+                    <select className="form--control" value={newType} onChange={(e) => setNewType(e.target.value as "USER" | "HOSPITAL")}>
+                      <option value="USER">USER</option>
+                      <option value="HOSPITAL">HOSPITAL</option>
+                    </select>
+                  </div>
+                  <div className="mb-3">
+                    <label className="small fw-bold mb-1">Screen Title *</label>
+                    <input className="form--control" required placeholder="Screen Title" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
+                  </div>
+                  <div className="mb-3">
+                    <label className="small fw-bold mb-1">Subtitle *</label>
+                    <textarea className="form--control" rows={3} required placeholder="Subtitle" value={newSub} onChange={(e) => setNewSub(e.target.value)} />
+                  </div>
+                </div>
+                <div className="col-12 d-flex justify-content-end gap-2 pt-3 border-top">
                   <button
                     type="button"
-                    className="btn btn-sm btn--secondary"
+                    className="btn btn--secondary"
                     onClick={() => {
+                      setScreenModalOpen(false);
                       setEditingScreen(null);
-                      setNewTitle("");
-                      setNewSub("");
-                      setNewImage("");
                     }}
                   >
-                    Cancel Edit
+                    Cancel
                   </button>
-                )}
-              </div>
-              <div className="col-md-3">
-                <input className="form--control" required placeholder="Screen Title" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
-              </div>
-              <div className="col-md-4">
-                <input className="form--control" required placeholder="Subtitle" value={newSub} onChange={(e) => setNewSub(e.target.value)} />
-              </div>
-              <div className="col-md-2">
-                <select className="form--control" value={newType} onChange={(e) => setNewType(e.target.value as "USER" | "HOSPITAL")}>
-                  <option value="USER">USER</option>
-                  <option value="HOSPITAL">HOSPITAL</option>
-                </select>
-              </div>
-              <div className="col-md-2">
-                <input type="file" accept="image/*" className="form--control" style={{ height: "auto" }} onChange={(e) => uploadAppImage(e.target.files?.[0], setNewImage)} />
-              </div>
-              <div className="col-md-1">
-                <button type="submit" className="btn--base w-100">{editingScreen ? "Save" : "+ Add"}</button>
-              </div>
-            </form>
+                  <button type="submit" className="btn--base">
+                    {editingScreen ? "Update Screen" : "Add Screen"}
+                  </button>
+                </div>
+              </form>
+            </AdminModal>
 
             <div className="table-responsive">
               <table className="custom-table">
