@@ -35,6 +35,18 @@ export default function PortalAdminLayout({
           margin: 0 auto;
         }
         @media only screen and (min-width: 1200px) {
+          .body-overlay.mobile-drawer-overlay:not(.active) {
+            visibility: hidden !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+          }
+          .sidebar {
+            z-index: 100;
+          }
+          .sidebar.active,
+          body.dark-version .sidebar.active {
+            width: 60px !important;
+          }
           .sidebar.active .sidebar-logo,
           body.dark-sidebar .sidebar.active .sidebar-logo {
             display: flex !important;
@@ -46,10 +58,22 @@ export default function PortalAdminLayout({
           .sidebar.active .sidebar-logo .sidebar-logo-mini {
             display: block !important;
           }
-          .sidebar.active:hover {
-            width: 220px;
+          .sidebar.active:not(:hover) .sidebar-submenu,
+          body.dark-sidebar .sidebar.active:not(:hover) .sidebar-submenu {
+            display: none !important;
           }
-          body.dark-sidebar .sidebar.active:hover {
+          .sidebar.active:not(:hover) .sidebar-menu .sidebar-menu-item.sidebar-dropdown > a::after,
+          body.dark-sidebar .sidebar.active:not(:hover) .sidebar-menu .sidebar-menu-item.sidebar-dropdown > a::after {
+            display: none !important;
+          }
+          .sidebar.active:hover,
+          body.dark-version .sidebar.active:hover {
+            width: 220px !important;
+            z-index: 105;
+            box-shadow: 4px 0 18px rgba(0, 0, 0, 0.08);
+          }
+          body.dark-sidebar .sidebar.active:hover,
+          body.dark-version.dark-sidebar .sidebar.active:hover {
             width: 225px !important;
           }
           .sidebar.active:hover .sidebar-logo .sidebar-logo-full {
@@ -57,6 +81,9 @@ export default function PortalAdminLayout({
           }
           .sidebar.active:hover .sidebar-logo .sidebar-logo-mini {
             display: none !important;
+          }
+          .sidebar.active:hover .sidebar-submenu.open {
+            display: block !important;
           }
           .sidebar.active .sidebar-user-area .sidebar-user-content,
           .sidebar.active .menu-title,
@@ -91,12 +118,13 @@ export default function PortalAdminLayout({
           }
           .sidebar.active:hover .sidebar-menu .sidebar-menu-item a .menu-icon {
             margin-right: 10px;
+            display: inline-block;
           }
           .sidebar.active:hover .sidebar-menu .sidebar-menu-item.active a .menu-icon {
-            display: none;
+            display: inline-block;
           }
-          .sidebar.active:hover .sidebar-menu .sidebar-menu-item.active a::before {
-            display: block;
+          .sidebar.active:hover .sidebar-menu .sidebar-menu-item.sidebar-dropdown > a::after {
+            display: block !important;
           }
           .navbar-wrapper.active,
           .copyright-wrapper.active {
@@ -217,7 +245,7 @@ export default function PortalAdminLayout({
         /* Complete Dark Mode parity for cards, tables, forms & collapsed sidebar */
         @media only screen and (min-width: 1200px) {
           body.dark-version .sidebar.active {
-            width: 65px !important;
+            width: 60px !important;
           }
           body.dark-version .sidebar.active:hover {
             width: 220px !important;
@@ -297,7 +325,10 @@ export default function PortalAdminLayout({
         }
         /* Mobile hamburger drawer overlay stacking & prevent input zoom */
         @media only screen and (max-width: 1199px) {
-          .body-overlay.active {
+          .body-overlay.active,
+          .body-overlay.mobile-drawer-overlay {
+            visibility: visible !important;
+            opacity: 1 !important;
             z-index: 1040 !important;
           }
           .sidebar.active {

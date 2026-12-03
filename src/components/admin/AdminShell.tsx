@@ -357,7 +357,7 @@ export default function AdminShell({
     <div className="page-wrapper">
       <div
         id="body-overlay"
-        className={`body-overlay ${sidebarActive || settingsOpen ? "active" : ""}`}
+        className={`body-overlay ${settingsOpen ? "active" : ""} ${sidebarActive ? "mobile-drawer-overlay" : ""}`}
         onClick={() => {
           setSidebarActive(false);
           setSettingsOpen(false);
