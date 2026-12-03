@@ -1,3 +1,5 @@
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { getBasicSettings, getSystemMaintenance } from "@/lib/data/site-data";
 import MaintenanceView from "@/components/shared/MaintenanceView";
 
@@ -8,10 +10,25 @@ export default async function PortalFrontendLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const [settings, maintenance] = await Promise.all([
+  const [settings, maintenance, hdrs] = await Promise.all([
     getBasicSettings(),
     getSystemMaintenance(),
+    headers(),
   ]);
+
+  if (settings.force_ssl) {
+    const proto = hdrs.get("x-forwarded-proto") || "";
+    const host = hdrs.get("host") || "";
+    if (
+      proto === "http" &&
+      host &&
+      !host.startsWith("localhost") &&
+      !host.startsWith("127.0.0.1")
+    ) {
+      const nextUrl = hdrs.get("x-invoke-path") || "/";
+      redirect(`https://${host}${nextUrl}`);
+    }
+  }
 
   const primary = settings.base_color || "#637DFE";
   const secondary = settings.secondary_color || "#203499";
@@ -83,6 +100,47 @@ export default async function PortalFrontendLayout({
         }
         .rtl .sidebar {
           left: auto;
+        }
+        /* Crisp Agree Policy checkbox alignment matching PHP */
+        .custom-check-group {
+          display: flex;
+          align-items: flex-start;
+        }
+        .custom-check-group label {
+          display: inline-flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 4px;
+          padding-left: 26px;
+          line-height: 1.4;
+          font-size: 14px;
+        }
+        .custom-check-group label::before {
+          position: absolute;
+          left: 0;
+          top: 2px;
+          margin-right: 0;
+          width: 18px;
+          height: 18px;
+          padding: 0;
+          border: 1.5px solid #9ca3af;
+        }
+        .custom-check-group input:checked + label::after {
+          left: 6px;
+          top: 5px;
+        }
+        .rtl .custom-check-group label {
+          padding-left: 0;
+          padding-right: 26px;
+        }
+        .rtl .custom-check-group label::before {
+          left: auto;
+          right: 0;
+          margin-left: 0;
+        }
+        .rtl .custom-check-group input:checked + label::after {
+          left: auto;
+          right: 6px;
         }
         /* Match PHP custom button & modifier background colors */
         .btn--base.bg--warning {

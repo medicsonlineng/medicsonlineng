@@ -58,9 +58,18 @@ export function makePusherBeamsUserId(
   return `${appUrl}-${role}-${id}`;
 }
 
-export async function getBeamsClient(): Promise<PushNotifications | null> {
+export async function getBeamsClient(scope: "user" | "hospital" | "any" = "any"): Promise<PushNotifications | null> {
   await connectDB();
   const settings = await BasicSettings.findOne().lean();
+  if (scope === "user" && settings?.push_notification === false) return null;
+  if (scope === "hospital" && settings?.hospital_push_notification === false) return null;
+  if (
+    scope === "any" &&
+    settings?.push_notification === false &&
+    settings?.hospital_push_notification === false
+  ) {
+    return null;
+  }
   const cfg = settings?.push_notification_config;
   const instanceId = cfg?.instance_id || process.env.PUSHER_BEAMS_INSTANCE_ID;
   const secretKey = cfg?.primary_key || process.env.PUSHER_BEAMS_PRIMARY_KEY;

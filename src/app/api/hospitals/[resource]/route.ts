@@ -31,6 +31,7 @@ import {
   getAuthenticatedHospital,
   hashPassword,
   requireHospitalKyc,
+  validatePasswordStrength,
   verifyPassword,
 } from "@/lib/auth/helpers";
 import { clearSessionCookie } from "@/lib/auth/session";
@@ -902,9 +903,12 @@ export async function POST(
     const current = String(body.current_password || "");
     const nextPass = String(body.password || "");
     const confirm = String(body.password_confirmation || "");
-    if (nextPass.length < 6 || nextPass !== confirm) {
-      return apiError("New password must be at least 6 characters and match confirmation.", null, 422);
+    if (nextPass !== confirm) {
+      return apiError("Password confirmation does not match.", null, 422);
     }
+    const settings = await getBasicSettings();
+    const pwErr = validatePasswordStrength(nextPass, Boolean(settings.hospital_secure_password));
+    if (pwErr) return apiError(pwErr, null, 422);
     const fullHosp = await Hospital.findById(hospital._id).select("+password");
     if (!fullHosp || !(await verifyPassword(current, fullHosp.password))) {
       return apiError("Current password is incorrect.", null, 400);

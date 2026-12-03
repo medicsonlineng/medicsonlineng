@@ -67,6 +67,10 @@ export function PortalLoginRegisterClient({
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (agreePolicy && !agree) {
+      toast.error(t("You must agree to the Terms & Privacy Policy."));
+      return;
+    }
     setLoading(true);
     try {
       const payload =
@@ -292,15 +296,14 @@ export function PortalLoginRegisterClient({
                             <div className="custom-check-group">
                               <input
                                 type="checkbox"
-                                id="level-1"
+                                id={`${portal}-agree-level-1`}
                                 checked={agree}
                                 onChange={(e) => setAgree(e.target.checked)}
-                                required
                               />
-                              <label htmlFor="level-1" className="mb-0">
-                                I have read agreed with the{" "}
+                              <label htmlFor={`${portal}-agree-level-1`} className="mb-0">
+                                {t("I have read agreed with the")}{" "}
                                 <Link href="/link/privacy-policy" className="text--base">
-                                  Terms &amp; Conditions
+                                  {t("Terms & Conditions")}
                                 </Link>
                               </label>
                             </div>

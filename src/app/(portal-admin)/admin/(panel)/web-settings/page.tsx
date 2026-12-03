@@ -18,6 +18,7 @@ function AdminWebSettingsInner() {
     tags: "",
   });
   const [saving, setSaving] = useState(false);
+  const [togglingKey, setTogglingKey] = useState<string | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
@@ -102,24 +103,49 @@ function AdminWebSettingsInner() {
     }
   };
 
-  const activationKeys = [
+  const toggleActivation = async (key: string, label: string) => {
+    const nextVal = !Boolean(basic[key]);
+    setBasic((prev) => ({ ...prev, [key]: nextVal }));
+    setTogglingKey(key);
+    try {
+      const res = await fetch("/api/admin/web-settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ op: "activation", key, value: nextVal }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setBasic((prev) => ({ ...prev, [key]: !nextVal }));
+        toast.error(json?.message?.error?.[0] || `Failed to update ${label}.`);
+        return;
+      }
+      toast.success(`${label} ${nextVal ? "Activated" : "Deactivated"}!`);
+    } catch {
+      setBasic((prev) => ({ ...prev, [key]: !nextVal }));
+      toast.error(`Failed to update ${label}.`);
+    } finally {
+      setTogglingKey(null);
+    }
+  };
+
+  const userActivationKeys: Array<[string, string]> = [
     ["user_registration", "User Registration"],
-    ["secure_password", "User Secure Password"],
-    ["agree_policy", "User Agree Policy"],
+    ["secure_password", "Secure Password"],
+    ["agree_policy", "Agree Policy"],
     ["force_ssl", "Force SSL"],
-    ["email_verification", "User Email Verification"],
-    ["sms_verification", "User SMS Verification"],
-    ["email_notification", "User Email Notification"],
-    ["push_notification", "User Push Notification"],
-    ["kyc_verification", "User KYC Verification"],
+    ["email_verification", "Email Verification"],
+    ["email_notification", "Email Notification"],
+    ["push_notification", "Push Notification"],
+  ];
+
+  const hospitalActivationKeys: Array<[string, string]> = [
     ["hospital_registration", "Hospital Registration"],
-    ["hospital_secure_password", "Hospital Secure Password"],
-    ["hospital_agree_policy", "Hospital Agree Policy"],
-    ["hospital_email_verification", "Hospital Email Verification"],
-    ["hospital_sms_verification", "Hospital SMS Verification"],
-    ["hospital_email_notification", "Hospital Email Notification"],
-    ["hospital_push_notification", "Hospital Push Notification"],
-    ["hospital_kyc_verification", "Hospital KYC Verification"],
+    ["hospital_secure_password", "Secure Password"],
+    ["hospital_agree_policy", "Agree Policy"],
+    ["hospital_email_verification", "Email Verification"],
+    ["hospital_email_notification", "Email Notification"],
+    ["hospital_push_notification", "Push Notification"],
+    ["hospital_kyc_verification", "KYC Verification"],
   ];
 
   const resolvePreview = (keyName: string) => {
@@ -212,21 +238,44 @@ function AdminWebSettingsInner() {
             </div>
           </div>
 
-          <h6 className="mb-3">Activation Controls</h6>
-          <div className="row g-2 mb-4">
-            {activationKeys.map(([key, label]) => (
-              <div key={key} className="col-md-4 col-lg-3">
-                <div className="d-flex justify-content-between align-items-center border rounded p-2 small">
-                  <span className="me-2">{label}</span>
-                  <SlidingSwitch
-                    checked={Boolean(basic[key])}
-                    activeLabel="On"
-                    inactiveLabel="Off"
-                    onChange={() => setBasic({ ...basic, [key]: !basic[key] })}
-                  />
+          <div className="mb-4">
+            <h6 className="mb-2">Activation Settings (User &amp; Site)</h6>
+            <div className="row g-3 mb-4">
+              {userActivationKeys.map(([key, label]) => (
+                <div key={key} className="col-md-4 col-lg-3">
+                  <div className="border rounded p-2">
+                    <label className="small fw-bold d-block mb-1">{label}</label>
+                    <SlidingSwitch
+                      checked={Boolean(basic[key])}
+                      activeLabel="Activated"
+                      inactiveLabel="Deactivated"
+                      fullWidth
+                      disabled={togglingKey === key}
+                      onChange={() => toggleActivation(key, `User ${label}`)}
+                    />
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
+
+            <h6 className="mb-2">Activation Settings (Hospital)</h6>
+            <div className="row g-3">
+              {hospitalActivationKeys.map(([key, label]) => (
+                <div key={key} className="col-md-4 col-lg-3">
+                  <div className="border rounded p-2">
+                    <label className="small fw-bold d-block mb-1">{label}</label>
+                    <SlidingSwitch
+                      checked={Boolean(basic[key])}
+                      activeLabel="Activated"
+                      inactiveLabel="Deactivated"
+                      fullWidth
+                      disabled={togglingKey === key}
+                      onChange={() => toggleActivation(key, `Hospital ${label}`)}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
           <button type="submit" className="btn--base w-100" disabled={saving}>

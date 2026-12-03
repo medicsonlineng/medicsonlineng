@@ -6,6 +6,7 @@ interface SlidingSwitchProps {
   activeLabel?: string;
   inactiveLabel?: string;
   disabled?: boolean;
+  fullWidth?: boolean;
 }
 
 export default function SlidingSwitch({
@@ -14,9 +15,13 @@ export default function SlidingSwitch({
   activeLabel = "Active",
   inactiveLabel = "Freeze",
   disabled = false,
+  fullWidth = false,
 }: SlidingSwitchProps) {
   return (
-    <div className="toggle-container" style={{ display: "inline-block" }}>
+    <div
+      className="toggle-container"
+      style={{ display: fullWidth ? "block" : "inline-block", width: fullWidth ? "100%" : undefined }}
+    >
       <div
         className={`switch-toggles ${checked ? "active" : ""}`}
         onClick={() => !disabled && onChange()}

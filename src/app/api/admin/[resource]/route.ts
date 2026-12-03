@@ -973,30 +973,32 @@ async function handleAdminPost(
     const bData = (booking.booking_data as { data?: { email?: string; name?: string } })?.data;
     if (bData?.email) {
       const [basic, defCur] = await Promise.all([BasicSettings.findOne().lean(), getDefaultCurrency()]);
-      const docName = (booking.doctor_id as { name?: string } | null)?.name || "Doctor";
-      const statusLabel =
-        status === PaymentGatewayConst.STATUS_SUCCESS
-          ? "Completed"
-          : status === PaymentGatewayConst.STATUS_PENDING
-          ? "Pending"
-          : "Canceled";
-      await sendEmail({
-        to: bData.email,
-        subject: `Doctor Booking ${statusLabel} - ${booking.trx_id}`,
-        html: renderBrandedEmailHtml({
-          siteName: basic?.site_name || "MedicsOnline",
-          greeting: `Hello <strong>${bData.name || "Patient"}</strong>,`,
-          title: `Booking Status Updated: ${statusLabel}`,
-          bodyHtml: `<p>Your doctor appointment booking status has been updated by an administrator.</p>`,
-          details: [
-            ["Booking ID", booking.trx_id],
-            ["Doctor", docName],
-            ["Date", booking.date],
-            ["Total Payable", `${Number(booking.payable_price || 0).toFixed(2)} ${defCur.code}`],
-            ["Status", statusLabel],
-          ],
-        }),
-      });
+      if (basic?.email_notification) {
+        const docName = (booking.doctor_id as { name?: string } | null)?.name || "Doctor";
+        const statusLabel =
+          status === PaymentGatewayConst.STATUS_SUCCESS
+            ? "Completed"
+            : status === PaymentGatewayConst.STATUS_PENDING
+            ? "Pending"
+            : "Canceled";
+        await sendEmail({
+          to: bData.email,
+          subject: `Doctor Booking ${statusLabel} - ${booking.trx_id}`,
+          html: renderBrandedEmailHtml({
+            siteName: basic?.site_name || "MedicsOnline",
+            greeting: `Hello <strong>${bData.name || "Patient"}</strong>,`,
+            title: `Booking Status Updated: ${statusLabel}`,
+            bodyHtml: `<p>Your doctor appointment booking status has been updated by an administrator.</p>`,
+            details: [
+              ["Booking ID", booking.trx_id],
+              ["Doctor", docName],
+              ["Date", booking.date],
+              ["Total Payable", `${Number(booking.payable_price || 0).toFixed(2)} ${defCur.code}`],
+              ["Status", statusLabel],
+            ],
+          }),
+        });
+      }
     }
     return apiSuccess("Booking status updated!", { booking });
   }
@@ -1016,7 +1018,8 @@ async function handleAdminPost(
       if (!trx) return apiError("Pending withdrawal not found.", null, 404);
       const hosp = trx.hospital_id as unknown as { email?: string; hospital_name?: string };
       const gwCur = trx.payment_gateway_currency_id as unknown as { name?: string };
-      if (hosp?.email) {
+      const basic = await BasicSettings.findOne().lean();
+      if (basic?.hospital_email_notification && hosp?.email) {
         await sendEmail({
           to: hosp.email,
           subject: `Withdraw Money Via ${gwCur?.name || "Payout"} Approved - ${trx.trx_id}`,
@@ -1063,8 +1066,11 @@ async function handleAdminPost(
         }
         return found;
       });
-      const hosp = await Hospital.findById(trx.hospital_id);
-      if (hosp?.email) {
+      const [hosp, basic] = await Promise.all([
+        Hospital.findById(trx.hospital_id),
+        BasicSettings.findOne().lean(),
+      ]);
+      if (basic?.hospital_email_notification && hosp?.email) {
         await sendEmail({
           to: hosp.email,
           subject: `Withdrawal Rejected - ${trx.trx_id}`,
@@ -1442,6 +1448,51 @@ async function handleAdminPost(
         { upsert: true }
       );
       return apiSuccess("SEO settings updated!");
+    }
+    if (op === "activation") {
+      const allowedActivationKeys = new Set([
+        "user_registration",
+        "secure_password",
+        "agree_policy",
+        "force_ssl",
+        "email_verification",
+        "sms_verification",
+        "email_notification",
+        "push_notification",
+        "kyc_verification",
+        "hospital_registration",
+        "hospital_secure_password",
+        "hospital_agree_policy",
+        "hospital_email_verification",
+        "hospital_sms_verification",
+        "hospital_email_notification",
+        "hospital_push_notification",
+        "hospital_kyc_verification",
+      ]);
+      const key = String(body.key || "");
+      if (!allowedActivationKeys.has(key)) {
+        return apiError("Invalid activation setting key.", null, 422);
+      }
+      const nextVal = Boolean(body.value);
+      if (
+        nextVal &&
+        (key === "email_verification" || key === "hospital_email_verification")
+      ) {
+        const cur = await BasicSettings.findOne().lean();
+        const hasMail =
+          Boolean(cur?.mail_config?.host && cur?.mail_config?.from) ||
+          Boolean(process.env.MAIL_HOST || process.env.SMTP_HOST);
+        if (!hasMail) {
+          return apiError("You have to configure your system mail first.", null, 400);
+        }
+      }
+      await BasicSettings.findOneAndUpdate(
+        {},
+        { $set: { [key]: nextVal } },
+        { upsert: true }
+      );
+      revalidateAll();
+      return apiSuccess("Basic settings status updated successfully!");
     }
     await BasicSettings.findOneAndUpdate({}, body.data || body, { upsert: true });
     revalidateAll();

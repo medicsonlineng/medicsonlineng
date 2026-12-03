@@ -49,6 +49,7 @@ import {
   hashPassword,
   recordLoginLog,
   requireHospitalKyc,
+  validatePasswordStrength,
   verifyPassword,
   verifyTwoFactorCode,
 } from "@/lib/auth/helpers";
@@ -226,7 +227,13 @@ async function handleV1(
     const firstname = String(body.firstname || "").trim();
     const lastname = String(body.lastname || "").trim();
     const password = String(body.password || "");
-    if (!email || !firstname || password.length < 6) {
+    const agree = Boolean(body.agree || body.policy);
+    if (settings.agree_policy && !agree) {
+      return apiError("You must agree to the Terms & Privacy Policy.", null, 422);
+    }
+    const pwErr = validatePasswordStrength(password, Boolean(settings.secure_password));
+    if (pwErr) return apiError(pwErr, null, 422);
+    if (!email || !firstname) {
       return apiError("Invalid registration data.", null, 422);
     }
     if (await User.exists({ email })) return apiError("Email already taken.", null, 422);
@@ -368,7 +375,13 @@ async function handleV1(
     const hospital_name = String(body.hospital_name || "").trim();
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
-    if (!hospital_name || !email || password.length < 6) {
+    const agree = Boolean(body.agree || body.policy);
+    if (settings.hospital_agree_policy && !agree) {
+      return apiError("You must agree to the Terms & Privacy Policy.", null, 422);
+    }
+    const pwErr = validatePasswordStrength(password, Boolean(settings.hospital_secure_password));
+    if (pwErr) return apiError(pwErr, null, 422);
+    if (!hospital_name || !email) {
       return apiError("Invalid hospital registration data.", null, 422);
     }
     if (await Hospital.exists({ email })) return apiError("Email already registered.", null, 422);

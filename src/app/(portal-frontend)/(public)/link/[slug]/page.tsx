@@ -13,7 +13,10 @@ export default async function UsefulLinkPage({
   const { slug } = await params;
   const locale = await getActiveLocale();
   await connectDB();
-  const link = await UsefulLink.findOne({ slug, status: true }).lean();
+  let link = await UsefulLink.findOne({ slug, status: true }).lean();
+  if (!link && (slug === "terms-condition" || slug === "terms-and-conditions")) {
+    link = await UsefulLink.findOne({ slug: "privacy-policy", status: true }).lean();
+  }
   if (!link) notFound();
 
   const title = resolveLangField(link.title, "title", locale.code);

@@ -15,11 +15,12 @@ import {
   generateTrxId,
   getAuthenticatedUser,
   hashPassword,
+  validatePasswordStrength,
   verifyPassword,
 } from "@/lib/auth/helpers";
 import { clearSessionCookie } from "@/lib/auth/session";
 import { GlobalConst, SupportTicketConst } from "@/lib/constants";
-import { getDefaultCurrency } from "@/lib/data/site-data";
+import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { getPublicAssetUrl, uploadFileToStorage } from "@/lib/storage/r2";
 import { broadcastSupportMessage } from "@/lib/realtime/pusher";
 
@@ -204,9 +205,12 @@ export async function POST(
     const current = String(body.current_password || "");
     const nextPass = String(body.password || "");
     const confirm = String(body.password_confirmation || "");
-    if (nextPass.length < 6 || nextPass !== confirm) {
-      return apiError("New password must be at least 6 characters and match confirmation.", null, 422);
+    if (nextPass !== confirm) {
+      return apiError("Password confirmation does not match.", null, 422);
     }
+    const settings = await getBasicSettings();
+    const pwErr = validatePasswordStrength(nextPass, Boolean(settings.secure_password));
+    if (pwErr) return apiError(pwErr, null, 422);
     const fullUser = await User.findById(user._id).select("+password");
     if (!fullUser || !(await verifyPassword(current, fullUser.password))) {
       return apiError("Current password is incorrect.", null, 400);
