@@ -26,6 +26,7 @@ interface DoctorBookingRow {
 
 export default function UserMyBookingsPage() {
   const [bookings, setBookings] = useState<DoctorBookingRow[]>([]);
+  const [curCode, setCurCode] = useState("NGN");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<DoctorBookingRow | null>(null);
 
@@ -33,7 +34,10 @@ export default function UserMyBookingsPage() {
     const t = setTimeout(() => {
       fetch(`/api/user/bookings?q=${encodeURIComponent(search)}`)
         .then((r) => r.json())
-        .then((j) => setBookings(j?.data?.bookings || []));
+        .then((j) => {
+          setBookings(j?.data?.bookings || []);
+          if (j?.data?.currency?.code) setCurCode(j.data.currency.code);
+        });
     }, 350);
     return () => clearTimeout(t);
   }, [search]);
@@ -126,9 +130,9 @@ export default function UserMyBookingsPage() {
             <div className="col-md-6"><strong>Patient:</strong> {selected.booking_data?.data?.name}</div>
             <div className="col-md-6"><strong>Payment Method:</strong> {selected.payment_method}</div>
             <div className="col-md-6"><strong>Schedule:</strong> {selected.date} ({selected.schedule_id?.from_time} - {selected.schedule_id?.to_time})</div>
-            <div className="col-md-4"><strong>Doctor Fee:</strong> {Number(selected.price).toFixed(2)} USD</div>
-            <div className="col-md-4"><strong>Platform Charge:</strong> {Number(selected.total_charge).toFixed(2)} USD</div>
-            <div className="col-md-4"><strong>Total Payable:</strong> {Number(selected.payable_price).toFixed(2)} USD</div>
+            <div className="col-md-4"><strong>Doctor Fee:</strong> {Number(selected.price).toFixed(2)} {curCode}</div>
+            <div className="col-md-4"><strong>Platform Charge:</strong> {Number(selected.total_charge).toFixed(2)} {curCode}</div>
+            <div className="col-md-4"><strong>Total Payable:</strong> {Number(selected.payable_price).toFixed(2)} {curCode}</div>
           </div>
         </div>
       )}

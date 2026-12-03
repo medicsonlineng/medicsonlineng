@@ -10,9 +10,10 @@ export default function HospitalProfilePage() {
   const [hospitalName, setHospitalName] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
-  const [phoneCode, setPhoneCode] = useState("+1");
+  const [phoneCode, setPhoneCode] = useState("+234");
   const [phone, setPhone] = useState("");
-  const [country, setCountry] = useState("");
+  const [country, setCountry] = useState("Nigeria");
+  const [countries, setCountries] = useState<Array<{ id: number; name: string; phone_code?: string }>>([]);
   const [stateName, setStateName] = useState("");
   const [city, setCity] = useState("");
   const [zipCode, setZipCode] = useState("");
@@ -35,9 +36,9 @@ export default function HospitalProfilePage() {
         setHospitalName(h.hospital_name || "");
         setUsername(h.username || "");
         setEmail(h.email || "");
-        setPhoneCode(h.mobile_code || "+1");
+        setPhoneCode(h.mobile_code || "+234");
         setPhone(h.mobile || "");
-        setCountry(h.address?.country || "");
+        setCountry(h.address?.country || "Nigeria");
         setStateName(h.address?.state || "");
         setCity(h.address?.city || "");
         setZipCode(h.address?.zip || "");
@@ -52,6 +53,10 @@ export default function HospitalProfilePage() {
           );
         }
       });
+
+    fetch("/api/global?type=countries")
+      .then((r) => r.json())
+      .then((j) => setCountries(j?.data?.countries || []));
   }, []);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -197,16 +202,27 @@ export default function HospitalProfilePage() {
                   </div>
                   <div className="col-xl-6 col-lg-6 form-group">
                     <label>Country</label>
-                    <input
+                    <select
                       className="form--control"
                       value={country}
-                      onChange={(e) => setCountry(e.target.value)}
-                    />
+                      onChange={(e) => {
+                        setCountry(e.target.value);
+                        const c = countries.find((item) => item.name === e.target.value);
+                        if (c?.phone_code) setPhoneCode(`+${c.phone_code}`);
+                      }}
+                    >
+                      <option value="">Select country</option>
+                      {countries.map((c) => (
+                        <option key={c.id} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="col-xl-6 col-lg-6 form-group">
                     <label>Phone</label>
                     <div className="input-group">
-                      <div className="input-group-text phone-code">{phoneCode || "+1"}</div>
+                      <div className="input-group-text phone-code">{phoneCode || "+234"}</div>
                       <input
                         className="form--control"
                         value={phone}

@@ -62,7 +62,7 @@ import {
   initiateOnlineBookingPayment,
 } from "@/lib/payments";
 import { getBasicSettings } from "@/lib/data/site-data";
-import { renderOtpEmailHtml, sendEmail } from "@/lib/mail/mailer";
+import { renderOtpEmailHtml, renderWelcomeEmailHtml, sendEmail } from "@/lib/mail/mailer";
 import { processDynamicFormSubmission } from "@/lib/validators/dynamic-fields";
 import { uploadFileToStorage } from "@/lib/storage/r2";
 
@@ -70,15 +70,12 @@ async function handleV1(
   req: NextRequest,
   context: { params: Promise<{ slug: string[] }> }
 ) {
-  let maint: { status?: boolean; title?: string | null; details?: string | null } | null = null;
-  try {
-    await connectDB();
-    maint = await SystemMaintenance.findOne({
-      slug: GlobalConst.SYSTEM_MAINTENANCE,
-    }).lean();
-  } catch {
-    // Allow auth guards & settings fallbacks to respond cleanly if DB is temporarily unreachable
-  }
+  await connectDB();
+
+  // Check System Maintenance for Mobile API
+  const maint = await SystemMaintenance.findOne({
+    slug: GlobalConst.SYSTEM_MAINTENANCE,
+  }).lean();
   if (maint?.status) {
     return apiError(
       maint.title || "System under maintenance.",
@@ -234,23 +231,56 @@ async function handleV1(
     }
     if (await User.exists({ email })) return apiError("Email already taken.", null, 422);
     const username = await generateUniqueUsername(`${firstname}${lastname}`, "user");
+    const country = String(body.country || "Nigeria").trim() || "Nigeria";
+    const mobileCode = String(body.mobile_code || "+234").trim() || "+234";
     const user = await User.create({
       firstname,
       lastname,
       username,
       email,
       password: await hashPassword(password),
+      mobile_code: mobileCode,
+      address: { country, state: "", city: "", zip: "", address: "" },
       status: true,
       email_verified: !settings.email_verification,
       sms_verified: true,
     });
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
+    let verifyToken: string | undefined;
+    if (settings.email_verification) {
+      const code = generateOtpCode(6);
+      verifyToken = generateRandomToken(80);
+      await UserAuthorization.create({ user_id: user._id, code, token: verifyToken });
+      await sendEmail({
+        to: user.email,
+        subject: `Account Authorization - ${settings.site_name}`,
+        html: renderOtpEmailHtml({
+          siteName: settings.site_name,
+          recipientName: user.firstname,
+          title: "Need to verify your account before accessing your dashboard. Use the 6-digit verification code below:",
+          code,
+        }),
+      });
+    } else {
+      await sendEmail({
+        to: user.email,
+        subject: `Welcome to ${settings.site_name}!`,
+        html: renderWelcomeEmailHtml({
+          siteName: settings.site_name,
+          recipientName: user.firstname,
+          accountType: "Patient",
+          portalUrl: `${appUrl}/user/dashboard`,
+          verified: false,
+        }),
+      });
+    }
     const token = await createApiBearerToken({
       id: user._id.toString(),
       guard: "user",
       email: user.email,
       username: user.username,
     });
-    return apiSuccess("User registered.", { token, user });
+    return apiSuccess("User registered.", { token, user, authorization_token: verifyToken });
   }
 
   if (route === "password/forgot/find/user" && method === "POST") {
@@ -343,11 +373,15 @@ async function handleV1(
     }
     if (await Hospital.exists({ email })) return apiError("Email already registered.", null, 422);
     const username = await generateUniqueUsername(hospital_name, "hospital");
+    const country = String(body.country || "Nigeria").trim() || "Nigeria";
+    const mobileCode = String(body.mobile_code || "+234").trim() || "+234";
     const hosp = await Hospital.create({
       hospital_name,
       username,
       email,
       password: await hashPassword(password),
+      mobile_code: mobileCode,
+      address: { country, state: "", city: "", zip: "", address: "" },
       status: true,
       email_verified: !settings.hospital_email_verification,
       kyc_verified: settings.hospital_kyc_verification ? GlobalConst.DEFAULT : GlobalConst.VERIFIED,
@@ -357,13 +391,42 @@ async function handleV1(
       await HospitalWallet.create({ hospital_id: hosp._id, currency_id: c._id, balance: 0, status: true });
     }
     await HospitalOfflineWallet.create({ hospital_id: hosp._id, balance: 0, status: true });
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
+    let verifyToken: string | undefined;
+    if (settings.hospital_email_verification) {
+      const code = generateOtpCode(6);
+      verifyToken = generateRandomToken(80);
+      await HospitalAuthorization.create({ hospital_id: hosp._id, code, token: verifyToken });
+      await sendEmail({
+        to: hosp.email,
+        subject: `Account Authorization - ${settings.hospital_site_name}`,
+        html: renderOtpEmailHtml({
+          siteName: settings.hospital_site_name,
+          recipientName: hosp.hospital_name,
+          title: "Use this 6-digit verification code to verify your hospital account:",
+          code,
+        }),
+      });
+    } else {
+      await sendEmail({
+        to: hosp.email,
+        subject: `Welcome to ${settings.hospital_site_name}!`,
+        html: renderWelcomeEmailHtml({
+          siteName: settings.hospital_site_name,
+          recipientName: hosp.hospital_name,
+          accountType: "Hospital",
+          portalUrl: `${appUrl}/hospitals/dashboard`,
+          verified: false,
+        }),
+      });
+    }
     const token = await createApiBearerToken({
       id: hosp._id.toString(),
       guard: "hospital",
       email: hosp.email,
       username: hosp.username,
     });
-    return apiSuccess("Hospital registered.", { token, hospital: hosp });
+    return apiSuccess("Hospital registered.", { token, hospital: hosp, authorization_token: verifyToken });
   }
 
   if (route === "hospitals/forgot/password/send/otp" && method === "POST") {
@@ -433,8 +496,21 @@ async function handleV1(
       const rec = await UserAuthorization.findOne({ user_id: user._id, code: Number(body.code) });
       if (!rec) return apiError("Invalid code.", null, 400);
       user.email_verified = true;
+      user.email_verified_at = new Date();
       await user.save();
       await UserAuthorization.deleteMany({ user_id: user._id });
+      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
+      await sendEmail({
+        to: user.email,
+        subject: `Welcome to ${settings.site_name} — Account Verified`,
+        html: renderWelcomeEmailHtml({
+          siteName: settings.site_name,
+          recipientName: user.firstname,
+          accountType: "Patient",
+          portalUrl: `${appUrl}/user/dashboard`,
+          verified: true,
+        }),
+      });
       return apiSuccess("Email verified.");
     }
     if (route === "authorize/google/2fa/status" && method === "GET") {
@@ -681,8 +757,8 @@ async function handleV1(
       const homeCat = await InvestigationCategory.findOne({ numeric_id: GlobalConst.HOME_SERVICE_CATEGORY_ID });
       const list = homeCat
         ? await Investigation.find({ status: true, category_ids: homeCat._id })
-            .populate("hospital_id", "hospital_name")
-            .lean()
+          .populate("hospital_id", "hospital_name")
+          .lean()
         : [];
       return apiSuccess("Home service list fetched.", { investigations: list });
     }
@@ -796,8 +872,21 @@ async function handleV1(
       const rec = await HospitalAuthorization.findOne({ hospital_id: hospital._id, code: Number(body.code) });
       if (!rec) return apiError("Invalid verification code.", null, 400);
       hospital.email_verified = true;
+      hospital.email_verified_at = new Date();
       await hospital.save();
       await HospitalAuthorization.deleteMany({ hospital_id: hospital._id });
+      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
+      await sendEmail({
+        to: hospital.email,
+        subject: `Welcome to ${settings.hospital_site_name} — Account Verified`,
+        html: renderWelcomeEmailHtml({
+          siteName: settings.hospital_site_name,
+          recipientName: hospital.hospital_name,
+          accountType: "Hospital",
+          portalUrl: `${appUrl}/hospitals/dashboard`,
+          verified: true,
+        }),
+      });
       return apiSuccess("Hospital email verified.");
     }
     if (route === "hospitals/email/resend/code" && method === "POST") {

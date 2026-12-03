@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { getTicketStatusInfo } from "@/lib/constants";
 
 interface TicketRow {
@@ -14,9 +15,16 @@ interface TicketRow {
   updatedAt: string;
 }
 
-export default function AdminSupportTicketsPage() {
-  const [status, setStatus] = useState("all");
+function AdminSupportTicketsInner() {
+  const searchParams = useSearchParams();
+  const sParam = searchParams.get("status");
+  const initialStatus = sParam === "pending" || sParam === "active" || sParam === "solved" ? sParam : "all";
+  const [status, setStatus] = useState(initialStatus);
   const [tickets, setTickets] = useState<TicketRow[]>([]);
+
+  useEffect(() => {
+    setStatus(initialStatus);
+  }, [initialStatus]);
 
   useEffect(() => {
     const qs = status === "all" ? "" : `?status=${status}`;
@@ -74,5 +82,13 @@ export default function AdminSupportTicketsPage() {
         </table>
       </div>
     </div>
+  );
+}
+
+export default function AdminSupportTicketsPage() {
+  return (
+    <Suspense fallback={<div className="p-4">Loading support tickets...</div>}>
+      <AdminSupportTicketsInner />
+    </Suspense>
   );
 }

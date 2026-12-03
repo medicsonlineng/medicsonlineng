@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { connectDB } from "@/lib/db/mongoose";
 import {
+  AdminNotification,
   User,
   UserAuthorization,
   UserPasswordReset,
@@ -23,8 +24,13 @@ import {
 } from "@/lib/auth/helpers";
 import { clearSessionCookie, setSessionCookie } from "@/lib/auth/session";
 import { getBasicSettings } from "@/lib/data/site-data";
-import { renderOtpEmailHtml, sendEmail } from "@/lib/mail/mailer";
-import { GlobalConst } from "@/lib/constants";
+import {
+  renderOtpEmailHtml,
+  renderWelcomeEmailHtml,
+  sendEmail,
+} from "@/lib/mail/mailer";
+import { GlobalConst, NotificationConst } from "@/lib/constants";
+import { broadcastAdminNotification } from "@/lib/realtime/pusher";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 
 export async function GET(
@@ -162,12 +168,16 @@ export async function POST(
     if (existing) return apiError("Email address is already registered.", null, 422);
 
     const username = await generateUniqueUsername(`${firstname}${lastname}`, "user");
+    const country = String(body.country || "Nigeria").trim() || "Nigeria";
+    const mobileCode = String(body.mobile_code || "+234").trim() || "+234";
     const user = await User.create({
       firstname,
       lastname,
       username,
       email,
       password: await hashPassword(password),
+      mobile_code: mobileCode,
+      address: { country, state: "", city: "", zip: "", address: "" },
       status: true,
       email_verified: !settings.email_verification,
       sms_verified: true,
@@ -176,6 +186,17 @@ export async function POST(
     });
 
     await recordLoginLog("user", user._id.toString(), req);
+    const notifMsg = {
+      title: `New patient registered: ${user.firstname} ${user.lastname || ""}`.trim(),
+      time: new Date().toLocaleTimeString(),
+      image: getPublicAssetUrl(user.image, "user-profile"),
+    };
+    await AdminNotification.create({
+      type: NotificationConst.SIDE_NAV,
+      message: notifMsg,
+    });
+    await broadcastAdminNotification({ message: notifMsg });
+
     await setSessionCookie("user", {
       id: user._id.toString(),
       guard: "user",
@@ -184,17 +205,19 @@ export async function POST(
       twoFactorPassed: true,
     });
 
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
+
     if (settings.email_verification) {
       const code = generateOtpCode(6);
       const token = generateRandomToken(80);
       await UserAuthorization.create({ user_id: user._id, code, token });
       await sendEmail({
         to: user.email,
-        subject: "Verify Your Email Address",
+        subject: `Account Authorization - ${settings.site_name}`,
         html: renderOtpEmailHtml({
           siteName: settings.site_name,
           recipientName: user.firstname,
-          title: "Use the 6-digit verification code below to activate your account:",
+          title: "Need to verify your account before accessing your dashboard. Use the 6-digit verification code below:",
           code,
         }),
       });
@@ -202,6 +225,18 @@ export async function POST(
         redirect: `/authorize/mail/${token}`,
       });
     }
+
+    await sendEmail({
+      to: user.email,
+      subject: `Welcome to ${settings.site_name}!`,
+      html: renderWelcomeEmailHtml({
+        siteName: settings.site_name,
+        recipientName: user.firstname,
+        accountType: "Patient",
+        portalUrl: `${appUrl}/user/dashboard`,
+        verified: false,
+      }),
+    });
 
     return apiSuccess("Registration successful!", {
       redirect: "/user/dashboard",
@@ -300,11 +335,29 @@ export async function POST(
     const token = String(body.token || "");
     const code = Number(String(body.code || "").replace(/\s+/g, ""));
     const rec = await UserAuthorization.findOne({ token, user_id: user._id });
-    if (!rec || rec.code !== code) return apiError("Invalid verification code.", null, 400);
+    if (!rec) return apiError("Invalid authorization token.", null, 400);
+    const expMs = (settings.otp_exp_seconds || GlobalConst.DEFAULT_TOKEN_EXP_SEC) * 1000;
+    if (Date.now() - new Date(rec.createdAt).getTime() > expMs) {
+      await UserAuthorization.deleteMany({ user_id: user._id });
+      return apiError("Verification code expired. Please request a new code.", null, 400);
+    }
+    if (rec.code !== code) return apiError("Invalid verification code.", null, 400);
     user.email_verified = true;
     user.email_verified_at = new Date();
     await user.save();
     await UserAuthorization.deleteMany({ user_id: user._id });
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
+    await sendEmail({
+      to: user.email,
+      subject: `Welcome to ${settings.site_name} — Account Verified`,
+      html: renderWelcomeEmailHtml({
+        siteName: settings.site_name,
+        recipientName: user.firstname,
+        accountType: "Patient",
+        portalUrl: `${appUrl}/user/dashboard`,
+        verified: true,
+      }),
+    });
     return apiSuccess("Email verified successfully!", { redirect: "/user/dashboard" });
   }
 
@@ -314,11 +367,18 @@ export async function POST(
     const token = String(body.token || "");
     const rec = await UserAuthorization.findOne({ token, user_id: user._id });
     if (!rec) return apiError("Invalid authorization token.", null, 400);
+    const cooldownMs = GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60_000;
+    const elapsed = Date.now() - new Date(rec.createdAt).getTime();
+    if (elapsed < cooldownMs) {
+      const waitSec = Math.ceil((cooldownMs - elapsed) / 1000);
+      return apiError(`You can resend verification code after ${waitSec} seconds.`, null, 429);
+    }
     rec.code = generateOtpCode(6);
+    rec.createdAt = new Date();
     await rec.save();
     await sendEmail({
       to: user.email,
-      subject: "Verify Your Email Address",
+      subject: `Account Authorization - ${settings.site_name}`,
       html: renderOtpEmailHtml({
         siteName: settings.site_name,
         recipientName: user.firstname,

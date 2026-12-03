@@ -6,22 +6,25 @@ import { Fragment, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@/components/shared/I18nContext";
 
-interface AdminShellProps {
-  logoUrl: string;
-  favUrl: string;
-  darkLogoUrl: string;
-  darkFavUrl: string;
-  adminName: string;
-  adminRole: string;
-  adminAvatar: string;
-  siteName: string;
-  webVersion: string;
-  pendingTickets: number;
-  notifications: Array<{ _id: string; title: string; time: string }>;
-  children: React.ReactNode;
+interface SidebarLeaf {
+  href: string;
+  label: string;
+  icon?: string;
 }
 
-const SIDEBAR_GROUPS = [
+interface SidebarEntry {
+  href?: string;
+  label: string;
+  icon: string;
+  children?: SidebarLeaf[];
+}
+
+interface SidebarGroup {
+  header: string | null;
+  items: SidebarEntry[];
+}
+
+const SIDEBAR_GROUPS: SidebarGroup[] = [
   {
     header: null,
     items: [{ href: "/admin/dashboard", label: "Dashboard", icon: "las la-rocket" }],
@@ -36,51 +39,162 @@ const SIDEBAR_GROUPS = [
   {
     header: "LOGS",
     items: [
-      { href: "/admin/booking-log", label: "Booking Logs", icon: "las la-calculator" },
-      { href: "/admin/money-out", label: "Money Out Logs", icon: "las la-sign-out-alt" },
+      {
+        label: "Booking",
+        icon: "las la-calculator",
+        children: [
+          { href: "/admin/booking-log?status=pending", label: "Pending Logs" },
+          { href: "/admin/booking-log?status=complete", label: "Completed Logs" },
+          { href: "/admin/booking-log?status=canceled", label: "Canceled Logs" },
+          { href: "/admin/booking-log", label: "All Logs" },
+        ],
+      },
+      {
+        label: "Money Out Logs",
+        icon: "las la-sign-out-alt",
+        children: [
+          { href: "/admin/money-out?status=pending", label: "Pending Logs" },
+          { href: "/admin/money-out?status=complete", label: "Completed Logs" },
+          { href: "/admin/money-out?status=canceled", label: "Canceled Logs" },
+          { href: "/admin/money-out", label: "All Logs" },
+        ],
+      },
     ],
   },
   {
     header: "INTERFACE PANEL",
     items: [
-      { href: "/admin/users", label: "User Care", icon: "las la-user-edit" },
-      { href: "/admin/hospitals", label: "Hospital Care", icon: "las la-hospital-user" },
-      { href: "/admin/admins", label: "Admin Care", icon: "las la-user-shield" },
+      {
+        label: "User Care",
+        icon: "las la-user-edit",
+        children: [
+          { href: "/admin/users?tab=active", label: "Active Users" },
+          { href: "/admin/users?tab=email-unverified", label: "Email Unverified" },
+          { href: "/admin/users?tab=all", label: "All Users" },
+          { href: "/admin/users?tab=email-users", label: "Email To Users" },
+          { href: "/admin/users?tab=banned", label: "Banned Users" },
+        ],
+      },
+      {
+        label: "Hospital Care",
+        icon: "las la-hospital-user",
+        children: [
+          { href: "/admin/hospitals?tab=active", label: "Active Hospitals" },
+          { href: "/admin/hospitals?tab=email-unverified", label: "Email Unverified" },
+          { href: "/admin/hospitals?tab=kyc-unverified", label: "KYC Unverified" },
+          { href: "/admin/hospitals?tab=all", label: "All Hospitals" },
+          { href: "/admin/hospitals?tab=email-hospitals", label: "Email To Hospitals" },
+          { href: "/admin/hospitals?tab=banned", label: "Banned Hospitals" },
+        ],
+      },
+      {
+        label: "Admin Care",
+        icon: "las la-user-shield",
+        children: [
+          { href: "/admin/admins?tab=admins", label: "All Admin" },
+          { href: "/admin/admins?tab=roles", label: "Admin Role" },
+          { href: "/admin/admins?tab=permissions", label: "Role Permission" },
+          { href: "/admin/admins?tab=email-admins", label: "Email To Admin" },
+        ],
+      },
     ],
   },
   {
     header: "SETTINGS",
     items: [
-      { href: "/admin/web-settings", label: "Web Settings", icon: "lab la-safari" },
-      { href: "/admin/app-settings", label: "App Settings", icon: "las la-mobile" },
+      {
+        label: "Web Settings",
+        icon: "lab la-safari",
+        children: [
+          { href: "/admin/web-settings?tab=basic", label: "Basic Settings" },
+          { href: "/admin/web-settings?tab=assets", label: "Image Assets" },
+          { href: "/admin/web-settings?tab=seo", label: "Setup SEO" },
+        ],
+      },
+      {
+        label: "App Settings",
+        icon: "las la-mobile",
+        children: [
+          { href: "/admin/app-settings?tab=splash", label: "Splash Screen" },
+          { href: "/admin/app-settings?tab=onboard", label: "Onboard Screen" },
+        ],
+      },
       { href: "/admin/languages", label: "Languages", icon: "las la-language" },
       { href: "/admin/system-maintenance", label: "System Maintenance", icon: "las la-tools" },
     ],
   },
   {
     header: "VERIFICATION CENTER",
-    items: [{ href: "/admin/setup-email", label: "Setup Email", icon: "las la-envelope-open-text" }],
+    items: [
+      {
+        label: "Setup Email",
+        icon: "las la-envelope-open-text",
+        children: [{ href: "/admin/setup-email", label: "Email Method" }],
+      },
+    ],
   },
   {
     header: "SETUP WEB CONTENT",
     items: [
-      { href: "/admin/setup-sections", label: "Setup Sections & CMS", icon: "las la-terminal" },
-      { href: "/admin/setup-sections?tab=hospital", label: "Hospital Sections", icon: "las la-store" },
-      { href: "/admin/setup-sections?tab=pages", label: "Setup Pages & Links", icon: "las la-file-alt" },
-      { href: "/admin/setup-sections?tab=extensions", label: "Extensions & KYC", icon: "las la-puzzle-piece" },
+      {
+        label: "Setup Section",
+        icon: "las la-terminal",
+        children: [
+          { href: "/admin/setup-sections?section=banner-section", label: "Banner Section" },
+          { href: "/admin/setup-sections?section=features-section", label: "Features Section" },
+          { href: "/admin/setup-sections?section=how-its-work-section", label: "How Its Work Section" },
+          { href: "/admin/setup-sections?section=statistics", label: "Statistics Section" },
+          { href: "/admin/setup-sections?section=download-app", label: "Download App Section" },
+          { href: "/admin/setup-sections?section=about-us-section", label: "About Us Section" },
+          { href: "/admin/setup-sections?section=faq", label: "FAQ Section" },
+          { href: "/admin/setup-sections?section=services-section", label: "Services Section" },
+          { href: "/admin/setup-sections?section=contact", label: "Contact Section" },
+          { href: "/admin/setup-sections?section=blog", label: "Blog Section" },
+          { href: "/admin/setup-sections?tab=blogs", label: "Blog Management" },
+          { href: "/admin/setup-sections?section=client-feedback-section", label: "Clients Feedback" },
+          { href: "/admin/setup-sections?section=footer-section", label: "Footer Section" },
+        ],
+      },
+      {
+        label: "Hospital Section",
+        icon: "las la-store",
+        children: [
+          { href: "/admin/setup-sections?section=hospital-banner-section", label: "Banner Section" },
+          { href: "/admin/setup-sections?section=hospital-features-section", label: "Features Section" },
+          { href: "/admin/setup-sections?section=hospital-requirements-section", label: "Requirements Section" },
+        ],
+      },
+      { href: "/admin/setup-sections?tab=pages", label: "Setup Pages", icon: "las la-file-alt" },
+      { href: "/admin/setup-sections?tab=extensions", label: "Extensions", icon: "las la-puzzle-piece" },
+      { href: "/admin/setup-sections?tab=links", label: "Useful Links", icon: "las la-link" },
+      { href: "/admin/setup-sections?tab=kyc", label: "Setup KYC", icon: "las la-id-card" },
     ],
   },
   {
     header: "PAYMENT METHODS",
     items: [
-      { href: "/admin/payment-gateways", label: "Automatic & Manual", icon: "las la-funnel-dollar" },
+      {
+        label: "Payment Method",
+        icon: "las la-funnel-dollar",
+        children: [
+          { href: "/admin/payment-gateways?type=AUTOMATIC", label: "Automatic" },
+          { href: "/admin/payment-gateways?type=MANUAL", label: "Manual" },
+        ],
+      },
       { href: "/admin/crypto-assets", label: "Crypto Assets", icon: "las la-coins" },
     ],
   },
   {
     header: "NOTIFICATION",
     items: [
-      { href: "/admin/push-notification", label: "Push Notification", icon: "las la-bell" },
+      {
+        label: "Push Notification",
+        icon: "las la-bell",
+        children: [
+          { href: "/admin/push-notification?tab=config", label: "Setup Notification" },
+          { href: "/admin/push-notification?tab=send", label: "Send Notification" },
+        ],
+      },
       { href: "/admin/subscribers", label: "Subscribers", icon: "las la-users" },
       { href: "/admin/contact-messages", label: "Contact Messages", icon: "las la-sms" },
     ],
@@ -93,6 +207,21 @@ const SIDEBAR_GROUPS = [
     ],
   },
 ];
+
+interface AdminShellProps {
+  logoUrl: string;
+  favUrl: string;
+  darkLogoUrl: string;
+  darkFavUrl: string;
+  adminName: string;
+  adminRole: string;
+  adminAvatar: string;
+  siteName: string;
+  webVersion: string;
+  pendingTickets: number;
+  notifications: Array<{ _id: string; title: string; time: string }>;
+  children: React.ReactNode;
+}
 
 export default function AdminShell({
   logoUrl,
@@ -112,6 +241,7 @@ export default function AdminShell({
   const router = useRouter();
   const { t, dir } = useI18n();
   const [sidebarActive, setSidebarActive] = useState(false);
+  const [openDropdowns, setOpenDropdowns] = useState<Record<string, boolean>>({});
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [ticketOpen, setTicketOpen] = useState(false);
@@ -184,9 +314,15 @@ export default function AdminShell({
     }
   };
 
-  const pageTitle =
-    SIDEBAR_GROUPS.flatMap((g) => g.items).find((i) => pathname === i.href.split("?")[0])
-      ?.label || "Admin Panel";
+  const pageTitle = (() => {
+    for (const g of SIDEBAR_GROUPS) {
+      for (const item of g.items) {
+        if (item.href && pathname === item.href.split("?")[0]) return item.label;
+        if (item.children?.some((c) => pathname === c.href.split("?")[0])) return item.label;
+      }
+    }
+    return "Admin Panel";
+  })();
 
   return (
     <div className="page-wrapper">
@@ -502,11 +638,24 @@ export default function AdminShell({
           <div className="sidebar-menu-wrapper">
             <ul className="sidebar-menu">
               {SIDEBAR_GROUPS.map((group, gIdx) => {
-                const filtered = group.items.filter(
-                  (i) =>
-                    !searchTerm ||
-                    i.label.toLowerCase().includes(searchTerm.toLowerCase())
-                );
+                const qLower = searchTerm.toLowerCase();
+                const filtered = group.items
+                  .map((item) => {
+                    if (!searchTerm) return item;
+                    const selfMatch = item.label.toLowerCase().includes(qLower);
+                    if (selfMatch) return item;
+                    if (item.children) {
+                      const matchedChildren = item.children.filter((c) =>
+                        c.label.toLowerCase().includes(qLower)
+                      );
+                      if (matchedChildren.length > 0) {
+                        return { ...item, children: matchedChildren };
+                      }
+                    }
+                    return null;
+                  })
+                  .filter(Boolean) as SidebarEntry[];
+
                 if (filtered.length === 0) return null;
                 return (
                   <Fragment key={gIdx}>
@@ -514,15 +663,68 @@ export default function AdminShell({
                       <li className="sidebar-menu-header">{group.header}</li>
                     )}
                     {filtered.map((item) => {
-                      const baseHref = item.href.split("?")[0];
+                      if (item.children && item.children.length > 0) {
+                        const childActive = item.children.some(
+                          (c) => pathname === c.href.split("?")[0]
+                        );
+                        const isOpen =
+                          Boolean(searchTerm) ||
+                          (openDropdowns[item.label] ?? childActive);
+                        return (
+                          <li
+                            key={item.label}
+                            className={`sidebar-menu-item sidebar-dropdown ${isOpen ? "active" : ""}`}
+                          >
+                            <a
+                              href="#0"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                setOpenDropdowns((prev) => ({
+                                  ...prev,
+                                  [item.label]: !isOpen,
+                                }));
+                              }}
+                            >
+                              <i className={`menu-icon ${item.icon}`} />
+                              <span className="menu-title">{t(item.label)}</span>
+                            </a>
+                            <ul className={`sidebar-submenu ${isOpen ? "open" : ""}`}>
+                              {item.children.map((sub) => {
+                                const subActive = pathname === sub.href.split("?")[0];
+                                return (
+                                  <li key={sub.href} className="sidebar-menu-item">
+                                    <Link
+                                      href={sub.href}
+                                      className={`nav-link ${subActive ? "active" : ""}`}
+                                      onClick={() => {
+                                        if (
+                                          typeof window !== "undefined" &&
+                                          window.innerWidth <= 1199
+                                        ) {
+                                          setSidebarActive(false);
+                                        }
+                                      }}
+                                    >
+                                      <i className="menu-icon las la-ellipsis-h" />
+                                      <span className="menu-title">{t(sub.label)}</span>
+                                    </Link>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </li>
+                        );
+                      }
+
+                      const baseHref = (item.href || "/admin/dashboard").split("?")[0];
                       const active = pathname === baseHref;
                       return (
                         <li
-                          key={item.href}
+                          key={item.href || item.label}
                           className={`sidebar-menu-item ${active ? "active" : ""}`}
                         >
                           <Link
-                            href={item.href}
+                            href={item.href || "/admin/dashboard"}
                             onClick={() => {
                               if (typeof window !== "undefined" && window.innerWidth <= 1199) {
                                 setSidebarActive(false);

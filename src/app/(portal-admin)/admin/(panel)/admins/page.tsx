@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ADMIN_PERMISSION_ROUTES } from "@/lib/constants";
+import SlidingSwitch from "@/components/shared/SlidingSwitch";
 
 interface RoleRow {
   _id: string;
@@ -25,11 +27,18 @@ interface PermRow {
   permissions: Array<{ route: string }>;
 }
 
-export default function AdminCarePage() {
+function AdminCareInner() {
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const initialTab =
+    tabParam === "roles" || tabParam === "permissions" || tabParam === "email-admins"
+      ? tabParam
+      : "admins";
+
   const [admins, setAdmins] = useState<AdminRow[]>([]);
   const [roles, setRoles] = useState<RoleRow[]>([]);
   const [permissions, setPermissions] = useState<PermRow[]>([]);
-  const [tab, setTab] = useState<"admins" | "roles" | "permissions">("admins");
+  const [tab, setTab] = useState<"admins" | "roles" | "permissions" | "email-admins">(initialTab);
 
   // New Admin form
   const [firstname, setFirstname] = useState("");
@@ -39,12 +48,31 @@ export default function AdminCarePage() {
   const [password, setPassword] = useState("");
   const [roleId, setRoleId] = useState("");
 
-  // New Role form
+  // Edit Admin
+  const [editingAdmin, setEditingAdmin] = useState<{
+    _id: string;
+    firstname: string;
+    lastname: string;
+    roleId: string;
+    status: boolean;
+  } | null>(null);
+
+  // Role form & edit
   const [roleName, setRoleName] = useState("");
+  const [editRole, setEditRole] = useState<{ id: string; name: string } | null>(null);
 
   // Permission editor
   const [permRoleId, setPermRoleId] = useState("");
   const [selectedRoutes, setSelectedRoutes] = useState<string[]>([]);
+
+  // Broadcast email to admins
+  const [mailSubject, setMailSubject] = useState("");
+  const [mailBody, setMailBody] = useState("");
+  const [sendingMail, setSendingMail] = useState(false);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   const load = () => {
     fetch("/api/admin/admins")
@@ -73,9 +101,50 @@ export default function AdminCarePage() {
     });
     const json = await res.json();
     if (!res.ok) return toast.error(json?.message?.error?.[0] || "Failed.");
-    toast.success("Admin created!");
+    toast.success("Admin created & credentials emailed!");
     setFirstname(""); setLastname(""); setUsername(""); setEmail(""); setPassword("");
     load();
+  };
+
+  const saveEditAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingAdmin) return;
+    const res = await fetch("/api/admin/admins", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        op: "update",
+        id: editingAdmin._id,
+        firstname: editingAdmin.firstname,
+        lastname: editingAdmin.lastname,
+        role_ids: editingAdmin.roleId ? [editingAdmin.roleId] : [],
+        status: editingAdmin.status,
+      }),
+    });
+    if (res.ok) {
+      toast.success("Admin updated!");
+      setEditingAdmin(null);
+      load();
+    } else toast.error("Failed to update admin.");
+  };
+
+  const toggleAdminStatus = async (a: AdminRow) => {
+    const res = await fetch("/api/admin/admins", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        op: "update",
+        id: a._id,
+        firstname: a.firstname,
+        lastname: a.lastname,
+        role_ids: (a.role_ids || []).map((r) => r._id),
+        status: !a.status,
+      }),
+    });
+    if (res.ok) {
+      toast.success("Admin status updated.");
+      load();
+    }
   };
 
   const deleteAdmin = async (id: string) => {
@@ -99,6 +168,21 @@ export default function AdminCarePage() {
     if (res.ok) { toast.success("Role created!"); setRoleName(""); load(); }
   };
 
+  const saveEditRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editRole) return;
+    const res = await fetch("/api/admin/admins", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ op: "role-update", id: editRole.id, name: editRole.name }),
+    });
+    if (res.ok) {
+      toast.success("Role updated!");
+      setEditRole(null);
+      load();
+    }
+  };
+
   const savePermissions = async () => {
     if (!permRoleId) return toast.error("Select a role first.");
     const r = roles.find((item) => item._id === permRoleId);
@@ -118,14 +202,41 @@ export default function AdminCarePage() {
     }
   };
 
+  const sendEmailToAdmins = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSendingMail(true);
+    try {
+      const res = await fetch("/api/admin/admins", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ op: "bulk-mail", subject: mailSubject, message: mailBody }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        toast.success(json?.message?.success?.[0] || "Emails sent!");
+        setMailSubject("");
+        setMailBody("");
+      } else {
+        toast.error(json?.message?.error?.[0] || "Failed to send.");
+      }
+    } finally {
+      setSendingMail(false);
+    }
+  };
+
   return (
     <div className="table-area">
-      <div className="d-flex justify-content-between align-items-center mb-4">
-        <h5 className="title mb-0">Admin Care & RBAC</h5>
-        <div className="btn-group">
-          {(["admins", "roles", "permissions"] as const).map((t) => (
-            <button key={t} type="button" className={`btn btn-sm ${tab === t ? "btn--base text-white" : "btn-outline-secondary"}`} onClick={() => setTab(t)}>
-              {t.toUpperCase()}
+      <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+        <h5 className="title mb-0">Admin Care &amp; RBAC</h5>
+        <div className="btn-group flex-wrap">
+          {([
+            ["admins", "ALL ADMINS"],
+            ["roles", "ROLES"],
+            ["permissions", "PERMISSIONS"],
+            ["email-admins", "EMAIL TO ADMINS"],
+          ] as const).map(([key, label]) => (
+            <button key={key} type="button" className={`btn btn-sm ${tab === key ? "btn--base text-white" : "btn-outline-secondary"}`} onClick={() => setTab(key)}>
+              {label}
             </button>
           ))}
         </div>
@@ -133,7 +244,7 @@ export default function AdminCarePage() {
 
       {tab === "admins" && (
         <>
-          <form onSubmit={createAdmin} className="row g-2 p-3 mb-4 bg-light rounded">
+          <form onSubmit={createAdmin} className="row g-2 p-3 mb-4 bg-light rounded border">
             <div className="col-md-2"><input className="form--control" required placeholder="First Name" value={firstname} onChange={(e) => setFirstname(e.target.value)} /></div>
             <div className="col-md-2"><input className="form--control" placeholder="Last Name" value={lastname} onChange={(e) => setLastname(e.target.value)} /></div>
             <div className="col-md-2"><input className="form--control" required placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} /></div>
@@ -147,10 +258,33 @@ export default function AdminCarePage() {
             <div className="col-12 mt-2"><button type="submit" className="btn--base">+ Add Admin</button></div>
           </form>
 
+          {editingAdmin && (
+            <form onSubmit={saveEditAdmin} className="row g-2 p-3 mb-4 bg-light border rounded">
+              <div className="col-12 d-flex justify-content-between align-items-center mb-1">
+                <strong>Edit Admin</strong>
+                <button type="button" className="btn btn-sm btn--secondary" onClick={() => setEditingAdmin(null)}>Cancel</button>
+              </div>
+              <div className="col-md-3">
+                <input className="form--control" required value={editingAdmin.firstname} onChange={(e) => setEditingAdmin({ ...editingAdmin, firstname: e.target.value })} placeholder="First Name" />
+              </div>
+              <div className="col-md-3">
+                <input className="form--control" value={editingAdmin.lastname} onChange={(e) => setEditingAdmin({ ...editingAdmin, lastname: e.target.value })} placeholder="Last Name" />
+              </div>
+              <div className="col-md-3">
+                <select className="form--control" value={editingAdmin.roleId} onChange={(e) => setEditingAdmin({ ...editingAdmin, roleId: e.target.value })}>
+                  {roles.map((r) => <option key={r._id} value={r._id}>{r.name}</option>)}
+                </select>
+              </div>
+              <div className="col-md-3 d-flex align-items-center gap-2">
+                <button type="submit" className="btn--base w-100">Save Admin</button>
+              </div>
+            </form>
+          )}
+
           <div className="table-responsive">
             <table className="custom-table">
               <thead>
-                <tr><th>Name</th><th>Username</th><th>Email</th><th>Roles</th><th>Action</th></tr>
+                <tr><th>Name</th><th>Username</th><th>Email</th><th>Roles</th><th>Status</th><th>Action</th></tr>
               </thead>
               <tbody>
                 {admins.map((a) => (
@@ -160,9 +294,29 @@ export default function AdminCarePage() {
                     <td>{a.email}</td>
                     <td>{(a.role_ids || []).map((r) => r.name).join(", ")}</td>
                     <td>
-                      <button type="button" className="btn btn-sm btn--danger" onClick={() => deleteAdmin(a._id)}>
-                        <i className="las la-trash" />
-                      </button>
+                      <SlidingSwitch checked={Boolean(a.status)} activeLabel="Active" inactiveLabel="Disabled" onChange={() => toggleAdminStatus(a)} />
+                    </td>
+                    <td>
+                      <div className="d-flex gap-1">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn--base"
+                          onClick={() =>
+                            setEditingAdmin({
+                              _id: a._id,
+                              firstname: a.firstname,
+                              lastname: a.lastname,
+                              roleId: a.role_ids?.[0]?._id || roles[0]?._id || "",
+                              status: Boolean(a.status),
+                            })
+                          }
+                        >
+                          <i className="las la-pencil-alt" />
+                        </button>
+                        <button type="button" className="btn btn-sm btn--danger" onClick={() => deleteAdmin(a._id)}>
+                          <i className="las la-trash" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -178,25 +332,37 @@ export default function AdminCarePage() {
             <input className="form--control" style={{ maxWidth: "300px" }} required placeholder="New Role Name" value={roleName} onChange={(e) => setRoleName(e.target.value)} />
             <button type="submit" className="btn--base">+ Add Role</button>
           </form>
+          {editRole && (
+            <form onSubmit={saveEditRole} className="d-flex gap-2 mb-3 p-2 bg-light border rounded">
+              <input className="form--control" style={{ maxWidth: "300px" }} required value={editRole.name} onChange={(e) => setEditRole({ ...editRole, name: e.target.value })} />
+              <button type="submit" className="btn--base btn-sm">Update Role</button>
+              <button type="button" className="btn btn-sm btn--secondary" onClick={() => setEditRole(null)}>Cancel</button>
+            </form>
+          )}
           <ul className="list-group">
             {roles.map((r) => (
               <li key={r._id} className="list-group-item d-flex justify-content-between align-items-center">
                 <strong>{r.name}</strong>
                 {r.name !== "Super Admin" && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn--danger"
-                    onClick={async () => {
-                      await fetch("/api/admin/admins", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ op: "role-delete", id: r._id }),
-                      });
-                      load();
-                    }}
-                  >
-                    Delete
-                  </button>
+                  <div className="d-flex gap-2">
+                    <button type="button" className="btn btn-sm btn--base" onClick={() => setEditRole({ id: r._id, name: r.name })}>
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn--danger"
+                      onClick={async () => {
+                        await fetch("/api/admin/admins", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ op: "role-delete", id: r._id }),
+                        });
+                        load();
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </div>
                 )}
               </li>
             ))}
@@ -247,6 +413,31 @@ export default function AdminCarePage() {
           </button>
         </div>
       )}
+
+      {tab === "email-admins" && (
+        <form onSubmit={sendEmailToAdmins} className="p-4 bg-light border rounded">
+          <h6 className="mb-3">Email To All Admins</h6>
+          <div className="mb-3">
+            <label className="small fw-bold">Subject *</label>
+            <input className="form--control" required placeholder="Subject..." value={mailSubject} onChange={(e) => setMailSubject(e.target.value)} />
+          </div>
+          <div className="mb-3">
+            <label className="small fw-bold">Message *</label>
+            <textarea className="form--control" rows={5} required placeholder="Write message to all admins..." value={mailBody} onChange={(e) => setMailBody(e.target.value)} />
+          </div>
+          <button type="submit" className="btn--base" disabled={sendingMail}>
+            {sendingMail ? "Sending..." : "Send Email"}
+          </button>
+        </form>
+      )}
     </div>
+  );
+}
+
+export default function AdminCarePage() {
+  return (
+    <Suspense fallback={<div className="p-4">Loading admin care...</div>}>
+      <AdminCareInner />
+    </Suspense>
   );
 }

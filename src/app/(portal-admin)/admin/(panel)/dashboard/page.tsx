@@ -52,6 +52,7 @@ function EasyPieRing({
 }
 
 interface AdminDashData {
+  currency?: { code?: string; symbol?: string };
   kpis: {
     users: { total: number; active: number; unverified: number; banned: number };
     doctors: { total: number; active: number; inactive: number };
@@ -87,6 +88,7 @@ export default function AdminDashboardPage() {
   }, []);
 
   const k = data?.kpis;
+  const sym = data?.currency?.symbol || "₦";
   const pct = (part: number, total: number) => (total > 0 ? (part / total) * 100 : 0);
 
   const ringCards = [
@@ -174,11 +176,11 @@ export default function AdminDashboardPage() {
                   <div className="left">
                     <h6 className="title">Total Booking Money</h6>
                     <div className="user-info">
-                      <h2 className="user-count">${(k?.money.total ?? 0).toFixed(2)}</h2>
+                      <h2 className="user-count">{sym}{(k?.money.total ?? 0).toFixed(2)}</h2>
                     </div>
                     <div className="user-badge">
-                      <span className="badge badge--info">This Month ${(k?.money.thisMonth ?? 0).toFixed(2)}</span>
-                      <span className="badge badge--warning">Last Month ${(k?.money.lastMonth ?? 0).toFixed(2)}</span>
+                      <span className="badge badge--info">This Month {sym}{(k?.money.thisMonth ?? 0).toFixed(2)}</span>
+                      <span className="badge badge--warning">Last Month {sym}{(k?.money.lastMonth ?? 0).toFixed(2)}</span>
                     </div>
                   </div>
                 </div>
@@ -191,11 +193,11 @@ export default function AdminDashboardPage() {
                   <div className="left">
                     <h6 className="title">Total Profit</h6>
                     <div className="user-info">
-                      <h2 className="user-count">${(k?.profit.total ?? 0).toFixed(2)}</h2>
+                      <h2 className="user-count">{sym}{(k?.profit.total ?? 0).toFixed(2)}</h2>
                     </div>
                     <div className="user-badge">
-                      <span className="badge badge--info">This Month ${(k?.profit.thisMonth ?? 0).toFixed(2)}</span>
-                      <span className="badge badge--warning">Last Month ${(k?.profit.lastMonth ?? 0).toFixed(2)}</span>
+                      <span className="badge badge--info">This Month {sym}{(k?.profit.thisMonth ?? 0).toFixed(2)}</span>
+                      <span className="badge badge--warning">Last Month {sym}{(k?.profit.lastMonth ?? 0).toFixed(2)}</span>
                     </div>
                   </div>
                 </div>
@@ -301,7 +303,7 @@ export default function AdminDashboardPage() {
                       <tr key={b._id}>
                         <td>{b.trx_id}</td>
                         <td>{b.doctor_id?.name || "N/A"}</td>
-                        <td>${Number(b.payable_price).toFixed(2)}</td>
+                        <td>{sym}{Number(b.payable_price).toFixed(2)}</td>
                         <td className="text-capitalize">{b.payment_method}</td>
                         <td><span className={badge.class}>{badge.value}</span></td>
                         <td>

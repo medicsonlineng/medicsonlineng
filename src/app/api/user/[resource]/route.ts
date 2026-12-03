@@ -19,6 +19,7 @@ import {
 } from "@/lib/auth/helpers";
 import { clearSessionCookie } from "@/lib/auth/session";
 import { GlobalConst, SupportTicketConst } from "@/lib/constants";
+import { getDefaultCurrency } from "@/lib/data/site-data";
 import { getPublicAssetUrl, uploadFileToStorage } from "@/lib/storage/r2";
 import { broadcastSupportMessage } from "@/lib/realtime/pusher";
 
@@ -57,7 +58,9 @@ export async function GET(
       }
     }
 
+    const defCur = await getDefaultCurrency();
     return apiSuccess("Dashboard loaded", {
+      currency: defCur,
       kpis: {
         totalTransactions,
         onlineCount,
@@ -80,12 +83,15 @@ export async function GET(
         { payment_method: { $regex: q, $options: "i" } },
       ];
     }
-    const bookings = await DoctorBooking.find(filter)
-      .populate("doctor_id", "name image specialty fees")
-      .populate("schedule_id", "from_time to_time day")
-      .sort({ createdAt: -1 })
-      .lean();
-    return apiSuccess("Bookings loaded", { bookings });
+    const [bookings, defCur] = await Promise.all([
+      DoctorBooking.find(filter)
+        .populate("doctor_id", "name image specialty fees")
+        .populate("schedule_id", "from_time to_time day")
+        .sort({ createdAt: -1 })
+        .lean(),
+      getDefaultCurrency(),
+    ]);
+    return apiSuccess("Bookings loaded", { bookings, currency: defCur });
   }
 
   if (resource === "service-bookings") {

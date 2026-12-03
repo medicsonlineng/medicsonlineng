@@ -43,6 +43,8 @@ import { calculateMoneyOutCharges } from "@/lib/payments";
 import { processDynamicFormSubmission } from "@/lib/validators/dynamic-fields";
 import { getPublicAssetUrl, uploadFileToStorage } from "@/lib/storage/r2";
 import { broadcastSupportMessage } from "@/lib/realtime/pusher";
+import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
+import { renderBrandedEmailHtml, sendEmail } from "@/lib/mail/mailer";
 
 export async function GET(
   req: NextRequest,
@@ -82,12 +84,14 @@ export async function GET(
       if (dt.getFullYear() === year) monthly[dt.getMonth()] += Number(b.price || 0);
     }
 
+    const defCur = await getDefaultCurrency();
+    const walletCurrency = wallet?.currency_id as { code?: string; symbol?: string } | undefined;
     return apiSuccess("Hospital dashboard loaded", {
       kpis: {
         onlineBalance: wallet?.balance || 0,
         offlineBalance: offlineWallet?.balance || 0,
-        currencyCode:
-          (wallet?.currency_id as { code?: string } | undefined)?.code || "USD",
+        currencyCode: walletCurrency?.code || defCur.code,
+        currencySymbol: walletCurrency?.symbol || defCur.symbol,
         totalBranch,
         totalDoctors,
         totalDepartments,
@@ -605,6 +609,30 @@ export async function POST(
       }
       return booking;
     });
+    const bEmail = (updated.booking_data as { data?: { email?: string; name?: string } })?.data;
+    if (bEmail?.email) {
+      const [settings, defCur] = await Promise.all([getBasicSettings(), getDefaultCurrency()]);
+      if (settings.email_notification) {
+        const statusLabel = nextStatus === PaymentGatewayConst.STATUS_SUCCESS ? "Completed" : "Canceled";
+        await sendEmail({
+          to: bEmail.email,
+          subject: `Appointment ${statusLabel} - ${updated.trx_id}`,
+          html: renderBrandedEmailHtml({
+            siteName: settings.site_name,
+            greeting: `Hello <strong>${bEmail.name || "Patient"}</strong>,`,
+            title: `Booking Status: ${statusLabel}`,
+            bodyHtml: `<p>Your doctor appointment <strong>${updated.trx_id}</strong> with ${hospital.hospital_name} has been updated to <strong>${statusLabel}</strong>.</p>`,
+            details: [
+              ["Booking ID", updated.trx_id],
+              ["Hospital", hospital.hospital_name],
+              ["Date", updated.date],
+              ["Amount", `${Number(updated.payable_price || updated.price || 0).toFixed(2)} ${defCur.code}`],
+              ["Status", statusLabel],
+            ],
+          }),
+        });
+      }
+    }
     return apiSuccess("Booking status updated!", { booking: updated });
   }
 
@@ -642,6 +670,30 @@ export async function POST(
       }
       return booking;
     });
+    const sEmail = (updated.booking_data as { data?: { email?: string; name?: string } })?.data;
+    if (sEmail?.email) {
+      const [settings, defCur] = await Promise.all([getBasicSettings(), getDefaultCurrency()]);
+      if (settings.email_notification) {
+        const statusLabel = nextStatus === PaymentGatewayConst.STATUS_SUCCESS ? "Completed" : "Canceled";
+        await sendEmail({
+          to: sEmail.email,
+          subject: `Home Service ${statusLabel} - ${updated.trx_id}`,
+          html: renderBrandedEmailHtml({
+            siteName: settings.site_name,
+            greeting: `Hello <strong>${sEmail.name || "Patient"}</strong>,`,
+            title: `Home Service Status: ${statusLabel}`,
+            bodyHtml: `<p>Your home service request <strong>${updated.trx_id}</strong> with ${hospital.hospital_name} has been marked as <strong>${statusLabel}</strong>.</p>`,
+            details: [
+              ["Booking ID", updated.trx_id],
+              ["Hospital", hospital.hospital_name],
+              ["Date", updated.date],
+              ["Amount", `${Number(updated.payable_price || updated.price || 0).toFixed(2)} ${defCur.code}`],
+              ["Status", statusLabel],
+            ],
+          }),
+        });
+      }
+    }
     return apiSuccess("Home service status updated!", { booking: updated });
   }
 
@@ -666,7 +718,7 @@ export async function POST(
     });
     if (amount < charges.minLimit || amount > charges.maxLimit) {
       return apiError(
-        `Amount must be between ${charges.minLimit.toFixed(2)} and ${charges.maxLimit.toFixed(2)} ${walletCur?.code || "USD"}.`,
+        `Amount must be between ${charges.minLimit.toFixed(2)} and ${charges.maxLimit.toFixed(2)} ${walletCur?.code || "NGN"}.`,
         null,
         422
       );
@@ -687,7 +739,7 @@ export async function POST(
         gateway_id: gwCur.payment_gateway_id.toString(),
         gateway_currency_id: gwCur._id.toString(),
         gateway_currency_code: gwCur.currency_code,
-        sender_currency: walletCur?.code || "USD",
+        sender_currency: walletCur?.code || "NGN",
         request_amount: amount,
         charges,
       },
@@ -743,7 +795,7 @@ export async function POST(
             wallet_id: wallet._id,
             payment_gateway_currency_id: td.gateway_currency_id,
             request_amount: Number(td.request_amount),
-            request_currency: String(td.sender_currency || "USD"),
+            request_currency: String(td.sender_currency || "NGN"),
             exchange_rate: charges.exchangeRate,
             percent_charge: charges.percentCharge,
             fixed_charge: charges.fixedCharge,
@@ -751,7 +803,7 @@ export async function POST(
             total_payable: charges.totalPayable,
             receive_amount: charges.willGet,
             available_balance: wallet.balance,
-            payment_currency: String(td.gateway_currency_code || "USD"),
+            payment_currency: String(td.gateway_currency_code || "NGN"),
             details: { input_values: inputValues, charges },
             status: PaymentGatewayConst.STATUS_PENDING,
           },

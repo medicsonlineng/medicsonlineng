@@ -42,6 +42,7 @@ interface BranchOpt {
 
 export default function HospitalDoctorPage() {
   const [doctors, setDoctors] = useState<DoctorRow[]>([]);
+  const [curCode, setCurCode] = useState("NGN");
   const [allSchedules, setAllSchedules] = useState<Array<ScheduleRow & { doctor_id: string }>>([]);
   const [branches, setBranches] = useState<BranchOpt[]>([]);
   const [formOpen, setFormOpen] = useState(false);
@@ -81,6 +82,9 @@ export default function HospitalDoctorPage() {
 
   useEffect(() => {
     load();
+    fetch("/api/global?type=currency")
+      .then((r) => r.json())
+      .then((j) => j?.data?.currency?.code && setCurCode(j.data.currency.code));
   }, []);
 
   const branchDepts =
@@ -458,7 +462,7 @@ export default function HospitalDoctorPage() {
                       <SlidingSwitch checked={d.status === 1} onChange={() => toggleStatus(d.slug)} />
                     </td>
                     <td>{d.designation}</td>
-                    <td>{Number(d.fees).toFixed(2)} USD</td>
+                    <td>{Number(d.fees).toFixed(2)} {curCode}</td>
                     <td>
                       <button type="button" className="btn-edit me-2" onClick={() => openEdit(d)}>
                         <i className="las la-pen" />

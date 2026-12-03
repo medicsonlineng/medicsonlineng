@@ -19,6 +19,7 @@ interface PkgRow {
 
 export default function HospitalHealthPackagePage() {
   const [packages, setPackages] = useState<PkgRow[]>([]);
+  const [curCode, setCurCode] = useState("NGN");
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<PkgRow | null>(null);
   const [name, setName] = useState("");
@@ -36,6 +37,9 @@ export default function HospitalHealthPackagePage() {
 
   useEffect(() => {
     load();
+    fetch("/api/global?type=currency")
+      .then((r) => r.json())
+      .then((j) => j?.data?.currency?.code && setCurCode(j.data.currency.code));
   }, []);
 
   const openCreate = () => {
@@ -170,11 +174,11 @@ export default function HospitalHealthPackagePage() {
                     <td>
                       {p.offer_price != null ? (
                         <>
-                          <strong>{Number(p.offer_price).toFixed(2)} USD</strong>{" "}
+                          <strong>{Number(p.offer_price).toFixed(2)} {curCode}</strong>{" "}
                           <del className="price-cut">{Number(p.regular_price).toFixed(2)}</del>
                         </>
                       ) : (
-                        <strong>{Number(p.regular_price).toFixed(2)} USD</strong>
+                        <strong>{Number(p.regular_price).toFixed(2)} {curCode}</strong>
                       )}
                     </td>
                     <td><SlidingSwitch checked={p.status} onChange={() => toggleStatus(p.uuid)} /></td>

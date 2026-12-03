@@ -22,6 +22,7 @@ interface InvRow {
 
 export default function HospitalInvestigationPage() {
   const [items, setItems] = useState<InvRow[]>([]);
+  const [curCode, setCurCode] = useState("NGN");
   const [categories, setCategories] = useState<CategoryOpt[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<InvRow | null>(null);
@@ -42,6 +43,9 @@ export default function HospitalInvestigationPage() {
 
   useEffect(() => {
     load();
+    fetch("/api/global?type=currency")
+      .then((r) => r.json())
+      .then((j) => j?.data?.currency?.code && setCurCode(j.data.currency.code));
   }, []);
 
   const openCreate = () => {
@@ -186,11 +190,11 @@ export default function HospitalInvestigationPage() {
                     <td>
                       {inv.offer_price != null ? (
                         <>
-                          <strong>{Number(inv.offer_price).toFixed(2)} USD</strong>{" "}
+                          <strong>{Number(inv.offer_price).toFixed(2)} {curCode}</strong>{" "}
                           <del className="price-cut">{Number(inv.regular_price).toFixed(2)}</del>
                         </>
                       ) : (
-                        <strong>{Number(inv.regular_price).toFixed(2)} USD</strong>
+                        <strong>{Number(inv.regular_price).toFixed(2)} {curCode}</strong>
                       )}
                     </td>
                     <td><SlidingSwitch checked={inv.status} onChange={() => toggleStatus(inv.uuid)} /></td>

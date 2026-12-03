@@ -17,9 +17,9 @@ export default function UserProfilePage() {
   const [lastname, setLastname] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
-  const [phoneCode, setPhoneCode] = useState("");
+  const [phoneCode, setPhoneCode] = useState("+234");
   const [phone, setPhone] = useState("");
-  const [country, setCountry] = useState("");
+  const [country, setCountry] = useState("Nigeria");
   const [stateName, setStateName] = useState("");
   const [city, setCity] = useState("");
   const [zipCode, setZipCode] = useState("");
@@ -45,9 +45,9 @@ export default function UserProfilePage() {
         setLastname(u.lastname || "");
         setUsername(u.username || "");
         setEmail(u.email || "");
-        setPhoneCode(u.mobile_code || "");
+        setPhoneCode(u.mobile_code || "+234");
         setPhone(u.mobile || "");
-        setCountry(u.address?.country || "");
+        setCountry(u.address?.country || "Nigeria");
         setStateName(u.address?.state || "");
         setCity(u.address?.city || "");
         setZipCode(u.address?.zip || "");

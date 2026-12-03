@@ -5,6 +5,7 @@ import ApexChart from "@/components/shared/ApexChart";
 import { getBookingStatusInfo } from "@/lib/constants";
 
 interface DashboardPayload {
+  currency?: { code?: string; symbol?: string };
   kpis: {
     totalTransactions: number;
     onlineCount: number;
@@ -52,11 +53,12 @@ export default function UserDashboardPage() {
     serviceCount: 0,
   };
 
+  const curCode = data?.currency?.code || "NGN";
   const cards = [
     { label: "Total Transactions", value: String(kpis.totalTransactions), icon: "las la-exchange-alt" },
     { label: "Total Online Transactions", value: String(kpis.onlineCount), icon: "las la-credit-card" },
     { label: "Total Cash Payments", value: String(kpis.cashCount), icon: "las la-money-bill-wave" },
-    { label: "Total Transactions Amount", value: `${kpis.totalAmount.toFixed(2)} USD`, icon: "las la-wallet" },
+    { label: "Total Transactions Amount", value: `${kpis.totalAmount.toFixed(2)} ${curCode}`, icon: "las la-wallet" },
     { label: "Total Service Booking", value: String(kpis.serviceCount), icon: "las la-briefcase-medical" },
   ];
 

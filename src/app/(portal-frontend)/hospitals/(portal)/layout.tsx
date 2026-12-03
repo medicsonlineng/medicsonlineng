@@ -44,17 +44,20 @@ export default async function HospitalPortalLayout({
 
   if (settings.hospital_email_verification && !hospital.email_verified) {
     let authRec = await HospitalAuthorization.findOne({ hospital_id: hospital._id }).sort({ createdAt: -1 });
-    if (!authRec) {
+    const expMs = (settings.otp_exp_seconds || 3600) * 1000;
+    const isExpired = authRec ? Date.now() - new Date(authRec.createdAt).getTime() > expMs : true;
+    if (!authRec || isExpired) {
+      await HospitalAuthorization.deleteMany({ hospital_id: hospital._id });
       const code = generateOtpCode(6);
       const token = generateRandomToken(80);
       authRec = await HospitalAuthorization.create({ hospital_id: hospital._id, code, token });
       await sendEmail({
         to: hospital.email,
-        subject: "Verify Hospital Email Address",
+        subject: `Account Authorization - ${settings.hospital_site_name}`,
         html: renderOtpEmailHtml({
           siteName: settings.hospital_site_name,
           recipientName: hospital.hospital_name,
-          title: "Use this 6-digit code to verify your hospital email:",
+          title: "Need to verify your hospital account before accessing your dashboard. Use this 6-digit code:",
           code,
         }),
       });

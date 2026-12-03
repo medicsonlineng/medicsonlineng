@@ -175,7 +175,26 @@ async function seed() {
     );
   }
 
-  // 3. Currency (USD)
+  // 3. Currency (NGN Default + USD Secondary)
+  await Currency.updateMany({}, { default: false });
+  const ngn = await Currency.findOneAndUpdate(
+    { code: "NGN" },
+    {
+      admin_id: superAdminDoc?._id,
+      country: "Nigeria",
+      name: "Nigerian Naira",
+      code: "NGN",
+      symbol: "₦",
+      type: "FIAT",
+      flag: "1e4551f9-2216-4fcc-83b3-3a9b85c5c379.webp",
+      rate: 1,
+      sender: true,
+      receiver: true,
+      default: true,
+      status: true,
+    },
+    { upsert: true, new: true }
+  );
   const usd = await Currency.findOneAndUpdate(
     { code: "USD" },
     {
@@ -186,10 +205,10 @@ async function seed() {
       symbol: "$",
       type: "FIAT",
       flag: "1e4551f9-2216-4fcc-83b3-3a9b85c5c379.webp",
-      rate: 1,
+      rate: 0.00063,
       sender: true,
       receiver: true,
-      default: true,
+      default: false,
       status: true,
     },
     { upsert: true, new: true }
@@ -202,18 +221,21 @@ async function seed() {
       admin_id: superAdminDoc?._id,
       slug: "doctor",
       title: "Doctor Booking Charges",
-      fixed_charge: 2,
+      fixed_charge: 500,
       percent_charge: 1,
       status: true,
     },
     { upsert: true }
   );
 
-  // 5. Basic Settings
+  // 5. Basic Settings (preserve live mail_config if already saved)
+  const existingBasic = await BasicSettings.findOne().lean();
+  const { mail_config: _ignoredMail, ...restDefaults } = DEFAULT_BASIC_SETTINGS;
   await BasicSettings.findOneAndUpdate(
     {},
     {
-      ...DEFAULT_BASIC_SETTINGS,
+      ...restDefaults,
+      ...(existingBasic?.mail_config ? { mail_config: existingBasic.mail_config } : { mail_config: _ignoredMail }),
       secure_password: !isDemo,
       agree_policy: !isDemo,
       hospital_agree_policy: !isDemo,
@@ -511,7 +533,7 @@ async function seed() {
     },
     {
       code: 20005, name: "Paystack", alias: "paystack", crypto: false,
-      image: "paystack.webp", currency: "NGN", symbol: "₦", rate: 1581.46,
+      image: "paystack.webp", currency: "NGN", symbol: "₦", rate: 1,
       credentials: [
         { label: "Secret Key", placeholder: "sk_test_...", name: "secret_key", value: "" },
         { label: "Email", placeholder: "merchant@example.com", name: "email", value: "" },
@@ -566,7 +588,7 @@ async function seed() {
     { code: 185, name: "PayTM", alias: "paytm-inr-manual", currency: "INR", symbol: "₹", rate: 82.96 },
     { code: 190, name: "PhonePe", alias: "phonepe-inr-manual", currency: "INR", symbol: "₹", rate: 82.96 },
     { code: 195, name: "Khalti", alias: "khalti-npr-manual", currency: "NPR", symbol: "₨", rate: 132.88 },
-    { code: 200, name: "PayStack", alias: "paystack-ngn-manual", currency: "NGN", symbol: "₦", rate: 770.86 },
+    { code: 200, name: "PayStack", alias: "paystack-ngn-manual", currency: "NGN", symbol: "₦", rate: 1 },
     { code: 205, name: "JazzCash", alias: "jazzcash-pkr-manual", currency: "PKR", symbol: "₨", rate: 289.38 },
     { code: 210, name: "EasyPaisa", alias: "easypaisa-pkr-manual", currency: "PKR", symbol: "₨", rate: 289.38 },
   ];
@@ -665,6 +687,8 @@ async function seed() {
           username: u.username,
           email: u.email,
           password: hashedAppdevs,
+          mobile_code: "+234",
+          address: { country: "Nigeria", state: "Lagos", city: "Ikeja", zip: "100001", address: "Lagos, Nigeria" },
           status: true,
           email_verified: true,
           sms_verified: true,
@@ -681,6 +705,8 @@ async function seed() {
         username: "deltamedical",
         email: "hospital@appdevs.net",
         password: hashedAppdevs,
+        mobile_code: "+234",
+        address: { country: "Nigeria", state: "Lagos", city: "Victoria Island", zip: "101241", address: "Victoria Island, Lagos" },
         status: true,
         email_verified: true,
         sms_verified: true,
@@ -695,6 +721,8 @@ async function seed() {
         username: "squarelimited",
         email: "hospital2@appdevs.net",
         password: hashedAppdevs,
+        mobile_code: "+234",
+        address: { country: "Nigeria", state: "Abuja FCT", city: "Abuja", zip: "900001", address: "Wuse II, Abuja" },
         status: true,
         email_verified: true,
         sms_verified: true,
@@ -704,13 +732,23 @@ async function seed() {
     );
 
     await HospitalWallet.findOneAndUpdate(
+      { hospital_id: h1._id, currency_id: ngn._id },
+      { hospital_id: h1._id, currency_id: ngn._id, balance: 150000, status: true },
+      { upsert: true }
+    );
+    await HospitalWallet.findOneAndUpdate(
       { hospital_id: h1._id, currency_id: usd._id },
       { hospital_id: h1._id, currency_id: usd._id, balance: 100, status: true },
       { upsert: true }
     );
     await HospitalOfflineWallet.findOneAndUpdate(
       { hospital_id: h1._id },
-      { hospital_id: h1._id, balance: 100, status: true },
+      { hospital_id: h1._id, balance: 150000, status: true },
+      { upsert: true }
+    );
+    await HospitalWallet.findOneAndUpdate(
+      { hospital_id: h2._id, currency_id: ngn._id },
+      { hospital_id: h2._id, currency_id: ngn._id, balance: 0, status: true },
       { upsert: true }
     );
     await HospitalWallet.findOneAndUpdate(

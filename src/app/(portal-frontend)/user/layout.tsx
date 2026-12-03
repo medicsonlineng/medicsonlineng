@@ -35,17 +35,20 @@ export default async function UserPortalLayout({
 
   if (settings.email_verification && !user.email_verified) {
     let authRec = await UserAuthorization.findOne({ user_id: user._id }).sort({ createdAt: -1 });
-    if (!authRec) {
+    const expMs = (settings.otp_exp_seconds || 3600) * 1000;
+    const isExpired = authRec ? Date.now() - new Date(authRec.createdAt).getTime() > expMs : true;
+    if (!authRec || isExpired) {
+      await UserAuthorization.deleteMany({ user_id: user._id });
       const code = generateOtpCode(6);
       const token = generateRandomToken(80);
       authRec = await UserAuthorization.create({ user_id: user._id, code, token });
       await sendEmail({
         to: user.email,
-        subject: "Verify Your Email Address",
+        subject: `Account Authorization - ${settings.site_name}`,
         html: renderOtpEmailHtml({
           siteName: settings.site_name,
           recipientName: user.firstname,
-          title: "Use the 6-digit code below to verify your email address:",
+          title: "Need to verify your account before accessing your dashboard. Use the 6-digit code below:",
           code,
         }),
       });

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { connectDB } from "@/lib/db/mongoose";
 import {
+  AdminNotification,
   Currency,
   Hospital,
   HospitalAuthorization,
@@ -27,8 +28,13 @@ import {
 } from "@/lib/auth/helpers";
 import { clearSessionCookie, setSessionCookie } from "@/lib/auth/session";
 import { getBasicSettings } from "@/lib/data/site-data";
-import { renderOtpEmailHtml, sendEmail } from "@/lib/mail/mailer";
-import { GlobalConst } from "@/lib/constants";
+import {
+  renderOtpEmailHtml,
+  renderWelcomeEmailHtml,
+  sendEmail,
+} from "@/lib/mail/mailer";
+import { GlobalConst, NotificationConst } from "@/lib/constants";
+import { broadcastAdminNotification } from "@/lib/realtime/pusher";
 import { processDynamicFormSubmission } from "@/lib/validators/dynamic-fields";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 
@@ -201,11 +207,15 @@ export async function POST(
     if (existing) return apiError("Email is already registered.", null, 422);
 
     const username = await generateUniqueUsername(hospital_name, "hospital");
+    const country = String(body.country || "Nigeria").trim() || "Nigeria";
+    const mobileCode = String(body.mobile_code || "+234").trim() || "+234";
     const hospital = await Hospital.create({
       hospital_name,
       username,
       email,
       password: await hashPassword(password),
+      mobile_code: mobileCode,
+      address: { country, state: "", city: "", zip: "", address: "" },
       status: true,
       email_verified: !settings.hospital_email_verification,
       sms_verified: true,
@@ -231,6 +241,17 @@ export async function POST(
     });
 
     await recordLoginLog("hospital", hospital._id.toString(), req);
+    const notifMsg = {
+      title: `New hospital registered: ${hospital.hospital_name}`,
+      time: new Date().toLocaleTimeString(),
+      image: getPublicAssetUrl(hospital.image, "hospital-profile"),
+    };
+    await AdminNotification.create({
+      type: NotificationConst.SIDE_NAV,
+      message: notifMsg,
+    });
+    await broadcastAdminNotification({ message: notifMsg });
+
     await setSessionCookie("hospital", {
       id: hospital._id.toString(),
       guard: "hospital",
@@ -239,17 +260,19 @@ export async function POST(
       twoFactorPassed: true,
     });
 
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
+
     if (settings.hospital_email_verification) {
       const code = generateOtpCode(6);
       const token = generateRandomToken(80);
       await HospitalAuthorization.create({ hospital_id: hospital._id, code, token });
       await sendEmail({
         to: hospital.email,
-        subject: "Verify Hospital Email Address",
+        subject: `Account Authorization - ${settings.hospital_site_name}`,
         html: renderOtpEmailHtml({
           siteName: settings.hospital_site_name,
           recipientName: hospital.hospital_name,
-          title: "Use this 6-digit verification code:",
+          title: "Need to verify your hospital account before accessing your dashboard. Use this 6-digit verification code:",
           code,
         }),
       });
@@ -257,6 +280,18 @@ export async function POST(
         redirect: `/hospitals/authorize/mail/${token}`,
       });
     }
+
+    await sendEmail({
+      to: hospital.email,
+      subject: `Welcome to ${settings.hospital_site_name}!`,
+      html: renderWelcomeEmailHtml({
+        siteName: settings.hospital_site_name,
+        recipientName: hospital.hospital_name,
+        accountType: "Hospital",
+        portalUrl: `${appUrl}/hospitals/dashboard`,
+        verified: false,
+      }),
+    });
 
     return apiSuccess("Hospital registered successfully!", {
       redirect: "/hospitals/dashboard",
@@ -305,6 +340,11 @@ export async function POST(
     const code = Number(String(body.code || "").replace(/\s+/g, ""));
     const rec = await HospitalPasswordReset.findOne({ token });
     if (!rec) return apiError("Invalid or expired reset token.", null, 400);
+    const expMs = (settings.otp_exp_seconds || GlobalConst.DEFAULT_TOKEN_EXP_SEC) * 1000;
+    if (Date.now() - new Date(rec.createdAt).getTime() > expMs) {
+      await HospitalPasswordReset.deleteOne({ _id: rec._id });
+      return apiError("Verification code expired. Please request a new one.", null, 400);
+    }
     if (rec.code !== code) return apiError("Invalid verification code.", null, 400);
     return apiSuccess("Code verified.", {
       token,
@@ -316,7 +356,14 @@ export async function POST(
     const token = String(body.token || "");
     const rec = await HospitalPasswordReset.findOne({ token });
     if (!rec) return apiError("Invalid reset session.", null, 400);
+    const cooldownMs = GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60_000;
+    const elapsed = Date.now() - new Date(rec.createdAt).getTime();
+    if (elapsed < cooldownMs) {
+      const waitSec = Math.ceil((cooldownMs - elapsed) / 1000);
+      return apiError(`Please wait ${waitSec} seconds before requesting a new code.`, null, 429);
+    }
     rec.code = generateOtpCode(6);
+    rec.createdAt = new Date();
     await rec.save();
     await sendEmail({
       to: rec.email || "",
@@ -361,11 +408,29 @@ export async function POST(
       token,
       hospital_id: hospital._id,
     });
-    if (!rec || rec.code !== code) return apiError("Invalid verification code.", null, 400);
+    if (!rec) return apiError("Invalid authorization token.", null, 400);
+    const expMs = (settings.otp_exp_seconds || GlobalConst.DEFAULT_TOKEN_EXP_SEC) * 1000;
+    if (Date.now() - new Date(rec.createdAt).getTime() > expMs) {
+      await HospitalAuthorization.deleteMany({ hospital_id: hospital._id });
+      return apiError("Verification code expired. Please request a new code.", null, 400);
+    }
+    if (rec.code !== code) return apiError("Invalid verification code.", null, 400);
     hospital.email_verified = true;
     hospital.email_verified_at = new Date();
     await hospital.save();
     await HospitalAuthorization.deleteMany({ hospital_id: hospital._id });
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
+    await sendEmail({
+      to: hospital.email,
+      subject: `Welcome to ${settings.hospital_site_name} — Account Verified`,
+      html: renderWelcomeEmailHtml({
+        siteName: settings.hospital_site_name,
+        recipientName: hospital.hospital_name,
+        accountType: "Hospital",
+        portalUrl: `${appUrl}/hospitals/dashboard`,
+        verified: true,
+      }),
+    });
     return apiSuccess("Email verified!", { redirect: "/hospitals/dashboard" });
   }
 
@@ -378,11 +443,18 @@ export async function POST(
       hospital_id: hospital._id,
     });
     if (!rec) return apiError("Invalid token.", null, 400);
+    const cooldownMs = GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60_000;
+    const elapsed = Date.now() - new Date(rec.createdAt).getTime();
+    if (elapsed < cooldownMs) {
+      const waitSec = Math.ceil((cooldownMs - elapsed) / 1000);
+      return apiError(`You can resend verification code after ${waitSec} seconds.`, null, 429);
+    }
     rec.code = generateOtpCode(6);
+    rec.createdAt = new Date();
     await rec.save();
     await sendEmail({
       to: hospital.email,
-      subject: "Verify Hospital Email",
+      subject: `Account Authorization - ${settings.hospital_site_name}`,
       html: renderOtpEmailHtml({
         siteName: settings.hospital_site_name,
         recipientName: hospital.hospital_name,

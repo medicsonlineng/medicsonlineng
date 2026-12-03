@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { getBookingStatusInfo, PaymentGatewayConst } from "@/lib/constants";
 
@@ -23,11 +24,21 @@ interface MoneyOutRow {
   createdAt: string;
 }
 
-export default function AdminMoneyOutPage() {
-  const [tab, setTab] = useState<"all" | "pending" | "complete" | "canceled">("all");
+function AdminMoneyOutInner() {
+  const searchParams = useSearchParams();
+  const statusParam = searchParams.get("status");
+  const initialTab =
+    statusParam === "pending" || statusParam === "complete" || statusParam === "canceled"
+      ? statusParam
+      : "all";
+  const [tab, setTab] = useState<"all" | "pending" | "complete" | "canceled">(initialTab);
   const [logs, setLogs] = useState<MoneyOutRow[]>([]);
   const [selected, setSelected] = useState<MoneyOutRow | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   const load = (t = tab) => {
     const qs = t === "all" ? "" : `?status=${t}`;
@@ -173,5 +184,13 @@ export default function AdminMoneyOutPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function AdminMoneyOutPage() {
+  return (
+    <Suspense fallback={<div className="p-4">Loading money out logs...</div>}>
+      <AdminMoneyOutInner />
+    </Suspense>
   );
 }

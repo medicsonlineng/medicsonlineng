@@ -6,6 +6,7 @@ import { connectDB } from "@/lib/db/mongoose";
 import { ContactRequest, Language, Subscribe } from "@/lib/models";
 import { apiError, apiSuccess } from "@/lib/auth/helpers";
 import { DEFAULT_LANGUAGES } from "@/lib/data/defaults";
+import { getDefaultCurrency } from "@/lib/data/site-data";
 import { buildClientMessages, getTranslationsMap } from "@/lib/i18n";
 
 let _countriesCache: Array<{ id: number; name: string; phone_code?: string; iso2?: string }> | null = null;
@@ -44,6 +45,10 @@ export async function GET(req: NextRequest) {
   if (type === "timezones") {
     const tzs = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : ["Africa/Lagos", "UTC", "America/New_York", "Europe/London", "Asia/Dhaka"];
     return apiSuccess("Timezones loaded", { timezones: tzs });
+  }
+  if (type === "currency") {
+    const currency = await getDefaultCurrency();
+    return apiSuccess("Default currency loaded", { currency });
   }
   return apiError("Unsupported global query type", null, 400);
 }

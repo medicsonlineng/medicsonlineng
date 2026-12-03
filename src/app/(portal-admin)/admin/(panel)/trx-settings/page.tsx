@@ -4,17 +4,19 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 export default function AdminTrxSettingsPage() {
-  const [fixedCharge, setFixedCharge] = useState("2");
+  const [fixedCharge, setFixedCharge] = useState("500");
   const [percentCharge, setPercentCharge] = useState("1");
+  const [curCode, setCurCode] = useState("NGN");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     fetch("/api/admin/trx-settings")
       .then((r) => r.json())
       .then((j) => {
+        if (j?.data?.currency?.code) setCurCode(j.data.currency.code);
         const doc = (j?.data?.settings || []).find((s: { slug: string }) => s.slug === "doctor");
         if (doc) {
-          setFixedCharge(String(doc.fixed_charge ?? 2));
+          setFixedCharge(String(doc.fixed_charge ?? 500));
           setPercentCharge(String(doc.percent_charge ?? 1));
         }
       });
@@ -46,7 +48,7 @@ export default function AdminTrxSettingsPage() {
       <form onSubmit={handleSave}>
         <div className="row g-3">
           <div className="col-md-6">
-            <label className="form-label fw-bold">Fixed Charge (USD)</label>
+            <label className="form-label fw-bold">Fixed Charge ({curCode})</label>
             <input
               type="number"
               step="0.01"

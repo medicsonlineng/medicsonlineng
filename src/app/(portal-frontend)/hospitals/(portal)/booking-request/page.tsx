@@ -22,6 +22,7 @@ interface BookingReqRow {
 
 export default function HospitalBookingRequestPage() {
   const [bookings, setBookings] = useState<BookingReqRow[]>([]);
+  const [curCode, setCurCode] = useState("NGN");
   const [selected, setSelected] = useState<BookingReqRow | null>(null);
   const [onlineCancelOpen, setOnlineCancelOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -34,6 +35,9 @@ export default function HospitalBookingRequestPage() {
 
   useEffect(() => {
     load();
+    fetch("/api/global?type=currency")
+      .then((r) => r.json())
+      .then((j) => j?.data?.currency?.code && setCurCode(j.data.currency.code));
   }, []);
 
   const updateStatus = async (uuid: string, status: number) => {
@@ -127,7 +131,7 @@ export default function HospitalBookingRequestPage() {
               ["Mobile", selected.booking_data?.data?.number || "N/A"],
               ["Visit Type", selected.booking_data?.data?.visit_type || "New"],
               ["Doctor Name", selected.doctor_id?.name || "N/A"],
-              ["Doctor Fees", `${Number(selected.price).toFixed(2)} USD`],
+              ["Doctor Fees", `${Number(selected.price).toFixed(2)} ${curCode}`],
               ["Payment Method", selected.payment_method],
               ["Status", getBookingStatusInfo(selected.status).value],
             ].map(([k, v]) => (

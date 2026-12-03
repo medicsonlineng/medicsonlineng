@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import SlidingSwitch from "@/components/shared/SlidingSwitch";
 
@@ -31,8 +32,11 @@ interface GatewayRow {
   desc?: string;
 }
 
-export default function AdminPaymentGatewaysPage() {
-  const [tab, setTab] = useState<"AUTOMATIC" | "MANUAL">("AUTOMATIC");
+function AdminPaymentGatewaysInner() {
+  const searchParams = useSearchParams();
+  const typeParam = searchParams.get("type");
+  const initialTab = typeParam === "MANUAL" ? "MANUAL" : "AUTOMATIC";
+  const [tab, setTab] = useState<"AUTOMATIC" | "MANUAL">(initialTab);
   const [gateways, setGateways] = useState<GatewayRow[]>([]);
   const [currencies, setCurrencies] = useState<GatewayCurrencyRow[]>([]);
   const [editing, setEditing] = useState<GatewayRow | null>(null);
@@ -41,8 +45,12 @@ export default function AdminPaymentGatewaysPage() {
   // Create manual gateway form
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
-  const [newCurrency, setNewCurrency] = useState("USD");
-  const [newSymbol, setNewSymbol] = useState("$");
+  const [newCurrency, setNewCurrency] = useState("NGN");
+  const [newSymbol, setNewSymbol] = useState("₦");
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
   const [newMin, setNewMin] = useState("1");
   const [newMax, setNewMax] = useState("10000");
   const [newFixed, setNewFixed] = useState("1");
@@ -181,8 +189,8 @@ export default function AdminPaymentGatewaysPage() {
             <button type="button" className="btn btn-sm btn--danger" onClick={() => setShowCreate(false)}>Cancel</button>
           </div>
           <div className="col-md-3"><input className="form--control" required placeholder="Gateway Name" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
-          <div className="col-md-2"><input className="form--control" required placeholder="Currency (USD)" value={newCurrency} onChange={(e) => setNewCurrency(e.target.value)} /></div>
-          <div className="col-md-1"><input className="form--control" required placeholder="$" value={newSymbol} onChange={(e) => setNewSymbol(e.target.value)} /></div>
+          <div className="col-md-2"><input className="form--control" required placeholder="Currency (NGN)" value={newCurrency} onChange={(e) => setNewCurrency(e.target.value)} /></div>
+          <div className="col-md-1"><input className="form--control" required placeholder="₦" value={newSymbol} onChange={(e) => setNewSymbol(e.target.value)} /></div>
           <div className="col-md-2"><input className="form--control" type="number" step="any" placeholder="Min" value={newMin} onChange={(e) => setNewMin(e.target.value)} /></div>
           <div className="col-md-2"><input className="form--control" type="number" step="any" placeholder="Max" value={newMax} onChange={(e) => setNewMax(e.target.value)} /></div>
           <div className="col-md-2"><input className="form--control" type="number" step="any" placeholder="Rate" value={newRate} onChange={(e) => setNewRate(e.target.value)} /></div>
@@ -311,5 +319,13 @@ export default function AdminPaymentGatewaysPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function AdminPaymentGatewaysPage() {
+  return (
+    <Suspense fallback={<div className="p-4">Loading payment gateways...</div>}>
+      <AdminPaymentGatewaysInner />
+    </Suspense>
   );
 }

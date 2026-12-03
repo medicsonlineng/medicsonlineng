@@ -16,6 +16,9 @@ import {
   getAuthenticatedUser,
 } from "@/lib/auth/helpers";
 import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
+import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
+import { renderBookingConfirmationHtml, sendEmail } from "@/lib/mail/mailer";
+import { UserNotification } from "@/lib/models";
 
 // GET /api/home-service?hospital_id=... -> Eligible home service investigations
 export async function GET(req: NextRequest) {
@@ -172,6 +175,40 @@ export async function PUT(req: NextRequest) {
   });
 
   await BookingTempData.deleteOne({ _id: temp._id });
+
+  await UserNotification.create({
+    user_id: user._id,
+    message: {
+      title: "Home Service Booking",
+      doctor: String(data.hospital_name || "Home Service"),
+      date: booking.date,
+      from_time: String(data.time || ""),
+      to_time: String(data.shift || ""),
+      success: "Successfully Booked.",
+    },
+  });
+
+  const settings = await getBasicSettings();
+  if (settings.email_notification && data.email) {
+    const defCur = await getDefaultCurrency();
+    await sendEmail({
+      to: String(data.email),
+      subject: `Home Service Booking Confirmation - ${booking.trx_id}`,
+      html: renderBookingConfirmationHtml({
+        siteName: settings.site_name,
+        trxId: booking.trx_id,
+        patientName: String(data.name || user.firstname),
+        doctorName: String(data.hospital_name || "Home Service"),
+        date: booking.date,
+        scheduleTime: `${String(data.time || "")} (${String(data.shift || "")})`,
+        fees: `${Number(booking.price || 0).toFixed(2)} ${defCur.code}`,
+        charge: `${Number(booking.total_charge || 0).toFixed(2)} ${defCur.code}`,
+        payable: `${Number(booking.payable_price || 0).toFixed(2)} ${defCur.code}`,
+        paymentMethod: "Cash Payment",
+        status: "Pending",
+      }),
+    });
+  }
 
   return apiSuccess("Home service booking confirmed!", {
     booking,

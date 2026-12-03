@@ -64,7 +64,11 @@ import {
   SiteSectionConst,
   SupportTicketConst,
 } from "@/lib/constants";
-import { sendEmail } from "@/lib/mail/mailer";
+import {
+  renderBrandedEmailHtml,
+  sendEmail,
+} from "@/lib/mail/mailer";
+import { getDefaultCurrency, getSiteSection } from "@/lib/data/site-data";
 import {
   broadcastSupportMessage,
   makePusherBeamsUserId,
@@ -209,7 +213,9 @@ export async function GET(
       }
     }
 
+    const defCur = await getDefaultCurrency();
     return apiSuccess("Admin dashboard loaded", {
+      currency: defCur,
       kpis: {
         users: { total: usersAll, active: usersActive, unverified: usersUnverified, banned: usersBanned },
         doctors: { total: doctorsAll, active: doctorsActive, inactive: doctorsAll - doctorsActive },
@@ -240,8 +246,11 @@ export async function GET(
   }
 
   if (resource === "trx-settings") {
-    const settings = await TransactionSetting.find().lean();
-    return apiSuccess("Transaction settings loaded", { settings });
+    const [settings, defCur] = await Promise.all([
+      TransactionSetting.find().lean(),
+      getDefaultCurrency(),
+    ]);
+    return apiSuccess("Transaction settings loaded", { settings, currency: defCur });
   }
 
   if (resource === "booking-logs") {
@@ -261,12 +270,15 @@ export async function GET(
     if (statusParam === "pending") filter.status = PaymentGatewayConst.STATUS_PENDING;
     if (statusParam === "complete") filter.status = PaymentGatewayConst.STATUS_SUCCESS;
     if (statusParam === "canceled") filter.status = PaymentGatewayConst.STATUS_REJECTED; // Fixed unified status=4
-    const logs = await DoctorBooking.find(filter)
-      .populate("doctor_id", "name specialty")
-      .populate("user_id", "firstname lastname email")
-      .sort({ createdAt: -1 })
-      .lean();
-    return apiSuccess("Booking logs loaded", { logs });
+    const [logs, defCur] = await Promise.all([
+      DoctorBooking.find(filter)
+        .populate("doctor_id", "name specialty")
+        .populate("user_id", "firstname lastname email")
+        .sort({ createdAt: -1 })
+        .lean(),
+      getDefaultCurrency(),
+    ]);
+    return apiSuccess("Booking logs loaded", { logs, currency: defCur });
   }
 
   if (resource === "money-out") {
@@ -457,8 +469,8 @@ export async function GET(
   if (resource === "sections") {
     const key = req.nextUrl.searchParams.get("key");
     if (key) {
-      const section = await SiteSection.findOne({ key }).lean();
-      return apiSuccess("Section loaded", { section });
+      const value = await getSiteSection(key);
+      return apiSuccess("Section loaded", { section: { key, value } });
     }
     const sections = await SiteSection.find().lean();
     return apiSuccess("Sections loaded", { sections });
@@ -890,6 +902,17 @@ async function handleAdminPost(
       await cur.save();
       return apiSuccess("Currency status updated.");
     }
+    if (op === "default") {
+      const cur = await Currency.findById(body.id);
+      if (!cur) return apiError("Currency not found.", null, 404);
+      await Currency.updateMany({}, { default: false });
+      cur.default = true;
+      cur.status = true;
+      cur.rate = 1;
+      await cur.save();
+      revalidatePath("/", "layout");
+      return apiSuccess(`${cur.code} (${cur.symbol}) is now the default currency!`);
+    }
     if (op === "delete") {
       const cur = await Currency.findById(body.id);
       if (cur?.default) return apiError("Cannot delete default currency.", null, 400);
@@ -898,10 +921,10 @@ async function handleAdminPost(
     }
     const payload = {
       admin_id: admin._id,
-      country: String(body.country || "United States"),
+      country: String(body.country || "Nigeria"),
       name: String(body.name || ""),
       code: String(body.code || "").toUpperCase(),
-      symbol: String(body.symbol || "$"),
+      symbol: String(body.symbol || "₦"),
       type: (body.type === "CRYPTO" ? "CRYPTO" : "FIAT") as "FIAT" | "CRYPTO",
       rate: Number(body.rate || 1),
       sender: Boolean(body.sender ?? true),
@@ -938,14 +961,36 @@ async function handleAdminPost(
       { trx_id: trxId },
       { status },
       { new: true }
-    );
+    )
+      .populate("doctor_id", "name")
+      .populate("schedule_id", "from_time to_time");
     if (!booking) return apiError("Booking not found.", null, 404);
-    const bData = (booking.booking_data as { data?: { email?: string } })?.data;
+    const bData = (booking.booking_data as { data?: { email?: string; name?: string } })?.data;
     if (bData?.email) {
+      const [basic, defCur] = await Promise.all([BasicSettings.findOne().lean(), getDefaultCurrency()]);
+      const docName = (booking.doctor_id as { name?: string } | null)?.name || "Doctor";
+      const statusLabel =
+        status === PaymentGatewayConst.STATUS_SUCCESS
+          ? "Completed"
+          : status === PaymentGatewayConst.STATUS_PENDING
+          ? "Pending"
+          : "Canceled";
       await sendEmail({
         to: bData.email,
-        subject: `Booking Status Updated - ${booking.trx_id}`,
-        html: `<p>Your booking <strong>${booking.trx_id}</strong> status has been updated by admin.</p>`,
+        subject: `Doctor Booking ${statusLabel} - ${booking.trx_id}`,
+        html: renderBrandedEmailHtml({
+          siteName: basic?.site_name || "MedicsOnline",
+          greeting: `Hello <strong>${bData.name || "Patient"}</strong>,`,
+          title: `Booking Status Updated: ${statusLabel}`,
+          bodyHtml: `<p>Your doctor appointment booking status has been updated by an administrator.</p>`,
+          details: [
+            ["Booking ID", booking.trx_id],
+            ["Doctor", docName],
+            ["Date", booking.date],
+            ["Total Payable", `${Number(booking.payable_price || 0).toFixed(2)} ${defCur.code}`],
+            ["Status", statusLabel],
+          ],
+        }),
       });
     }
     return apiSuccess("Booking status updated!", { booking });
@@ -960,14 +1005,32 @@ async function handleAdminPost(
         { _id: id, status: PaymentGatewayConst.STATUS_PENDING },
         { status: PaymentGatewayConst.STATUS_SUCCESS, reject_reason: null },
         { new: true }
-      ).populate("hospital_id");
+      )
+        .populate("hospital_id")
+        .populate("payment_gateway_currency_id");
       if (!trx) return apiError("Pending withdrawal not found.", null, 404);
       const hosp = trx.hospital_id as unknown as { email?: string; hospital_name?: string };
+      const gwCur = trx.payment_gateway_currency_id as unknown as { name?: string };
       if (hosp?.email) {
         await sendEmail({
           to: hosp.email,
-          subject: `Withdrawal Approved - ${trx.trx_id}`,
-          html: `<p>Hello ${hosp.hospital_name}, your withdrawal <strong>${trx.trx_id}</strong> has been approved.</p>`,
+          subject: `Withdraw Money Via ${gwCur?.name || "Payout"} Approved - ${trx.trx_id}`,
+          html: renderBrandedEmailHtml({
+            siteName: "MedicsOnline",
+            greeting: `Hello <strong>${hosp.hospital_name || "Hospital"}</strong>!`,
+            title: `Withdraw Money Approved (${gwCur?.name || "Payout"})`,
+            bodyHtml: `<p>Your withdraw money request has been approved successfully.</p>`,
+            details: [
+              ["Transaction ID", trx.trx_id],
+              ["Request Amount", `${Number(trx.request_amount || 0).toFixed(2)} ${trx.request_currency || "NGN"}`],
+              ["Exchange Rate", `1 ${trx.request_currency || "NGN"} = ${Number(trx.exchange_rate || 1).toFixed(4)} ${trx.payment_currency || "NGN"}`],
+              ["Fees & Charges", `${Number(trx.total_charge || 0).toFixed(2)} ${trx.request_currency || "NGN"}`],
+              ["Will Get", `${Number(trx.receive_amount || 0).toFixed(2)} ${trx.payment_currency || "NGN"}`],
+              ["Total Payable", `${Number(trx.total_payable || 0).toFixed(2)} ${trx.request_currency || "NGN"}`],
+              ["Status", "Success"],
+              ["Date & Time", new Date().toLocaleString()],
+            ],
+          }),
         });
       }
       return apiSuccess("Withdrawal approved!", { transaction: trx });
@@ -1000,7 +1063,19 @@ async function handleAdminPost(
         await sendEmail({
           to: hosp.email,
           subject: `Withdrawal Rejected - ${trx.trx_id}`,
-          html: `<p>Your withdrawal <strong>${trx.trx_id}</strong> was rejected and refunded to your wallet. Reason: ${reason}</p>`,
+          html: renderBrandedEmailHtml({
+            siteName: "MedicsOnline",
+            greeting: `Hello <strong>${hosp.hospital_name || "Hospital"}</strong>!`,
+            title: "Withdraw Money Request Rejected",
+            bodyHtml: `<p>Your withdraw money request was rejected and the full payable amount has been refunded to your hospital wallet.</p>`,
+            details: [
+              ["Transaction ID", trx.trx_id],
+              ["Request Amount", `${Number(trx.request_amount || 0).toFixed(2)} ${trx.request_currency || "NGN"}`],
+              ["Reason", reason],
+              ["Status", "Rejected (Refunded)"],
+              ["Date & Time", new Date().toLocaleString()],
+            ],
+          }),
         });
       }
       return apiSuccess("Withdrawal rejected and refunded to hospital wallet!", { transaction: trx });
@@ -1013,11 +1088,17 @@ async function handleAdminPost(
     if (op === "send-mail") {
       const user = await User.findOne({ username: body.username });
       if (!user) return apiError("User not found.", null, 404);
-      await sendEmail({
+      const mailRes = await sendEmail({
         to: user.email,
         subject: String(body.subject || "Message from MedicsOnline"),
-        html: String(body.message || ""),
+        html: renderBrandedEmailHtml({
+          siteName: "MedicsOnline",
+          greeting: `Hey <strong>${user.firstname} ${user.lastname || ""}</strong>!`,
+          title: String(body.subject || "Message from Admin"),
+          bodyHtml: String(body.message || ""),
+        }),
       });
+      if (!mailRes.sent) return apiError(mailRes.error || "Failed to send email.", null, 500);
       await UserMailLog.create({
         user_id: user._id,
         subject: String(body.subject || ""),
@@ -1030,16 +1111,30 @@ async function handleAdminPost(
       const filter: Record<string, unknown> = { deleted_at: null };
       if (group === "active") filter.status = true;
       if (group === "banned") filter.status = false;
-      if (group === "email_unverified") filter.email_verified = false;
-      const targets = await User.find(filter).select("email").lean();
+      if (group === "email-unverified" || group === "email_unverified") filter.email_verified = false;
+      const targets = await User.find(filter).select("email firstname lastname _id").lean();
+      let sentCount = 0;
       for (const t of targets) {
-        await sendEmail({
+        const res = await sendEmail({
           to: t.email,
           subject: String(body.subject || "Announcement"),
-          html: String(body.message || ""),
+          html: renderBrandedEmailHtml({
+            siteName: "MedicsOnline",
+            greeting: `Hey <strong>${t.firstname} ${t.lastname || ""}</strong>!`,
+            title: String(body.subject || "Announcement"),
+            bodyHtml: String(body.message || ""),
+          }),
         });
+        if (res.sent) {
+          sentCount++;
+          await UserMailLog.create({
+            user_id: t._id,
+            subject: String(body.subject || ""),
+            message: String(body.message || ""),
+          });
+        }
       }
-      return apiSuccess(`Broadcast email queued for ${targets.length} user(s).`);
+      return apiSuccess(`Email sent to ${sentCount} of ${targets.length} user(s).`);
     }
     const user = await User.findOne({ username: body.username });
     if (!user) return apiError("User not found.", null, 404);
@@ -1069,6 +1164,18 @@ async function handleAdminPost(
         { new: true }
       );
       if (!h) return apiError("Hospital not found.", null, 404);
+      if (h.email) {
+        await sendEmail({
+          to: h.email,
+          subject: "Hospital KYC Verification Approved",
+          html: renderBrandedEmailHtml({
+            siteName: "MedicsOnline Hospital",
+            greeting: `Hello <strong>${h.hospital_name}</strong>!`,
+            title: "KYC Verification Approved",
+            bodyHtml: `<p>Congratulations! Your hospital KYC verification has been approved by our team. You now have full access to hospital services and payouts.</p>`,
+          }),
+        });
+      }
       return apiSuccess("Hospital KYC approved!", { hospital: h });
     }
     if (op === "kyc-reject") {
@@ -1080,6 +1187,19 @@ async function handleAdminPost(
         { new: true }
       );
       if (!h) return apiError("Hospital not found.", null, 404);
+      if (h.email) {
+        await sendEmail({
+          to: h.email,
+          subject: "Hospital KYC Verification Rejected",
+          html: renderBrandedEmailHtml({
+            siteName: "MedicsOnline Hospital",
+            greeting: `Hello <strong>${h.hospital_name}</strong>!`,
+            title: "KYC Verification Rejected",
+            bodyHtml: `<p>Your KYC submission was not approved. Please review the reason below and resubmit your documents.</p>`,
+            details: [["Reject Reason", reason]],
+          }),
+        });
+      }
       return apiSuccess("Hospital KYC rejected.", { hospital: h });
     }
     if (op === "wallet-balance") {
@@ -1088,6 +1208,7 @@ async function handleAdminPost(
       const remark = String(body.remark || "Admin balance adjustment");
       const walletId = String(body.wallet_id || "");
       if (amount <= 0) return apiError("Amount must be greater than zero.", null, 422);
+      const defCur = await getDefaultCurrency();
       const trx = await withTransaction(async (session) => {
         const wallet = await HospitalWallet.findById(walletId)
           .populate("currency_id")
@@ -1097,7 +1218,7 @@ async function handleAdminPost(
         if (wallet.balance + delta < 0) throw new Error("Resulting wallet balance cannot be negative.");
         wallet.balance = Number((wallet.balance + delta).toFixed(8));
         await wallet.save({ session });
-        const curCode = (wallet.currency_id as unknown as { code?: string })?.code || "USD";
+        const curCode = (wallet.currency_id as unknown as { code?: string })?.code || defCur.code;
         const [created] = await Transaction.create(
           [
             {
@@ -1122,11 +1243,17 @@ async function handleAdminPost(
     if (op === "send-mail") {
       const h = await Hospital.findOne({ username: body.username });
       if (!h) return apiError("Hospital not found.", null, 404);
-      await sendEmail({
+      const mailRes = await sendEmail({
         to: h.email,
         subject: String(body.subject || "Message from MedicsOnline Admin"),
-        html: String(body.message || ""),
+        html: renderBrandedEmailHtml({
+          siteName: "MedicsOnline Hospital",
+          greeting: `Hey <strong>${h.hospital_name}</strong>!`,
+          title: String(body.subject || "Message from Admin"),
+          bodyHtml: String(body.message || ""),
+        }),
       });
+      if (!mailRes.sent) return apiError(mailRes.error || "Failed to send email.", null, 500);
       await HospitalMailLog.create({
         hospital_id: h._id,
         subject: String(body.subject || ""),
@@ -1135,15 +1262,35 @@ async function handleAdminPost(
       return apiSuccess("Email sent to hospital!");
     }
     if (op === "bulk-mail") {
-      const targets = await Hospital.find({ deleted_at: null }).select("email").lean();
+      const group = String(body.user_type || "all");
+      const filter: Record<string, unknown> = { deleted_at: null };
+      if (group === "active") filter.status = true;
+      if (group === "banned") filter.status = false;
+      if (group === "email-unverified") filter.email_verified = false;
+      if (group === "kyc-unverified") filter.kyc_verified = { $ne: GlobalConst.APPROVED };
+      const targets = await Hospital.find(filter).select("email hospital_name _id").lean();
+      let sentCount = 0;
       for (const t of targets) {
-        await sendEmail({
+        const res = await sendEmail({
           to: t.email,
           subject: String(body.subject || "Hospital Announcement"),
-          html: String(body.message || ""),
+          html: renderBrandedEmailHtml({
+            siteName: "MedicsOnline Hospital",
+            greeting: `Hey <strong>${t.hospital_name}</strong>!`,
+            title: String(body.subject || "Hospital Announcement"),
+            bodyHtml: String(body.message || ""),
+          }),
         });
+        if (res.sent) {
+          sentCount++;
+          await HospitalMailLog.create({
+            hospital_id: t._id,
+            subject: String(body.subject || ""),
+            message: String(body.message || ""),
+          });
+        }
       }
-      return apiSuccess(`Broadcast sent to ${targets.length} hospital(s).`);
+      return apiSuccess(`Broadcast sent to ${sentCount} of ${targets.length} hospital(s).`);
     }
     const h = await Hospital.findOne({ username: body.username });
     if (!h) return apiError("Hospital not found.", null, 404);
@@ -1159,21 +1306,59 @@ async function handleAdminPost(
     const op = String(body.op || "create");
     if (op === "create") {
       const passwordPlain = String(body.password || "appdevs");
+      const roleIds = Array.isArray(body.role_ids) ? body.role_ids : [];
       const created = await Admin.create({
         firstname: String(body.firstname || "").trim(),
         lastname: String(body.lastname || "").trim(),
         username: String(body.username || "").trim(),
         email: String(body.email || "").trim().toLowerCase(),
         password: await hashPassword(passwordPlain),
-        role_ids: Array.isArray(body.role_ids) ? body.role_ids : [],
+        role_ids: roleIds,
         status: true,
       });
+      const assignedRoles = await AdminRole.find({ _id: { $in: roleIds } }).select("name").lean();
+      const roleNames = assignedRoles.map((r) => r.name).join(", ") || "Admin";
+      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
       await sendEmail({
         to: created.email,
-        subject: "New Admin Account Created",
-        html: `<p>Welcome ${created.firstname}, your admin account is active. Email: ${created.email} | Password: ${passwordPlain}</p>`,
+        subject: "Login Credentials — MedicsOnline Admin",
+        html: renderBrandedEmailHtml({
+          siteName: "MedicsOnline Admin",
+          greeting: `Hello <strong>${created.firstname}</strong>!`,
+          title: "New Admin Login Credentials",
+          bodyHtml: `<p>Your administrator account has been created. Here are your login credentials:</p>`,
+          details: [
+            ["Username", created.username],
+            ["Email", created.email],
+            ["Password", passwordPlain],
+            ["Role", roleNames],
+          ],
+          ctaLabel: "Login Now",
+          ctaUrl: `${appUrl}/admin/login`,
+        }),
       });
       return apiSuccess("Admin created!", { admin: created });
+    }
+    if (op === "bulk-mail") {
+      const subject = String(body.subject || "").trim();
+      const message = String(body.message || "").trim();
+      if (!subject || !message) return apiError("Subject and message are required.", null, 422);
+      const targets = await Admin.find({ status: true }).select("email firstname").lean();
+      let sentCount = 0;
+      for (const a of targets) {
+        const res = await sendEmail({
+          to: a.email,
+          subject,
+          html: renderBrandedEmailHtml({
+            siteName: "MedicsOnline Admin",
+            greeting: `Hey <strong>${a.firstname}</strong>!`,
+            title: subject,
+            bodyHtml: message,
+          }),
+        });
+        if (res.sent) sentCount++;
+      }
+      return apiSuccess(`Email sent to ${sentCount} of ${targets.length} admin(s)!`);
     }
     if (op === "update") {
       await Admin.findByIdAndUpdate(body.id, {
@@ -1435,7 +1620,12 @@ async function handleAdminPost(
       const res = await sendEmail({
         to,
         subject: "MedicsOnline Test Email",
-        html: "<p>SMTP configuration is working properly.</p>",
+        html: renderBrandedEmailHtml({
+          siteName: "MedicsOnline",
+          greeting: "Hello!",
+          title: "Test Email Configuration",
+          bodyHtml: "<p>This is a test mail from MedicsOnline Admin. Your SMTP email configuration is working properly.</p>",
+        }),
       });
       if (!res.sent) return apiError(res.error || "Test email failed.", null, 400);
       return apiSuccess(`Test email sent to ${to}!`);
@@ -1707,11 +1897,17 @@ async function handleAdminPost(
     if (body.op === "reply") {
       const msg = await ContactRequest.findById(body.id);
       if (!msg) return apiError("Message not found.", null, 404);
-      await sendEmail({
+      const mailRes = await sendEmail({
         to: msg.email,
         subject: String(body.subject || "Reply from MedicsOnline Support"),
-        html: String(body.message || ""),
+        html: renderBrandedEmailHtml({
+          siteName: "MedicsOnline",
+          greeting: `Hello <strong>${msg.name}</strong>,`,
+          title: String(body.subject || "Reply from Support"),
+          bodyHtml: String(body.message || ""),
+        }),
       });
+      if (!mailRes.sent) return apiError(mailRes.error || "Failed to send reply email.", null, 500);
       msg.reply = true;
       await msg.save();
       return apiSuccess("Reply sent!");
@@ -1772,6 +1968,18 @@ async function handleAdminPost(
       sender_type: "ADMIN",
       sender_image: getPublicAssetUrl(admin.image, "admin-profile"),
     });
+    if (ticket.email) {
+      await sendEmail({
+        to: ticket.email,
+        subject: `Support Ticket Reply (#${ticket.token}) - ${ticket.subject}`,
+        html: renderBrandedEmailHtml({
+          siteName: "MedicsOnline Support",
+          greeting: `Hello <strong>${ticket.name}</strong>,`,
+          title: `New Reply on Ticket #${ticket.token}`,
+          bodyHtml: `<p>An administrator replied to your support ticket:</p><blockquote style="border-left:3px solid #637DFE;padding-left:12px;color:#333;">${message}</blockquote>`,
+        }),
+      });
+    }
     return apiSuccess("Reply sent!", { chat });
   }
 
@@ -1803,14 +2011,21 @@ async function handleAdminPost(
       return apiError("Subject and message are required.", null, 422);
     }
     const subs = await Subscribe.find().select("email").lean();
+    let sentCount = 0;
     for (const s of subs) {
-      await sendEmail({
+      const res = await sendEmail({
         to: s.email,
         subject,
-        html: message,
+        html: renderBrandedEmailHtml({
+          siteName: "MedicsOnline",
+          greeting: subject,
+          title: "Newsletter Announcement",
+          bodyHtml: message,
+        }),
       });
+      if (res.sent) sentCount++;
     }
-    return apiSuccess(`Broadcast sent to ${subs.length} subscriber(s)!`);
+    return apiSuccess(`Broadcast sent to ${sentCount} of ${subs.length} subscriber(s)!`);
   }
 
   if (resource === "crypto-assets") {

@@ -29,7 +29,7 @@ export default function HospitalDashboardPage() {
   const k = data?.kpis || {
     onlineBalance: 0,
     offlineBalance: 0,
-    currencyCode: "USD",
+    currencyCode: "NGN",
     totalBranch: 0,
     totalDoctors: 0,
     totalDepartments: 0,

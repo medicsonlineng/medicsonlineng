@@ -1,11 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
+import SlidingSwitch from "@/components/shared/SlidingSwitch";
 
-export default function AdminWebSettingsPage() {
-  const [tab, setTab] = useState<"basic" | "assets" | "seo">("basic");
+function AdminWebSettingsInner() {
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const initialTab = tabParam === "assets" || tabParam === "seo" ? tabParam : "basic";
+  const [tab, setTab] = useState<"basic" | "assets" | "seo">(initialTab);
   const [basic, setBasic] = useState<Record<string, unknown>>({});
+  const [timezones, setTimezones] = useState<string[]>(["Africa/Lagos"]);
   const [seo, setSeo] = useState<{ title: string; desc: string; tags: string }>({
     title: "",
     desc: "",
@@ -14,6 +20,10 @@ export default function AdminWebSettingsPage() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  const loadSettings = () => {
     fetch("/api/admin/web-settings")
       .then((r) => r.json())
       .then((j) => {
@@ -24,6 +34,17 @@ export default function AdminWebSettingsPage() {
             desc: j.data.seo.desc || "",
             tags: (j.data.seo.tags || []).join(", "),
           });
+        }
+      });
+  };
+
+  useEffect(() => {
+    loadSettings();
+    fetch("/api/global?type=timezones")
+      .then((r) => r.json())
+      .then((j) => {
+        if (Array.isArray(j?.data?.timezones) && j.data.timezones.length > 0) {
+          setTimezones(j.data.timezones);
         }
       });
   }, []);
@@ -50,8 +71,12 @@ export default function AdminWebSettingsPage() {
     try {
       const fd = new FormData(e.currentTarget);
       const res = await fetch("/api/admin/image-assets", { method: "POST", body: fd });
-      if (res.ok) toast.success("Branding image assets uploaded to R2!");
-      else toast.error("Failed to upload assets.");
+      if (res.ok) {
+        toast.success("Branding image assets uploaded to R2!");
+        loadSettings();
+      } else {
+        toast.error("Failed to upload assets.");
+      }
     } finally {
       setSaving(false);
     }
@@ -83,20 +108,30 @@ export default function AdminWebSettingsPage() {
     ["agree_policy", "User Agree Policy"],
     ["force_ssl", "Force SSL"],
     ["email_verification", "User Email Verification"],
+    ["sms_verification", "User SMS Verification"],
     ["email_notification", "User Email Notification"],
     ["push_notification", "User Push Notification"],
+    ["kyc_verification", "User KYC Verification"],
     ["hospital_registration", "Hospital Registration"],
     ["hospital_secure_password", "Hospital Secure Password"],
     ["hospital_agree_policy", "Hospital Agree Policy"],
     ["hospital_email_verification", "Hospital Email Verification"],
+    ["hospital_sms_verification", "Hospital SMS Verification"],
     ["hospital_email_notification", "Hospital Email Notification"],
     ["hospital_push_notification", "Hospital Push Notification"],
     ["hospital_kyc_verification", "Hospital KYC Verification"],
   ];
 
+  const resolvePreview = (keyName: string) => {
+    const val = String(basic[keyName] || "");
+    if (!val) return "/backend/images/default/default.webp";
+    if (val.startsWith("http") || val.startsWith("/")) return val;
+    return `/backend/images/web-settings/image-assets/${val}`;
+  };
+
   return (
     <div className="custom-card p-4 bg-white rounded">
-      <div className="d-flex justify-content-between align-items-center mb-4">
+      <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
         <h5 className="title mb-0">Web Settings</h5>
         <div className="btn-group">
           {(["basic", "assets", "seo"] as const).map((t) => (
@@ -109,7 +144,7 @@ export default function AdminWebSettingsPage() {
 
       {tab === "basic" && (
         <form onSubmit={saveBasic}>
-          <h6 className="mb-3">User & Frontend Branding</h6>
+          <h6 className="mb-3">User &amp; Frontend Branding</h6>
           <div className="row g-3 mb-4">
             <div className="col-md-3">
               <label className="small fw-bold">Site Name</label>
@@ -159,20 +194,37 @@ export default function AdminWebSettingsPage() {
               <label className="small fw-bold">OTP Expiry (sec)</label>
               <input type="number" className="form--control" value={Number(basic.otp_exp_seconds || 3600)} onChange={(e) => setBasic({ ...basic, otp_exp_seconds: Number(e.target.value) })} />
             </div>
+            <div className="col-md-4">
+              <label className="small fw-bold">Timezone</label>
+              <select className="form--control" value={String(basic.timezone || "Africa/Lagos")} onChange={(e) => setBasic({ ...basic, timezone: e.target.value })}>
+                {timezones.map((tz) => (
+                  <option key={tz} value={tz}>{tz}</option>
+                ))}
+              </select>
+            </div>
+            <div className="col-md-4">
+              <label className="small fw-bold">Web Version</label>
+              <input className="form--control" value={String(basic.web_version || "1.0.0")} onChange={(e) => setBasic({ ...basic, web_version: e.target.value })} />
+            </div>
+            <div className="col-md-4">
+              <label className="small fw-bold">Hospital Site Title</label>
+              <input className="form--control" value={String(basic.hospital_site_title || "")} onChange={(e) => setBasic({ ...basic, hospital_site_title: e.target.value })} />
+            </div>
           </div>
 
           <h6 className="mb-3">Activation Controls</h6>
           <div className="row g-2 mb-4">
             {activationKeys.map(([key, label]) => (
-              <div key={key} className="col-md-3">
-                <label className="d-flex justify-content-between align-items-center border rounded p-2 small" style={{ cursor: "pointer" }}>
-                  <span>{label}</span>
-                  <input
-                    type="checkbox"
+              <div key={key} className="col-md-4 col-lg-3">
+                <div className="d-flex justify-content-between align-items-center border rounded p-2 small">
+                  <span className="me-2">{label}</span>
+                  <SlidingSwitch
                     checked={Boolean(basic[key])}
-                    onChange={(e) => setBasic({ ...basic, [key]: e.target.checked })}
+                    activeLabel="On"
+                    inactiveLabel="Off"
+                    onChange={() => setBasic({ ...basic, [key]: !basic[key] })}
                   />
-                </label>
+                </div>
               </div>
             ))}
           </div>
@@ -197,13 +249,22 @@ export default function AdminWebSettingsPage() {
               ["hospital_site_fav_dark", "Hospital Favicon (Dark)"],
             ].map(([name, label]) => (
               <div key={name} className="col-md-6">
-                <label className="small fw-bold">{label}</label>
-                <input type="file" name={name} accept="image/*" className="form--control" />
+                <div className="p-3 border rounded h-100">
+                  <div className="d-flex justify-content-between align-items-center mb-2">
+                    <label className="small fw-bold mb-0">{label}</label>
+                    <img
+                      src={resolvePreview(name)}
+                      alt={label}
+                      style={{ height: "32px", maxWidth: "120px", objectFit: "contain", background: name.includes("dark") ? "#222" : "#f4f6f9", padding: "3px 6px", borderRadius: "4px" }}
+                    />
+                  </div>
+                  <input type="file" name={name} accept="image/*" className="form--control" style={{ height: "auto" }} />
+                </div>
               </div>
             ))}
             <div className="col-12 mt-3">
               <button type="submit" className="btn--base w-100" disabled={saving}>
-                Upload & Update Image Assets
+                {saving ? "Uploading..." : "Upload & Update Image Assets"}
               </button>
             </div>
           </div>
@@ -218,17 +279,25 @@ export default function AdminWebSettingsPage() {
           </div>
           <div className="mb-3">
             <label className="small fw-bold">Meta Description</label>
-            <textarea className="form--control" value={seo.desc} onChange={(e) => setSeo({ ...seo, desc: e.target.value })} />
+            <textarea className="form--control" rows={4} value={seo.desc} onChange={(e) => setSeo({ ...seo, desc: e.target.value })} />
           </div>
           <div className="mb-3">
             <label className="small fw-bold">Meta Tags (comma separated)</label>
             <input className="form--control" value={seo.tags} onChange={(e) => setSeo({ ...seo, tags: e.target.value })} />
           </div>
           <button type="submit" className="btn--base w-100" disabled={saving}>
-            Update SEO
+            {saving ? "Saving..." : "Update SEO"}
           </button>
         </form>
       )}
     </div>
+  );
+}
+
+export default function AdminWebSettingsPage() {
+  return (
+    <Suspense fallback={<div className="p-4">Loading web settings...</div>}>
+      <AdminWebSettingsInner />
+    </Suspense>
   );
 }

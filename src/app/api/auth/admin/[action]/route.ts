@@ -23,7 +23,7 @@ import {
 import { clearSessionCookie, setSessionCookie } from "@/lib/auth/session";
 import { NotificationConst } from "@/lib/constants";
 import { broadcastAdminNotification } from "@/lib/realtime/pusher";
-import { sendEmail } from "@/lib/mail/mailer";
+import { renderBrandedEmailHtml, sendEmail } from "@/lib/mail/mailer";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 
 export async function GET(
@@ -141,11 +141,18 @@ export async function POST(
     const token = generateRandomToken(64);
     await AdminPasswordReset.deleteMany({ email });
     await AdminPasswordReset.create({ email, token });
-    const resetLink = `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/admin/password/reset/${token}`;
+    const resetLink = `${process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app"}/admin/password/reset/${token}`;
     await sendEmail({
       to: email,
       subject: "Admin Password Reset Request",
-      html: `<p>Click the link below to reset your admin password:</p><p><a href="${resetLink}">${resetLink}</a></p>`,
+      html: renderBrandedEmailHtml({
+        siteName: "MedicsOnline Admin",
+        greeting: `Hello <strong>${admin.firstname}</strong>!`,
+        title: "Reset Password Notification",
+        bodyHtml: `<p>You are receiving this email because we received a password reset request for your admin account.</p><p>If you did not request a password reset, no further action is required.</p>`,
+        ctaLabel: "Reset Password",
+        ctaUrl: resetLink,
+      }),
     });
     return apiSuccess("Password reset link sent to your email.", { token });
   }

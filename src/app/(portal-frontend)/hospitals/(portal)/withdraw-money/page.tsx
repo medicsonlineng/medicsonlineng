@@ -34,7 +34,7 @@ interface WithdrawLog {
 export default function HospitalWithdrawMoneyPage() {
   const router = useRouter();
   const [balance, setBalance] = useState(0);
-  const [walletCode, setWalletCode] = useState("USD");
+  const [walletCode, setWalletCode] = useState("NGN");
   const [walletRate, setWalletRate] = useState(1);
   const [gatewayCurrencies, setGatewayCurrencies] = useState<GatewayCurrency[]>([]);
   const [logs, setLogs] = useState<WithdrawLog[]>([]);
@@ -48,7 +48,7 @@ export default function HospitalWithdrawMoneyPage() {
       .then((j) => {
         if (!j?.data) return;
         setBalance(Number(j.data.wallet?.balance || 0));
-        setWalletCode(j.data.wallet?.currency_id?.code || "USD");
+        setWalletCode(j.data.wallet?.currency_id?.code || "NGN");
         setWalletRate(Number(j.data.wallet?.currency_id?.rate || 1));
         const gcs: GatewayCurrency[] = j.data.gatewayCurrencies || [];
         setGatewayCurrencies(gcs);

@@ -52,11 +52,11 @@ const getCachedDefaultCurrency = unstable_cache(
       // Fallback
     }
     return {
-      _id: "default-usd",
-      country: "United States",
-      name: "United States dollar",
-      code: "USD",
-      symbol: "$",
+      _id: "default-ngn",
+      country: "Nigeria",
+      name: "Nigerian Naira",
+      code: "NGN",
+      symbol: "₦",
       type: "FIAT" as const,
       rate: 1,
       default: true,

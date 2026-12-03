@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { getBookingStatusInfo, PaymentGatewayConst } from "@/lib/constants";
 
@@ -18,16 +19,36 @@ interface BookingLog {
   booking_data?: { data?: { name?: string; email?: string; number?: string } };
 }
 
-export default function AdminBookingLogPage() {
-  const [tab, setTab] = useState<"all" | "pending" | "complete" | "canceled">("all");
+function AdminBookingLogInner() {
+  const searchParams = useSearchParams();
+  const statusParam = searchParams.get("status");
+  const trxParam = searchParams.get("trx");
+  const initialTab =
+    statusParam === "pending" || statusParam === "complete" || statusParam === "canceled"
+      ? statusParam
+      : "all";
+  const [tab, setTab] = useState<"all" | "pending" | "complete" | "canceled">(initialTab);
   const [logs, setLogs] = useState<BookingLog[]>([]);
   const [selected, setSelected] = useState<BookingLog | null>(null);
+  const [curSymbol, setCurSymbol] = useState("₦");
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   const load = (t = tab) => {
     const qs = t === "all" ? "" : `?status=${t}`;
     fetch(`/api/admin/booking-logs${qs}`)
       .then((r) => r.json())
-      .then((j) => setLogs(j?.data?.logs || []));
+      .then((j) => {
+        const list: BookingLog[] = j?.data?.logs || [];
+        setLogs(list);
+        if (j?.data?.currency?.symbol) setCurSymbol(j.data.currency.symbol);
+        if (trxParam) {
+          const hit = list.find((item) => item.trx_id === trxParam);
+          if (hit) setSelected(hit);
+        }
+      });
   };
 
   useEffect(() => {
@@ -93,7 +114,7 @@ export default function AdminBookingLogPage() {
                       <td>{l.doctor_id?.name || "N/A"}</td>
                       <td>{l.booking_data?.data?.name || l.user_id?.firstname || "N/A"}</td>
                       <td>{l.date}</td>
-                      <td>${Number(l.payable_price).toFixed(2)}</td>
+                      <td>{curSymbol}{Number(l.payable_price).toFixed(2)}</td>
                       <td className="text-capitalize">{l.payment_method}</td>
                       <td><span className={badge.class}>{badge.value}</span></td>
                       <td>
@@ -135,9 +156,9 @@ export default function AdminBookingLogPage() {
             </div>
             <div className="col-md-4 transaction-area p-3 rounded">
               <h6>Payment Breakdown</h6>
-              <p className="mb-1 small">Doctor Fee: ${Number(selected.price).toFixed(2)}</p>
-              <p className="mb-1 small">Charge: ${Number(selected.total_charge).toFixed(2)}</p>
-              <p className="mb-0 small fw-bold">Total Payable: ${Number(selected.payable_price).toFixed(2)}</p>
+              <p className="mb-1 small">Doctor Fee: {curSymbol}{Number(selected.price).toFixed(2)}</p>
+              <p className="mb-1 small">Charge: {curSymbol}{Number(selected.total_charge).toFixed(2)}</p>
+              <p className="mb-0 small fw-bold">Total Payable: {curSymbol}{Number(selected.payable_price).toFixed(2)}</p>
             </div>
           </div>
           <div className="mt-3 d-flex gap-2">
@@ -154,5 +175,13 @@ export default function AdminBookingLogPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function AdminBookingLogPage() {
+  return (
+    <Suspense fallback={<div className="p-4">Loading booking logs...</div>}>
+      <AdminBookingLogInner />
+    </Suspense>
   );
 }

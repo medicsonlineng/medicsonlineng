@@ -26,6 +26,7 @@ interface ServiceReqRow {
 
 export default function HospitalHomeServiceRequestPage() {
   const [bookings, setBookings] = useState<ServiceReqRow[]>([]);
+  const [curCode, setCurCode] = useState("NGN");
   const [selected, setSelected] = useState<ServiceReqRow | null>(null);
 
   const load = () => {
@@ -36,6 +37,9 @@ export default function HospitalHomeServiceRequestPage() {
 
   useEffect(() => {
     load();
+    fetch("/api/global?type=currency")
+      .then((r) => r.json())
+      .then((j) => j?.data?.currency?.code && setCurCode(j.data.currency.code));
   }, []);
 
   const updateStatus = async (uuid: string, status: number) => {
@@ -122,7 +126,7 @@ export default function HospitalHomeServiceRequestPage() {
               ["Address", selected.booking_data?.data?.address || "N/A"],
               ["Shift / Time", `${selected.booking_data?.data?.shift || ""} (${selected.booking_data?.data?.time || ""})`],
               ["Services", (selected.booking_data?.data?.investigations || []).map((i) => i.name).join(", ")],
-              ["Total Price", `${Number(selected.price).toFixed(2)} USD`],
+              ["Total Price", `${Number(selected.price).toFixed(2)} ${curCode}`],
               ["Status", getBookingStatusInfo(selected.status).value],
             ].map(([k, v]) => (
               <div key={k} className="preview-list-item d-flex justify-content-between py-2 border-bottom">
