@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import ExcelJS from "exceljs";
 import slugify from "slugify";
 import { v4 as uuidv4 } from "uuid";
@@ -609,6 +609,18 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ resource: string }> }
 ) {
+  const res = await handleAdminPost(req, context);
+  if (res.ok) {
+    revalidateTag("site-data");
+    revalidateTag("i18n");
+  }
+  return res;
+}
+
+async function handleAdminPost(
+  req: NextRequest,
+  context: { params: Promise<{ resource: string }> }
+) {
   const admin = await getAuthenticatedAdmin(req);
   if (!admin) return apiError("Admin authentication required.", null, 401);
   const demoErr = checkDemoAppMode();
@@ -666,17 +678,28 @@ export async function POST(
       admin.address = String(fd.get("address") || admin.address || "").trim() || null;
       const file = fd.get("image");
       if (file instanceof File && file.size > 0) {
-        const up = await uploadFileToStorage({
-          buffer: Buffer.from(await file.arrayBuffer()),
-          originalName: file.name,
-          mimeType: file.type,
-          category: "admin-profile",
-          oldKey: admin.image,
-        });
-        admin.image = up.key;
+        try {
+          const up = await uploadFileToStorage({
+            buffer: Buffer.from(await file.arrayBuffer()),
+            originalName: file.name,
+            mimeType: file.type,
+            category: "admin-profile",
+            oldKey: admin.image,
+          });
+          admin.image = up.key;
+        } catch (err) {
+          return apiError(
+            err instanceof Error ? err.message : "Invalid profile image.",
+            null,
+            422
+          );
+        }
       }
       await admin.save();
-      return apiSuccess("Admin profile updated!", { admin });
+      return apiSuccess("Admin profile updated!", {
+        admin,
+        image_url: getPublicAssetUrl(admin.image, "admin-profile"),
+      });
     }
 
     if (resource === "app-settings") {

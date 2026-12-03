@@ -19,7 +19,7 @@ import {
 } from "@/lib/auth/helpers";
 import { clearSessionCookie } from "@/lib/auth/session";
 import { GlobalConst, SupportTicketConst } from "@/lib/constants";
-import { uploadFileToStorage } from "@/lib/storage/r2";
+import { getPublicAssetUrl, uploadFileToStorage } from "@/lib/storage/r2";
 import { broadcastSupportMessage } from "@/lib/realtime/pusher";
 
 export async function GET(
@@ -154,17 +154,28 @@ export async function POST(
       };
       const file = fd.get("image");
       if (file instanceof File && file.size > 0) {
-        const up = await uploadFileToStorage({
-          buffer: Buffer.from(await file.arrayBuffer()),
-          originalName: file.name,
-          mimeType: file.type,
-          category: "user-profile",
-          oldKey: user.image,
-        });
-        user.image = up.key;
+        try {
+          const up = await uploadFileToStorage({
+            buffer: Buffer.from(await file.arrayBuffer()),
+            originalName: file.name,
+            mimeType: file.type,
+            category: "user-profile",
+            oldKey: user.image,
+          });
+          user.image = up.key;
+        } catch (err) {
+          return apiError(
+            err instanceof Error ? err.message : "Invalid profile image.",
+            null,
+            422
+          );
+        }
       }
       await user.save();
-      return apiSuccess("Profile updated successfully!", { user });
+      return apiSuccess("Profile updated successfully!", {
+        user,
+        image_url: getPublicAssetUrl(user.image, "user-profile"),
+      });
     }
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     user.firstname = String(body.firstname || user.firstname).trim();

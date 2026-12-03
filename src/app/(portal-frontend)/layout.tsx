@@ -122,6 +122,56 @@ export default async function PortalFrontendLayout({
         .btn-accept {
           border: none;
         }
+        /* Fix profile avatar camera badge gradient (invalid background-color in template CSS) */
+        .profile-thumb-content .profile-thumb .avatar-edit label {
+          background: linear-gradient(90.88deg, var(--primary-color) 0%, var(--secondary-color) 100%) !important;
+          color: #ffffff !important;
+        }
+        /* Mobile hamburger menu & drawer overlay stacking */
+        .mobile-nav-backdrop {
+          position: fixed;
+          inset: 0;
+          background: rgba(15, 23, 42, 0.55);
+          z-index: 1045;
+        }
+        @media only screen and (max-width: 1199px) {
+          .header-bottom-area .navbar-collapse.show {
+            position: absolute;
+            top: calc(100% + 10px);
+            left: 0;
+            right: 0;
+            z-index: 1055;
+            background-color: #ffffff !important;
+            padding: 16px 20px 22px !important;
+            box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
+            border-radius: 12px;
+            max-height: calc(100vh - 90px);
+            overflow-y: auto;
+          }
+          .header-bottom-area .navbar-collapse .main-menu li a {
+            padding: 10px 0;
+          }
+          .body-overlay.active {
+            z-index: 1040 !important;
+          }
+          .sidebar.active {
+            z-index: 1050 !important;
+          }
+        }
+        /* Prevent iOS/mobile auto-zoom when focusing inputs */
+        html, body {
+          touch-action: manipulation;
+        }
+        @media only screen and (max-width: 991px) {
+          input,
+          textarea,
+          select,
+          .form--control,
+          .form-control,
+          .nice-select {
+            font-size: 16px !important;
+          }
+        }
       `}</style>
       {maintenance?.status ? (
         <MaintenanceView

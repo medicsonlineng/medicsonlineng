@@ -25,6 +25,7 @@ import { clearSessionCookie, setSessionCookie } from "@/lib/auth/session";
 import { getBasicSettings } from "@/lib/data/site-data";
 import { renderOtpEmailHtml, sendEmail } from "@/lib/mail/mailer";
 import { GlobalConst } from "@/lib/constants";
+import { getPublicAssetUrl } from "@/lib/storage/r2";
 
 export async function GET(
   req: NextRequest,
@@ -34,7 +35,13 @@ export async function GET(
   if (action === "me") {
     const user = await getAuthenticatedUser(req);
     if (!user) return apiError("Unauthenticated", null, 401);
-    return apiSuccess("Authenticated", { user });
+    const plain = user.toObject();
+    return apiSuccess("Authenticated", {
+      user: {
+        ...plain,
+        image_url: getPublicAssetUrl(user.image, "user-profile"),
+      },
+    });
   }
   if (action === "2fa-info") {
     const user = await getAuthenticatedUser(req);

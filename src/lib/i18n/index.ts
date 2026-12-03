@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { cookies } from "next/headers";
 import { connectDB } from "@/lib/db/mongoose";
 import { Language, Translation } from "@/lib/models";
@@ -11,16 +12,32 @@ export interface LocaleState {
   dir: "ltr" | "rtl";
 }
 
-export const getAllLanguages = cache(async () => {
-  try {
-    await connectDB();
-    const langs = await Language.find().sort({ createdAt: 1 }).lean();
-    if (langs.length > 0) return langs;
-  } catch {
-    // Fallback
-  }
-  return DEFAULT_LANGUAGES;
-});
+type CachedLangItem = {
+  _id?: string;
+  code: string;
+  name: string;
+  dir: "ltr" | "rtl";
+  status: boolean;
+};
+
+const getCachedAllLanguages = unstable_cache(
+  async (): Promise<CachedLangItem[]> => {
+    try {
+      await connectDB();
+      const langs = await Language.find().sort({ createdAt: 1 }).lean();
+      if (langs.length > 0) {
+        return JSON.parse(JSON.stringify(langs)) as CachedLangItem[];
+      }
+    } catch {
+      // Fallback
+    }
+    return DEFAULT_LANGUAGES;
+  },
+  ["i18n-languages"],
+  { tags: ["site-data", "i18n"], revalidate: 60 }
+);
+
+export const getAllLanguages = cache(async () => getCachedAllLanguages());
 
 export const getActiveLocale = cache(async (): Promise<LocaleState> => {
   const cookieStore = await cookies();
@@ -110,7 +127,7 @@ export function getPredefinedKeys(): string[] {
   }
 }
 
-export const getTranslationsMap = cache(
+const getCachedTranslationsMap = unstable_cache(
   async (code: string): Promise<Record<string, string>> => {
     const fileMessages = readLangJsonFile(code);
     let dbMessages: Record<string, string> = {};
@@ -124,7 +141,13 @@ export const getTranslationsMap = cache(
       // Fallback to local JSON file
     }
     return { ...fileMessages, ...dbMessages };
-  }
+  },
+  ["i18n-translations"],
+  { tags: ["site-data", "i18n"], revalidate: 60 }
+);
+
+export const getTranslationsMap = cache(async (code: string) =>
+  getCachedTranslationsMap(code.toLowerCase())
 );
 
 export function buildClientMessages(

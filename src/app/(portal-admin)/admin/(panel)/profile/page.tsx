@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 export default function AdminProfilePage() {
+  const router = useRouter();
   const [tab, setTab] = useState<"profile" | "password" | "2fa">("profile");
   const [firstname, setFirstname] = useState("");
   const [lastname, setLastname] = useState("");
@@ -11,7 +13,9 @@ export default function AdminProfilePage() {
   const [country, setCountry] = useState("");
   const [city, setCity] = useState("");
   const [address, setAddress] = useState("");
+  const [avatarPreview, setAvatarPreview] = useState("/backend/images/default/profile-default.webp");
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -31,6 +35,15 @@ export default function AdminProfilePage() {
         setCountry(a.country || "");
         setCity(a.city || "");
         setAddress(a.address || "");
+        if (a.image_url) {
+          setAvatarPreview(a.image_url);
+        } else if (a.image) {
+          setAvatarPreview(
+            a.image.startsWith("http") || a.image.startsWith("/")
+              ? a.image
+              : `/backend/images/admin/profile/${a.image.split("/").pop()}`
+          );
+        }
       });
     fetch("/api/auth/admin/2fa-info")
       .then((r) => r.json())
@@ -39,16 +52,31 @@ export default function AdminProfilePage() {
 
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const fd = new FormData();
-    fd.append("firstname", firstname);
-    fd.append("lastname", lastname);
-    fd.append("phone", phone);
-    fd.append("country", country);
-    fd.append("city", city);
-    fd.append("address", address);
-    if (imageFile) fd.append("image", imageFile);
-    const res = await fetch("/api/admin/profile", { method: "POST", body: fd });
-    if (res.ok) toast.success("Admin profile updated!");
+    setSaving(true);
+    try {
+      const fd = new FormData();
+      fd.append("firstname", firstname);
+      fd.append("lastname", lastname);
+      fd.append("phone", phone);
+      fd.append("country", country);
+      fd.append("city", city);
+      fd.append("address", address);
+      if (imageFile) fd.append("image", imageFile);
+      const res = await fetch("/api/admin/profile", { method: "POST", body: fd });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json?.message?.error?.[0] || "Failed to update admin profile.");
+        return;
+      }
+      if (json?.data?.image_url) {
+        setAvatarPreview(json.data.image_url);
+      }
+      setImageFile(null);
+      toast.success("Admin profile updated!");
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const changePassword = async (e: React.FormEvent) => {
@@ -95,14 +123,41 @@ export default function AdminProfilePage() {
 
       {tab === "profile" && (
         <form onSubmit={saveProfile} className="row g-3">
+          <div className="col-12 d-flex align-items-center gap-3 mb-2">
+            <img
+              src={avatarPreview}
+              alt="Admin Profile"
+              style={{
+                width: "84px",
+                height: "84px",
+                borderRadius: "50%",
+                objectFit: "cover",
+                border: "3px solid #5a5278",
+              }}
+            />
+            <div className="flex-grow-1">
+              <label className="small fw-bold d-block mb-1">Profile Image</label>
+              <input
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp"
+                className="form--control"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    setImageFile(f);
+                    setAvatarPreview(URL.createObjectURL(f));
+                  }
+                }}
+              />
+            </div>
+          </div>
           <div className="col-md-6"><label className="small fw-bold">First Name</label><input className="form--control" value={firstname} onChange={(e) => setFirstname(e.target.value)} /></div>
           <div className="col-md-6"><label className="small fw-bold">Last Name</label><input className="form--control" value={lastname} onChange={(e) => setLastname(e.target.value)} /></div>
           <div className="col-md-4"><label className="small fw-bold">Phone</label><input className="form--control" value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
           <div className="col-md-4"><label className="small fw-bold">Country</label><input className="form--control" value={country} onChange={(e) => setCountry(e.target.value)} /></div>
           <div className="col-md-4"><label className="small fw-bold">City</label><input className="form--control" value={city} onChange={(e) => setCity(e.target.value)} /></div>
-          <div className="col-md-6"><label className="small fw-bold">Address</label><input className="form--control" value={address} onChange={(e) => setAddress(e.target.value)} /></div>
-          <div className="col-md-6"><label className="small fw-bold">Avatar Image</label><input type="file" accept="image/*" className="form--control" onChange={(e) => setImageFile(e.target.files?.[0] || null)} /></div>
-          <div className="col-12"><button type="submit" className="btn--base w-100">Update Profile</button></div>
+          <div className="col-12"><label className="small fw-bold">Address</label><input className="form--control" value={address} onChange={(e) => setAddress(e.target.value)} /></div>
+          <div className="col-12"><button type="submit" className="btn--base w-100" disabled={saving}>{saving ? "Updating..." : "Update Profile"}</button></div>
         </form>
       )}
 

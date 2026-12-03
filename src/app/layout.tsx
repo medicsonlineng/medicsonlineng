@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Montserrat, Inter, Karla, Josefin_Sans } from "next/font/google";
 import { Toaster } from "sonner";
 import { getTranslator } from "@/lib/i18n";
@@ -7,6 +7,13 @@ import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { I18nProvider } from "@/components/shared/I18nContext";
 
 export const dynamic = "force-dynamic";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+};
 
 const montserrat = Montserrat({
   subsets: ["latin"],
@@ -24,9 +31,10 @@ const inter = Inter({
 
 const karla = Karla({
   subsets: ["latin"],
-  weight: ["200", "300", "400", "500", "600", "700", "800"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-karla",
   display: "swap",
+  preload: false,
 });
 
 const josefin = Josefin_Sans({
@@ -34,6 +42,7 @@ const josefin = Josefin_Sans({
   weight: ["400", "600", "700"],
   variable: "--font-josefin",
   display: "swap",
+  preload: false,
 });
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -56,9 +65,13 @@ export default async function RootLayout({
 }) {
   const { locale, clientMessages } = await getTranslator();
   const fontClasses = `${montserrat.variable} ${inter.variable} ${karla.variable} ${josefin.variable}`;
+  const r2Origin = process.env.R2_PUBLIC_URL?.replace(/\/+$/, "");
 
   return (
     <html lang={locale.code} dir={locale.dir} className={fontClasses}>
+      <head>
+        {r2Origin ? <link rel="preconnect" href={r2Origin} crossOrigin="anonymous" /> : null}
+      </head>
       <body className={locale.dir === "rtl" ? "rtl" : ""}>
         <I18nProvider locale={locale.code} dir={locale.dir} messages={clientMessages}>
           {children}

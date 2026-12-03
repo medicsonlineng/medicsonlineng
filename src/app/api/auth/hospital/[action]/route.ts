@@ -30,6 +30,7 @@ import { getBasicSettings } from "@/lib/data/site-data";
 import { renderOtpEmailHtml, sendEmail } from "@/lib/mail/mailer";
 import { GlobalConst } from "@/lib/constants";
 import { processDynamicFormSubmission } from "@/lib/validators/dynamic-fields";
+import { getPublicAssetUrl } from "@/lib/storage/r2";
 
 export async function GET(
   req: NextRequest,
@@ -39,7 +40,13 @@ export async function GET(
   if (action === "me") {
     const hospital = await getAuthenticatedHospital(req);
     if (!hospital) return apiError("Unauthenticated", null, 401);
-    return apiSuccess("Authenticated", { hospital });
+    const plain = hospital.toObject();
+    return apiSuccess("Authenticated", {
+      hospital: {
+        ...plain,
+        image_url: getPublicAssetUrl(hospital.image, "hospital-profile"),
+      },
+    });
   }
   if (action === "2fa-info") {
     const hospital = await getAuthenticatedHospital(req);

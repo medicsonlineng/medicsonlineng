@@ -42,7 +42,9 @@ export default function HospitalProfilePage() {
         setCity(h.address?.city || "");
         setZipCode(h.address?.zip || "");
         setAddress(h.address?.address || "");
-        if (h.image) {
+        if (h.image_url) {
+          setAvatarPreview(h.image_url);
+        } else if (h.image) {
           setAvatarPreview(
             h.image.startsWith("http") || h.image.startsWith("/")
               ? h.image
@@ -72,6 +74,10 @@ export default function HospitalProfilePage() {
         toast.error(json?.message?.error?.[0] || "Update failed.");
         return;
       }
+      if (json?.data?.image_url) {
+        setAvatarPreview(json.data.image_url);
+      }
+      setImageFile(null);
       toast.success("Hospital profile updated!");
       router.refresh();
     } finally {
@@ -139,7 +145,10 @@ export default function HospitalProfilePage() {
                     <div className="avatar-preview">
                       <div
                         className="profilePicPreview bg_img"
-                        style={{ backgroundImage: `url(${avatarPreview})` }}
+                        style={{
+                          backgroundImage: `url(${avatarPreview})`,
+                          backgroundPosition: "center",
+                        }}
                       />
                     </div>
                     <div className="avatar-edit">
@@ -147,7 +156,7 @@ export default function HospitalProfilePage() {
                         type="file"
                         className="profilePicUpload"
                         id="hospitalProfilePicUpload"
-                        accept=".png, .jpg, .jpeg, .webp, .svg"
+                        accept=".png,.jpg,.jpeg,.webp"
                         onChange={(e) => {
                           const f = e.target.files?.[0];
                           if (f) {

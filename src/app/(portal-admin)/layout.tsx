@@ -214,6 +214,31 @@ export default function PortalAdminLayout({
           color: #ffffff !important;
           background-color: #7367f0;
         }
+        /* Mobile hamburger drawer overlay stacking & prevent input zoom */
+        @media only screen and (max-width: 1199px) {
+          .body-overlay.active {
+            z-index: 1040 !important;
+          }
+          .sidebar.active {
+            z-index: 1050 !important;
+          }
+          .header.active {
+            z-index: 1055 !important;
+          }
+        }
+        html, body {
+          touch-action: manipulation;
+        }
+        @media only screen and (max-width: 991px) {
+          input,
+          textarea,
+          select,
+          .form--control,
+          .form-control,
+          .nice-select {
+            font-size: 16px !important;
+          }
+        }
       `}</style>
       {children}
     </>

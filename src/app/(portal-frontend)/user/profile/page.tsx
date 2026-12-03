@@ -52,7 +52,9 @@ export default function UserProfilePage() {
         setCity(u.address?.city || "");
         setZipCode(u.address?.zip || "");
         setAddress(u.address?.address || "");
-        if (u.image) {
+        if (u.image_url) {
+          setAvatarPreview(u.image_url);
+        } else if (u.image) {
           setAvatarPreview(
             u.image.startsWith("http") || u.image.startsWith("/")
               ? u.image
@@ -88,6 +90,10 @@ export default function UserProfilePage() {
         toast.error(json?.message?.error?.[0] || "Update failed.");
         return;
       }
+      if (json?.data?.image_url) {
+        setAvatarPreview(json.data.image_url);
+      }
+      setImageFile(null);
       toast.success("Profile updated successfully!");
       router.refresh();
     } finally {
@@ -164,7 +170,10 @@ export default function UserProfilePage() {
                     <div className="avatar-preview">
                       <div
                         className="profilePicPreview bg_img"
-                        style={{ backgroundImage: `url(${avatarPreview})` }}
+                        style={{
+                          backgroundImage: `url(${avatarPreview})`,
+                          backgroundPosition: "center",
+                        }}
                       />
                     </div>
                     <div className="avatar-edit">
@@ -172,7 +181,7 @@ export default function UserProfilePage() {
                         type="file"
                         className="profilePicUpload"
                         id="profilePicUpload2"
-                        accept=".png, .jpg, .jpeg, .webp, .svg"
+                        accept=".png,.jpg,.jpeg,.webp"
                         onChange={(e) => {
                           const f = e.target.files?.[0];
                           if (f) {

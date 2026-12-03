@@ -34,7 +34,13 @@ export async function GET(
   if (action === "me") {
     const admin = await getAuthenticatedAdmin(req);
     if (!admin) return apiError("Unauthenticated", null, 401);
-    return apiSuccess("Authenticated", { admin });
+    const plain = admin.toObject();
+    return apiSuccess("Authenticated", {
+      admin: {
+        ...plain,
+        image_url: getPublicAssetUrl(admin.image, "admin-profile"),
+      },
+    });
   }
   if (action === "2fa-info") {
     const admin = await getAuthenticatedAdmin(req);

@@ -41,7 +41,7 @@ import {
 } from "@/lib/constants";
 import { calculateMoneyOutCharges } from "@/lib/payments";
 import { processDynamicFormSubmission } from "@/lib/validators/dynamic-fields";
-import { uploadFileToStorage } from "@/lib/storage/r2";
+import { getPublicAssetUrl, uploadFileToStorage } from "@/lib/storage/r2";
 import { broadcastSupportMessage } from "@/lib/realtime/pusher";
 
 export async function GET(
@@ -787,17 +787,28 @@ export async function POST(
     };
     const file = fd.get("image");
     if (file instanceof File && file.size > 0) {
-      const up = await uploadFileToStorage({
-        buffer: Buffer.from(await file.arrayBuffer()),
-        originalName: file.name,
-        mimeType: file.type,
-        category: "hospital-profile",
-        oldKey: hospital.image,
-      });
-      hospital.image = up.key;
+      try {
+        const up = await uploadFileToStorage({
+          buffer: Buffer.from(await file.arrayBuffer()),
+          originalName: file.name,
+          mimeType: file.type,
+          category: "hospital-profile",
+          oldKey: hospital.image,
+        });
+        hospital.image = up.key;
+      } catch (err) {
+        return apiError(
+          err instanceof Error ? err.message : "Invalid profile image.",
+          null,
+          422
+        );
+      }
     }
     await hospital.save();
-    return apiSuccess("Hospital profile updated!", { hospital });
+    return apiSuccess("Hospital profile updated!", {
+      hospital,
+      image_url: getPublicAssetUrl(hospital.image, "hospital-profile"),
+    });
   }
 
   if (resource === "password") {
