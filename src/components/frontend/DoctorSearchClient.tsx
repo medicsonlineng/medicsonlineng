@@ -1,0 +1,195 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import { useI18n } from "@/components/shared/I18nContext";
+
+export interface SearchHospital {
+  _id: string;
+  hospital_name: string;
+  branches: Array<{
+    _id: string;
+    name: string;
+    departments: Array<{ _id: string; name: string }>;
+  }>;
+}
+
+export interface DoctorCardItem {
+  _id: string;
+  slug: string;
+  name: string;
+  title: string;
+  qualification: string;
+  specialty: string;
+  fees: number;
+  imageUrl: string;
+}
+
+export default function DoctorSearchClient({
+  hospitals,
+  doctors,
+  initialFilters,
+  basePath = "/find-doctor",
+}: {
+  hospitals: SearchHospital[];
+  doctors: DoctorCardItem[];
+  initialFilters: { hospital?: string; branch?: string; department?: string; name?: string };
+  basePath?: string;
+}) {
+  const router = useRouter();
+  const { t } = useI18n();
+  const [hospitalId, setHospitalId] = useState(initialFilters.hospital || "");
+  const [branchId, setBranchId] = useState(initialFilters.branch || "");
+  const [departmentId, setDepartmentId] = useState(initialFilters.department || "");
+  const [name, setName] = useState(initialFilters.name || "");
+
+  const branches = useMemo(() => {
+    const h = hospitals.find((item) => item._id === hospitalId);
+    return h?.branches || [];
+  }, [hospitals, hospitalId]);
+
+  const departments = useMemo(() => {
+    const b = branches.find((item) => item._id === branchId);
+    return b?.departments || [];
+  }, [branches, branchId]);
+
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const qs = new URLSearchParams();
+    if (hospitalId) qs.set("hospital", hospitalId);
+    if (branchId) qs.set("branch", branchId);
+    if (departmentId) qs.set("department", departmentId);
+    if (name.trim()) qs.set("name", name.trim());
+    router.push(`${basePath}${qs.toString() ? `?${qs.toString()}` : ""}`);
+  };
+
+  return (
+    <>
+      <section className="find-parlour-section">
+        <div className="banner-flotting-section pt-5">
+          <div className="container">
+            <div className="banner-flotting-item">
+              <form className="banner-flotting-item-form" onSubmit={handleSearch}>
+                <div className="flotting-item-inputdata">
+                  <div className="form-group">
+                    <select
+                      className="form--control select2-basic"
+                      name="hospital"
+                      id="hospitalSelect"
+                      value={hospitalId}
+                      onChange={(e) => {
+                        setHospitalId(e.target.value);
+                        setBranchId("");
+                        setDepartmentId("");
+                      }}
+                    >
+                      <option value="">{t("Select Hospital")}</option>
+                      {hospitals.map((h) => (
+                        <option key={h._id} value={h._id}>
+                          {h.hospital_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-group">
+                    <select
+                      className="form--control select2-basic"
+                      name="branch"
+                      id="branchSelect"
+                      value={branchId}
+                      onChange={(e) => {
+                        setBranchId(e.target.value);
+                        setDepartmentId("");
+                      }}
+                    >
+                      <option value="">{t("Select Branch")}</option>
+                      {branches.map((b) => (
+                        <option key={b._id} value={b._id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-group">
+                    <select
+                      className="form--control select2-basic"
+                      name="department"
+                      id="departmentSelect"
+                      value={departmentId}
+                      onChange={(e) => setDepartmentId(e.target.value)}
+                    >
+                      <option value="">{t("Select Department")}</option>
+                      {departments.map((d) => (
+                        <option key={d._id} value={d._id}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-group dr-name">
+                    <input
+                      type="text"
+                      className="form--control"
+                      name="name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder={t("Doctor Name")}
+                      spellCheck={false}
+                    />
+                    <i className="fas fa-user" />
+                  </div>
+                </div>
+                <div className="form-group pt-3">
+                  <button type="submit" className="btn--base search-btn w-100">
+                    <i className="fas fa-search me-1" /> {t("Search")}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="doctor-list-section pt-60 pb-80">
+        <div className="container">
+          <div className="row justify-content-center mb-20-none">
+            {doctors.length === 0 ? (
+              <div className="col-xl-8">
+                <div className="alert alert-primary alert-section-bg text-center">
+                  {t("No Record Found!")}
+                </div>
+              </div>
+            ) : (
+              doctors.map((dr) => (
+                <div key={dr._id} className="col-lg-6 col-md-10 mb-20">
+                  <div className="doctor-card">
+                    <div className="doctor-thumb">
+                      <img src={dr.imageUrl} alt="doctor-img" />
+                    </div>
+                    <div className="doctor-details">
+                      <h4 className="title">
+                        <i className="las la-user" /> {dr.name}
+                      </h4>
+                      <p>{dr.title}</p>
+                      <strong>{dr.qualification}</strong>
+                      <p>{`{ ${dr.specialty} }`}</p>
+                      <div className="booking-btn">
+                        <Link href={`/get-service/${dr.slug}`} className="btn--base btn">
+                          {t("Book Now")}
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}

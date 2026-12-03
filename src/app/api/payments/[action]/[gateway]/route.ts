@@ -1,0 +1,256 @@
+import { NextRequest, NextResponse } from "next/server";
+import { connectDB } from "@/lib/db/mongoose";
+import {
+  CryptoTransaction,
+  DoctorBooking,
+  HospitalWallet,
+  PaymentGateway,
+  TemporaryData,
+} from "@/lib/models";
+import {
+  apiError,
+  apiSuccess,
+  extractClientDevice,
+} from "@/lib/auth/helpers";
+import {
+  finalizeOnlineDoctorBooking,
+  getCredentialValue,
+  verifyPerfectMoneyV2Hash,
+  verifyRazorpaySignature,
+} from "@/lib/payments";
+import { PaymentGatewayConst } from "@/lib/constants";
+
+async function parseRequestParams(req: NextRequest): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  req.nextUrl.searchParams.forEach((v, k) => {
+    out[k] = v;
+  });
+  if (req.method === "POST") {
+    const ct = req.headers.get("content-type") || "";
+    if (ct.includes("application/json")) {
+      const j = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(j)) out[k] = typeof v === "string" ? v : JSON.stringify(v);
+    } else if (ct.includes("application/x-www-form-urlencoded") || ct.includes("multipart/form-data")) {
+      const fd = await req.formData().catch(() => null);
+      if (fd) {
+        fd.forEach((v, k) => {
+          out[k] = String(v);
+        });
+      }
+    }
+  }
+  return out;
+}
+
+async function handlePaymentAction(
+  req: NextRequest,
+  context: { params: Promise<{ action: string; gateway: string }> }
+) {
+  const { action, gateway } = await context.params;
+  await connectDB();
+  const params = await parseRequestParams(req);
+  const token = params.token || params.tx_ref || params.tran_id || params.PAYMENT_ID || params.order_id || "";
+  const isApp = params["r-source"] === "APP";
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+
+  // 1. Cancel handler
+  if (action === "cancel") {
+    if (token) await TemporaryData.deleteOne({ identifier: token });
+    if (isApp) return apiError("Payment canceled.", null, 400);
+    return NextResponse.redirect(`${appUrl}/find-doctor?payment=canceled`);
+  }
+
+  // 2. Paystack dedicated callback verification (/api/payments/paystack/callback)
+  if (action === "paystack" && gateway === "callback") {
+    const reference = params.reference || params.trxref || "";
+    const gwDoc = await PaymentGateway.findOne({ alias: PaymentGatewayConst.PAYSTACK });
+    if (!gwDoc) return apiError("Paystack gateway missing.", null, 404);
+    const secretKey = getCredentialValue(gwDoc, ["secret_key", "secret-key"]);
+    const verifyRes = await fetch(
+      `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
+      { headers: { Authorization: `Bearer ${secretKey}` } }
+    );
+    const verifyJson = (await verifyRes.json()) as {
+      status?: boolean;
+      data?: { status?: string };
+    };
+    if (!verifyJson.status || verifyJson.data?.status !== "success") {
+      if (isApp) return apiError("Paystack verification failed.", null, 400);
+      return NextResponse.redirect(`${appUrl}/find-doctor?payment=failed`);
+    }
+    const booking = await finalizeOnlineDoctorBooking({
+      token,
+      gatewayResponse: verifyJson as unknown as Record<string, unknown>,
+      device: extractClientDevice(req),
+      creditWalletNow: true,
+    });
+    if (isApp) return apiSuccess("Payment successful!", { booking });
+    return NextResponse.redirect(`${appUrl}/user/my-booking?payment=success`);
+  }
+
+  // 3. Server-to-Server Webhook / IPN (/api/payments/callback/[gateway])
+  if (action === "callback") {
+    if (gateway === PaymentGatewayConst.TATUM) {
+      await CryptoTransaction.create({
+        sender_address: params.counterAddress || "",
+        receiver_address: params.address || "",
+        amount: params.amount || "0",
+        asset: params.asset || "",
+        block_number: params.blockNumber || "",
+        txn_hash: params.txId || "",
+        chain: params.chain || "",
+        callback_response: JSON.stringify(params),
+        status: PaymentGatewayConst.NOT_USED,
+      });
+      return apiSuccess("Tatum webhook recorded.");
+    }
+
+    if (gateway === PaymentGatewayConst.COIN_GATE && params.status === "paid" && token) {
+      const existing = await DoctorBooking.findOne({ callback_ref: token });
+      if (existing && existing.status !== PaymentGatewayConst.STATUS_SUCCESS) {
+        existing.status = PaymentGatewayConst.STATUS_SUCCESS;
+        await existing.save();
+        if (existing.hospital_id) {
+          await HospitalWallet.findOneAndUpdate(
+            { hospital_id: existing.hospital_id },
+            { $inc: { balance: existing.price } }
+          );
+        }
+      }
+      return apiSuccess("CoinGate IPN processed.");
+    }
+
+    if (gateway === PaymentGatewayConst.PERFECT_MONEY) {
+      const gwDoc = await PaymentGateway.findOne({ alias: PaymentGatewayConst.PERFECT_MONEY });
+      if (gwDoc) {
+        const passphrase = getCredentialValue(gwDoc, ["passphrase", "alternate_passphrase"]);
+        const ok = verifyPerfectMoneyV2Hash({
+          paymentId: params.PAYMENT_ID || "",
+          payeeAccount: params.PAYEE_ACCOUNT || "",
+          paymentAmount: params.PAYMENT_AMOUNT || "",
+          paymentUnits: params.PAYMENT_UNITS || "",
+          paymentBatchNum: params.PAYMENT_BATCH_NUM || "",
+          payerAccount: params.PAYER_ACCOUNT || "",
+          passphrase,
+          timestampGmt: params.TIMESTAMPGMT || "",
+          receivedHash: params.V2_HASH || "",
+        });
+        if (ok && token) {
+          await finalizeOnlineDoctorBooking({
+            token,
+            gatewayResponse: params,
+            creditWalletNow: true,
+          });
+        }
+      }
+      return apiSuccess("Perfect Money IPN handled.");
+    }
+
+    if (gateway === PaymentGatewayConst.SSLCOMMERZ && params.status === "VALID" && token) {
+      await finalizeOnlineDoctorBooking({ token, gatewayResponse: params, creditWalletNow: true }).catch(() => {});
+      return apiSuccess("SSLCommerz IPN handled.");
+    }
+
+    return apiSuccess("Webhook acknowledged.");
+  }
+
+  // 4. Success redirect return (/api/payments/success/[gateway])
+  if (action === "success") {
+    try {
+      const tempData = await TemporaryData.findOne({ identifier: token });
+      if (!tempData) {
+        const existing = await DoctorBooking.findOne({ callback_ref: token });
+        if (existing) {
+          if (isApp) return apiSuccess("Payment already confirmed.", { booking: existing });
+          return NextResponse.redirect(`${appUrl}/user/my-booking?payment=success`);
+        }
+        throw new Error("Payment session expired.");
+      }
+
+      const gwDoc = await PaymentGateway.findOne({ alias: gateway });
+      if (!gwDoc) throw new Error("Payment gateway not found.");
+
+      // Gateway-specific return validation
+      if (gateway === PaymentGatewayConst.FLUTTERWAVE && params.status === "cancelled") {
+        await TemporaryData.deleteOne({ _id: tempData._id });
+        if (isApp) return apiError("Payment cancelled.", null, 400);
+        return NextResponse.redirect(`${appUrl}/find-doctor?payment=canceled`);
+      }
+
+      if (gateway === PaymentGatewayConst.RAZORPAY) {
+        const secretKey = getCredentialValue(gwDoc, ["secret_key", "secret-key"]);
+        const validSig = verifyRazorpaySignature(
+          params.razorpay_order_id || "",
+          params.razorpay_payment_id || "",
+          secretKey,
+          params.razorpay_signature || ""
+        );
+        if (!validSig) throw new Error("Razorpay signature verification failed.");
+      }
+
+      if (gateway === PaymentGatewayConst.PAYPAL) {
+        const orderId =
+          params.token && params.PayerID
+            ? String((tempData.data as Record<string, { order_id?: string }>)?.response?.order_id || "")
+            : "";
+        if (orderId) {
+          const clientId = getCredentialValue(gwDoc, ["client_id", "client-id"]);
+          const clientSecret = getCredentialValue(gwDoc, ["client_secret", "secret_id", "secret-id"]);
+          const base =
+            gwDoc.env === PaymentGatewayConst.ENV_PRODUCTION
+              ? "https://api-m.paypal.com"
+              : "https://api-m.sandbox.paypal.com";
+          const authRes = await fetch(`${base}/v1/oauth2/token`, {
+            method: "POST",
+            headers: {
+              Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`,
+              "Content-Type": "application/x-www-form-urlencoded",
+            },
+            body: "grant_type=client_credentials",
+          });
+          const authJson = (await authRes.json()) as { access_token?: string };
+          if (authJson.access_token) {
+            await fetch(`${base}/v2/checkout/orders/${orderId}/capture`, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${authJson.access_token}`,
+                "Content-Type": "application/json",
+              },
+            });
+          }
+        }
+      }
+
+      const creditNow = gateway !== PaymentGatewayConst.COIN_GATE;
+      const booking = await finalizeOnlineDoctorBooking({
+        token,
+        gatewayResponse: params,
+        device: extractClientDevice(req),
+        creditWalletNow: creditNow,
+      });
+
+      if (isApp) return apiSuccess("Payment completed successfully!", { booking });
+      return NextResponse.redirect(`${appUrl}/user/my-booking?payment=success`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Payment verification failed.";
+      if (isApp) return apiError(msg, null, 400);
+      return NextResponse.redirect(`${appUrl}/find-doctor?payment=error&msg=${encodeURIComponent(msg)}`);
+    }
+  }
+
+  return apiError("Unsupported payment action.", null, 404);
+}
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ action: string; gateway: string }> }
+) {
+  return handlePaymentAction(req, context);
+}
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ action: string; gateway: string }> }
+) {
+  return handlePaymentAction(req, context);
+}

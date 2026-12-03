@@ -1,0 +1,16 @@
+import { getBasicSettings } from "@/lib/data/site-data";
+import { PortalLoginRegisterClient } from "@/components/frontend/AuthPortalClient";
+
+export const dynamic = "force-dynamic";
+
+export default async function UserLoginPage() {
+  const settings = await getBasicSettings();
+  return (
+    <PortalLoginRegisterClient
+      portal="user"
+      initialTab="login"
+      registrationEnabled={Boolean(settings.user_registration)}
+      agreePolicy={Boolean(settings.agree_policy)}
+    />
+  );
+}

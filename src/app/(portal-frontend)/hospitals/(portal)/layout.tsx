@@ -1,0 +1,95 @@
+import { redirect } from "next/navigation";
+import {
+  generateOtpCode,
+  generateRandomToken,
+  getAuthenticatedHospital,
+} from "@/lib/auth/helpers";
+import { getBasicSettings } from "@/lib/data/site-data";
+import { getPublicAssetUrl } from "@/lib/storage/r2";
+import { DoctorBooking, HospitalAuthorization } from "@/lib/models";
+import { renderOtpEmailHtml, sendEmail } from "@/lib/mail/mailer";
+import PortalDashboardShell from "@/components/shared/PortalDashboardShell";
+
+export const dynamic = "force-dynamic";
+
+const HOSPITAL_NAV = [
+  { href: "/hospitals/dashboard", label: "Dashboard", icon: "las la-tachometer-alt" },
+  { href: "/hospitals/booking-request", label: "Booking Request", icon: "las la-calendar-check" },
+  { href: "/hospitals/home-service-request", label: "Home Service Request", icon: "las la-ambulance" },
+  { href: "/hospitals/withdraw-money", label: "Withdraw Money", icon: "las la-hand-holding-usd" },
+  { href: "/hospitals/department", label: "Hospital Department", icon: "las la-building" },
+  { href: "/hospitals/branch", label: "Hospital Branch", icon: "las la-code-branch" },
+  { href: "/hospitals/doctor", label: "Manage Doctor", icon: "las la-user-md" },
+  { href: "/hospitals/investigation", label: "Investigation", icon: "las la-vials" },
+  { href: "/hospitals/health-package", label: "Health Package", icon: "las la-notes-medical" },
+  { href: "/hospitals/authorize/kyc", label: "KYC Verification", icon: "las la-id-card" },
+  { href: "/hospitals/security/google-2fa", label: "2FA", icon: "las la-shield-alt" },
+];
+
+export default async function HospitalPortalLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const hospital = await getAuthenticatedHospital();
+  if (!hospital) redirect("/hospitals/login");
+
+  const [settings, recentBookings] = await Promise.all([
+    getBasicSettings(),
+    DoctorBooking.find({ hospital_id: hospital._id })
+      .sort({ createdAt: -1 })
+      .limit(8)
+      .lean(),
+  ]);
+
+  if (settings.hospital_email_verification && !hospital.email_verified) {
+    let authRec = await HospitalAuthorization.findOne({ hospital_id: hospital._id }).sort({ createdAt: -1 });
+    if (!authRec) {
+      const code = generateOtpCode(6);
+      const token = generateRandomToken(80);
+      authRec = await HospitalAuthorization.create({ hospital_id: hospital._id, code, token });
+      await sendEmail({
+        to: hospital.email,
+        subject: "Verify Hospital Email Address",
+        html: renderOtpEmailHtml({
+          siteName: settings.hospital_site_name,
+          recipientName: hospital.hospital_name,
+          title: "Use this 6-digit code to verify your hospital email:",
+          code,
+        }),
+      });
+    }
+    redirect(`/hospitals/authorize/mail/${authRec.token}`);
+  }
+
+  const hPrimary = settings.hospital_base_color || "#7A5FFF";
+  const hSecondary = settings.hospital_secondary_color || "#552DD3";
+
+  return (
+    <>
+      <style>{`
+        :root {
+          --primary-color: ${hPrimary};
+          --secondary-color: ${hSecondary};
+        }
+      `}</style>
+      <PortalDashboardShell
+        portal="hospital"
+        logoUrl={getPublicAssetUrl(settings.hospital_site_logo, "image-assets")}
+        avatarUrl={getPublicAssetUrl(hospital.image, "hospital-profile")}
+        profileHref="/hospitals/profile"
+        supportHref="/hospitals/support-ticket"
+        supportHeading="Help Center?"
+        navItems={HOSPITAL_NAV}
+        notifications={recentBookings.map((b) => ({
+          _id: b._id.toString(),
+          title: "Booking Request",
+          subtitle: `${b.trx_id} - ${b.date}`,
+          time: new Date(b.createdAt).toLocaleDateString(),
+        }))}
+      >
+        {children}
+      </PortalDashboardShell>
+    </>
+  );
+}

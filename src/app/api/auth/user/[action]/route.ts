@@ -1,0 +1,362 @@
+import { NextRequest } from "next/server";
+import { connectDB } from "@/lib/db/mongoose";
+import {
+  User,
+  UserAuthorization,
+  UserPasswordReset,
+} from "@/lib/models";
+import {
+  apiError,
+  apiSuccess,
+  checkDemoAppMode,
+  generateOtpCode,
+  generateRandomToken,
+  generateTwoFactorQrSvg,
+  generateTwoFactorSecret,
+  generateUniqueUsername,
+  getAuthenticatedUser,
+  hashPassword,
+  recordLoginLog,
+  validatePasswordStrength,
+  verifyPassword,
+  verifyTwoFactorCode,
+} from "@/lib/auth/helpers";
+import { clearSessionCookie, setSessionCookie } from "@/lib/auth/session";
+import { getBasicSettings } from "@/lib/data/site-data";
+import { renderOtpEmailHtml, sendEmail } from "@/lib/mail/mailer";
+import { GlobalConst } from "@/lib/constants";
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ action: string }> }
+) {
+  const { action } = await context.params;
+  if (action === "me") {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return apiError("Unauthenticated", null, 401);
+    return apiSuccess("Authenticated", { user });
+  }
+  if (action === "2fa-info") {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return apiError("Unauthenticated", null, 401);
+    if (!user.two_factor_secret) {
+      user.two_factor_secret = generateTwoFactorSecret();
+      await user.save();
+    }
+    const qr = await generateTwoFactorQrSvg({
+      email: user.email,
+      secret: user.two_factor_secret,
+    });
+    return apiSuccess("2FA info fetched", {
+      secret: user.two_factor_secret,
+      status: user.two_factor_status,
+      qrSvg: qr.qrSvg,
+      qrDataUrl: qr.qrDataUrl,
+    });
+  }
+  return apiError("Unsupported GET action", null, 404);
+}
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ action: string }> }
+) {
+  const { action } = await context.params;
+  await connectDB();
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const settings = await getBasicSettings();
+
+  if (action === "login") {
+    const credentials = String(body.credentials || body.email || "").trim().toLowerCase();
+    const password = String(body.password || "");
+    if (!credentials || !password) {
+      return apiError("Email/username and password are required.", null, 422);
+    }
+    const user = await User.findOne({
+      $or: [{ email: credentials }, { username: credentials }],
+      deleted_at: null,
+    }).select("+password");
+    if (!user) return apiError("Invalid credentials.", null, 401);
+    if (!user.status) return apiError("Your account has been suspended.", null, 403);
+    const valid = await verifyPassword(password, user.password);
+    if (!valid) return apiError("Invalid credentials.", null, 401);
+
+    user.two_factor_verified = false;
+    await user.save();
+    await recordLoginLog("user", user._id.toString(), req);
+    await setSessionCookie("user", {
+      id: user._id.toString(),
+      guard: "user",
+      email: user.email,
+      username: user.username,
+      twoFactorPassed: !user.two_factor_status,
+    });
+
+    if (settings.email_verification && !user.email_verified) {
+      const code = generateOtpCode(6);
+      const token = generateRandomToken(80);
+      await UserAuthorization.deleteMany({ user_id: user._id });
+      await UserAuthorization.create({ user_id: user._id, code, token });
+      await sendEmail({
+        to: user.email,
+        subject: "Verify Your Email Address",
+        html: renderOtpEmailHtml({
+          siteName: settings.site_name,
+          recipientName: user.firstname,
+          title: "Use the 6-digit code below to verify your email address:",
+          code,
+        }),
+      });
+      return apiSuccess("Verification required.", {
+        redirect: `/authorize/mail/${token}`,
+        requiresEmailVerify: true,
+      });
+    }
+
+    if (user.two_factor_status) {
+      return apiSuccess("2FA verification required.", {
+        redirect: "/authorize/google-2fa",
+        requires2FA: true,
+      });
+    }
+
+    return apiSuccess("Login successful!", {
+      redirect: "/user/dashboard",
+      user: {
+        id: user._id.toString(),
+        firstname: user.firstname,
+        lastname: user.lastname,
+        email: user.email,
+        username: user.username,
+      },
+    });
+  }
+
+  if (action === "register") {
+    if (!settings.user_registration) {
+      return apiError("User registration is currently disabled.", null, 403);
+    }
+    const firstname = String(body.firstname || "").trim();
+    const lastname = String(body.lastname || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
+    const password = String(body.password || "");
+    const agree = Boolean(body.agree);
+
+    if (!firstname || !email || !password) {
+      return apiError("First name, email, and password are required.", null, 422);
+    }
+    if (settings.agree_policy && !agree) {
+      return apiError("You must agree to the Terms & Privacy Policy.", null, 422);
+    }
+    const pwErr = validatePasswordStrength(password, Boolean(settings.secure_password));
+    if (pwErr) return apiError(pwErr, null, 422);
+
+    const existing = await User.findOne({ email });
+    if (existing) return apiError("Email address is already registered.", null, 422);
+
+    const username = await generateUniqueUsername(`${firstname}${lastname}`, "user");
+    const user = await User.create({
+      firstname,
+      lastname,
+      username,
+      email,
+      password: await hashPassword(password),
+      status: true,
+      email_verified: !settings.email_verification,
+      sms_verified: true,
+      two_factor_verified: false,
+      two_factor_status: false,
+    });
+
+    await recordLoginLog("user", user._id.toString(), req);
+    await setSessionCookie("user", {
+      id: user._id.toString(),
+      guard: "user",
+      email: user.email,
+      username: user.username,
+      twoFactorPassed: true,
+    });
+
+    if (settings.email_verification) {
+      const code = generateOtpCode(6);
+      const token = generateRandomToken(80);
+      await UserAuthorization.create({ user_id: user._id, code, token });
+      await sendEmail({
+        to: user.email,
+        subject: "Verify Your Email Address",
+        html: renderOtpEmailHtml({
+          siteName: settings.site_name,
+          recipientName: user.firstname,
+          title: "Use the 6-digit verification code below to activate your account:",
+          code,
+        }),
+      });
+      return apiSuccess("Registration successful! Please verify your email.", {
+        redirect: `/authorize/mail/${token}`,
+      });
+    }
+
+    return apiSuccess("Registration successful!", {
+      redirect: "/user/dashboard",
+    });
+  }
+
+  if (action === "logout") {
+    await clearSessionCookie("user");
+    return apiSuccess("Logged out successfully.", { redirect: "/login" });
+  }
+
+  if (action === "forgot-send") {
+    const credentials = String(body.credentials || body.email || "").trim().toLowerCase();
+    const user = await User.findOne({
+      $or: [{ email: credentials }, { username: credentials }],
+    });
+    if (!user) return apiError("No account found with that email or username.", null, 404);
+    const code = generateOtpCode(6);
+    const token = generateRandomToken(80);
+    await UserPasswordReset.deleteMany({ user_id: user._id });
+    await UserPasswordReset.create({ user_id: user._id, email: user.email, code, token });
+    await sendEmail({
+      to: user.email,
+      subject: "Password Reset Code",
+      html: renderOtpEmailHtml({
+        siteName: settings.site_name,
+        recipientName: user.firstname,
+        title: "Use this 6-digit code to reset your password:",
+        code,
+      }),
+    });
+    return apiSuccess("Verification code sent to your email.", {
+      token,
+      redirect: `/password/forgot/verify/${token}`,
+    });
+  }
+
+  if (action === "forgot-verify") {
+    const token = String(body.token || "");
+    const code = Number(String(body.code || "").replace(/\s+/g, ""));
+    const rec = await UserPasswordReset.findOne({ token });
+    if (!rec) return apiError("Invalid or expired reset token.", null, 400);
+    const expMs = (settings.otp_exp_seconds || GlobalConst.DEFAULT_TOKEN_EXP_SEC) * 1000;
+    if (Date.now() - rec.createdAt.getTime() > expMs) {
+      await UserPasswordReset.deleteOne({ _id: rec._id });
+      return apiError("Verification code expired. Please request a new one.", null, 400);
+    }
+    if (rec.code !== code) return apiError("Invalid verification code.", null, 400);
+    return apiSuccess("Code verified.", {
+      token,
+      redirect: `/password/forgot/reset/${token}`,
+    });
+  }
+
+  if (action === "forgot-resend") {
+    const token = String(body.token || "");
+    const rec = await UserPasswordReset.findOne({ token }).populate("user_id");
+    if (!rec) return apiError("Invalid reset session.", null, 400);
+    if (Date.now() - rec.updatedAt.getTime() < GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60_000) {
+      return apiError("Please wait 1 minute before requesting a new code.", null, 429);
+    }
+    rec.code = generateOtpCode(6);
+    await rec.save();
+    await sendEmail({
+      to: rec.email || "",
+      subject: "Password Reset Code (Resent)",
+      html: renderOtpEmailHtml({
+        siteName: settings.site_name,
+        recipientName: "Patient",
+        title: "Your new 6-digit password reset code:",
+        code: rec.code,
+      }),
+    });
+    return apiSuccess("A new verification code has been sent.");
+  }
+
+  if (action === "forgot-reset") {
+    const token = String(body.token || "");
+    const password = String(body.password || "");
+    const passwordConfirmation = String(body.password_confirmation || "");
+    if (password !== passwordConfirmation) {
+      return apiError("Passwords do not match.", null, 422);
+    }
+    const pwErr = validatePasswordStrength(password, Boolean(settings.secure_password));
+    if (pwErr) return apiError(pwErr, null, 422);
+    const rec = await UserPasswordReset.findOne({ token });
+    if (!rec) return apiError("Invalid or expired reset token.", null, 400);
+    await User.findByIdAndUpdate(rec.user_id, { password: await hashPassword(password) });
+    await UserPasswordReset.deleteMany({ user_id: rec.user_id });
+    return apiSuccess("Password reset successfully! Please log in.", { redirect: "/login" });
+  }
+
+  if (action === "mail-verify") {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return apiError("Unauthenticated", null, 401);
+    const token = String(body.token || "");
+    const code = Number(String(body.code || "").replace(/\s+/g, ""));
+    const rec = await UserAuthorization.findOne({ token, user_id: user._id });
+    if (!rec || rec.code !== code) return apiError("Invalid verification code.", null, 400);
+    user.email_verified = true;
+    user.email_verified_at = new Date();
+    await user.save();
+    await UserAuthorization.deleteMany({ user_id: user._id });
+    return apiSuccess("Email verified successfully!", { redirect: "/user/dashboard" });
+  }
+
+  if (action === "mail-resend") {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return apiError("Unauthenticated", null, 401);
+    const token = String(body.token || "");
+    const rec = await UserAuthorization.findOne({ token, user_id: user._id });
+    if (!rec) return apiError("Invalid authorization token.", null, 400);
+    rec.code = generateOtpCode(6);
+    await rec.save();
+    await sendEmail({
+      to: user.email,
+      subject: "Verify Your Email Address",
+      html: renderOtpEmailHtml({
+        siteName: settings.site_name,
+        recipientName: user.firstname,
+        title: "Your resent 6-digit email verification code:",
+        code: rec.code,
+      }),
+    });
+    return apiSuccess("Verification code resent.");
+  }
+
+  if (action === "2fa-verify") {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return apiError("Unauthenticated", null, 401);
+    const code = String(body.code || "").trim();
+    if (!user.two_factor_secret || !verifyTwoFactorCode(user.two_factor_secret, code)) {
+      return apiError("Invalid 2FA verification code.", null, 400);
+    }
+    user.two_factor_verified = true;
+    await user.save();
+    await setSessionCookie("user", {
+      id: user._id.toString(),
+      guard: "user",
+      email: user.email,
+      username: user.username,
+      twoFactorPassed: true,
+    });
+    return apiSuccess("2FA verified successfully!", { redirect: "/user/dashboard" });
+  }
+
+  if (action === "2fa-toggle") {
+    const demoErr = checkDemoAppMode();
+    if (demoErr) return demoErr;
+    const user = await getAuthenticatedUser(req);
+    if (!user) return apiError("Unauthenticated", null, 401);
+    if (!user.two_factor_secret) {
+      user.two_factor_secret = generateTwoFactorSecret();
+    }
+    user.two_factor_status = !user.two_factor_status;
+    user.two_factor_verified = true;
+    await user.save();
+    return apiSuccess(
+      user.two_factor_status ? "Google 2FA enabled." : "Google 2FA disabled.",
+      { two_factor_status: user.two_factor_status }
+    );
+  }
+
+  return apiError("Unsupported user auth action.", null, 404);
+}

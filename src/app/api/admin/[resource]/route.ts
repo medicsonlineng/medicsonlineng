@@ -1,0 +1,1826 @@
+import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
+import ExcelJS from "exceljs";
+import slugify from "slugify";
+import { v4 as uuidv4 } from "uuid";
+import { connectDB, withTransaction } from "@/lib/db/mongoose";
+import {
+  Admin,
+  AdminNotification,
+  AdminRole,
+  AdminRolePermission,
+  AppOnboardScreen,
+  AppSettings,
+  BasicSettings,
+  Blog,
+  BlogCategory,
+  ContactRequest,
+  CryptoAsset,
+  CryptoTransaction,
+  Currency,
+  Doctor,
+  DoctorBooking,
+  Extension,
+  Hospital,
+  HospitalLoginLog,
+  HospitalMailLog,
+  HospitalWallet,
+  Language,
+  PaymentGateway,
+  PaymentGatewayCurrency,
+  PushNotificationRecord,
+  SetupKyc,
+  SetupPage,
+  SetupSeo,
+  SiteSection,
+  Subscribe,
+  SystemMaintenance,
+  Transaction,
+  TransactionSetting,
+  Translation,
+  UsefulLink,
+  User,
+  UserLoginLog,
+  UserMailLog,
+  UserSupportChat,
+  UserSupportTicket,
+} from "@/lib/models";
+import {
+  apiError,
+  apiSuccess,
+  checkAdminPermission,
+  checkDemoAppMode,
+  generateTrxId,
+  getAuthenticatedAdmin,
+  hashPassword,
+  isSuperAdmin,
+  verifyPassword,
+} from "@/lib/auth/helpers";
+import {
+  AdminRoleConst,
+  GlobalConst,
+  LanguageConst,
+  PaymentGatewayConst,
+  SiteSectionConst,
+  SupportTicketConst,
+} from "@/lib/constants";
+import { sendEmail } from "@/lib/mail/mailer";
+import {
+  broadcastSupportMessage,
+  makePusherBeamsUserId,
+  sendChunkedBeamsPush,
+} from "@/lib/realtime/pusher";
+import { getPublicAssetUrl, uploadFileToStorage } from "@/lib/storage/r2";
+import {
+  getPredefinedKeys,
+  getTranslationsMap,
+  writeLangJsonFile,
+} from "@/lib/i18n";
+import { DEFAULT_LANGUAGES } from "@/lib/data/defaults";
+import fs from "node:fs";
+import path from "node:path";
+
+const RESOURCE_PERMISSION_MAP: Record<string, string> = {
+  dashboard: "admin.dashboard",
+  currencies: "admin.currency.index",
+  "trx-settings": "admin.trx.settings.index",
+  "booking-logs": "admin.booking.log.index",
+  "money-out": "admin.money.out.index",
+  users: "admin.users.index",
+  hospitals: "admin.hospitals.index",
+  admins: "admin.admins.index",
+  "web-settings": "admin.web.settings.basic.settings",
+  "image-assets": "admin.web.settings.image.assets",
+  "app-settings": "admin.app.settings.splash.screen",
+  "onboard-screens": "admin.app.settings.onboard.index",
+  languages: "admin.languages.index",
+  "languages-export": "admin.languages.index",
+  maintenance: "admin.system.maintenance.index",
+  "email-config": "admin.setup.email.config",
+  sections: "admin.setup.sections.section",
+  blogs: "admin.setup.sections.section",
+  "setup-pages": "admin.setup.pages.index",
+  extensions: "admin.extensions.index",
+  "useful-links": "admin.useful.links.index",
+  "setup-kyc": "admin.setup.kyc.index",
+  "payment-gateways": "admin.payment.gateway.view",
+  "crypto-assets": "admin.crypto.assets.gateway.index",
+  "push-notifications": "admin.push.notification.config",
+  "contact-messages": "admin.contact.messages.index",
+  "contact-export": "admin.contact.messages.index",
+  subscribers: "admin.subscriber.index",
+  cookie: "admin.cookie.index",
+  "server-info": "admin.server.info.index",
+  "support-tickets": "admin.support.ticket.index",
+};
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ resource: string }> }
+) {
+  const admin = await getAuthenticatedAdmin(req);
+  if (!admin) return apiError("Admin authentication required.", null, 401);
+
+  const { resource } = await context.params;
+  await connectDB();
+
+  const reqPerm = RESOURCE_PERMISSION_MAP[resource];
+  if (reqPerm && !(await checkAdminPermission(admin, reqPerm))) {
+    return apiError("You do not have permission to access this resource.", null, 403);
+  }
+
+  if (resource === "dashboard") {
+    const [
+      usersAll,
+      usersActive,
+      usersUnverified,
+      usersBanned,
+      doctorsAll,
+      doctorsActive,
+      bookings,
+      blogCatsAll,
+      blogCatsActive,
+      blogsAll,
+      blogsActive,
+      ticketsAll,
+      ticketsActive,
+      ticketsPending,
+      notifications,
+    ] = await Promise.all([
+      User.countDocuments({ deleted_at: null }),
+      User.countDocuments({ status: true, deleted_at: null }),
+      User.countDocuments({ email_verified: false, deleted_at: null }),
+      User.countDocuments({ status: false, deleted_at: null }),
+      Doctor.countDocuments(),
+      Doctor.countDocuments({ status: 1 }),
+      DoctorBooking.find()
+        .populate("doctor_id", "name")
+        .sort({ createdAt: -1 })
+        .lean(),
+      BlogCategory.countDocuments(),
+      BlogCategory.countDocuments({ status: true }),
+      Blog.countDocuments(),
+      Blog.countDocuments({ status: true }),
+      UserSupportTicket.countDocuments(),
+      UserSupportTicket.countDocuments({ status: SupportTicketConst.ACTIVE }),
+      UserSupportTicket.countDocuments({ status: SupportTicketConst.PENDING }),
+      AdminNotification.find().sort({ createdAt: -1 }).limit(15).lean(),
+    ]);
+
+    const now = new Date();
+    const thisMonth = now.getMonth();
+    const thisYear = now.getFullYear();
+    const lastMonthDate = new Date(thisYear, thisMonth - 1, 1);
+
+    let totalBookingMoney = 0;
+    let thisMonthMoney = 0;
+    let lastMonthMoney = 0;
+    let totalProfit = 0;
+    let thisMonthProfit = 0;
+    let lastMonthProfit = 0;
+
+    const pendingMonthly = Array(12).fill(0);
+    const completeMonthly = Array(12).fill(0);
+    let confirmedBookings = 0;
+    let pendingBookings = 0;
+
+    for (const b of bookings) {
+      const dt = new Date(b.createdAt);
+      const amt = Number(b.payable_price || 0);
+      const chg = Number(b.total_charge || 0);
+      totalBookingMoney += amt;
+      totalProfit += chg;
+      if (dt.getFullYear() === thisYear && dt.getMonth() === thisMonth) {
+        thisMonthMoney += amt;
+        thisMonthProfit += chg;
+      } else if (
+        dt.getFullYear() === lastMonthDate.getFullYear() &&
+        dt.getMonth() === lastMonthDate.getMonth()
+      ) {
+        lastMonthMoney += amt;
+        lastMonthProfit += chg;
+      }
+      if (b.status === PaymentGatewayConst.STATUS_SUCCESS) {
+        confirmedBookings++;
+        if (dt.getFullYear() === thisYear) completeMonthly[dt.getMonth()]++;
+      } else if (b.status === PaymentGatewayConst.STATUS_PENDING) {
+        pendingBookings++;
+        if (dt.getFullYear() === thisYear) pendingMonthly[dt.getMonth()]++;
+      }
+    }
+
+    return apiSuccess("Admin dashboard loaded", {
+      kpis: {
+        users: { total: usersAll, active: usersActive, unverified: usersUnverified, banned: usersBanned },
+        doctors: { total: doctorsAll, active: doctorsActive, inactive: doctorsAll - doctorsActive },
+        bookings: { total: bookings.length, confirmed: confirmedBookings, pending: pendingBookings },
+        blogCategories: { total: blogCatsAll, active: blogCatsActive, inactive: blogCatsAll - blogCatsActive },
+        blogs: { total: blogsAll, active: blogsActive, inactive: blogsAll - blogsActive },
+        tickets: { total: ticketsAll, active: ticketsActive, pending: ticketsPending },
+        money: { total: totalBookingMoney, thisMonth: thisMonthMoney, lastMonth: lastMonthMoney },
+        profit: { total: totalProfit, thisMonth: thisMonthProfit, lastMonth: lastMonthProfit },
+      },
+      charts: {
+        pendingMonthly,
+        completeMonthly,
+        userAnalytics: [usersActive, usersUnverified, usersBanned, usersAll],
+      },
+      latestBookings: bookings.slice(0, 10),
+      notifications,
+    });
+  }
+
+  if (resource === "currencies") {
+    const q = req.nextUrl.searchParams.get("q") || "";
+    const filter = q
+      ? { $or: [{ name: { $regex: q, $options: "i" } }, { code: { $regex: q, $options: "i" } }] }
+      : {};
+    const currencies = await Currency.find(filter).sort({ default: -1, createdAt: 1 }).lean();
+    return apiSuccess("Currencies loaded", { currencies });
+  }
+
+  if (resource === "trx-settings") {
+    const settings = await TransactionSetting.find().lean();
+    return apiSuccess("Transaction settings loaded", { settings });
+  }
+
+  if (resource === "booking-logs") {
+    const statusParam = req.nextUrl.searchParams.get("status");
+    const trxId = req.nextUrl.searchParams.get("trx_id");
+    if (trxId) {
+      const booking = await DoctorBooking.findOne({ trx_id: trxId })
+        .populate("doctor_id", "name specialty fees")
+        .populate("schedule_id", "from_time to_time day")
+        .populate("user_id", "firstname lastname email username")
+        .populate("hospital_id", "hospital_name email")
+        .lean();
+      if (!booking) return apiError("Booking log not found.", null, 404);
+      return apiSuccess("Booking log details", { booking });
+    }
+    const filter: Record<string, unknown> = {};
+    if (statusParam === "pending") filter.status = PaymentGatewayConst.STATUS_PENDING;
+    if (statusParam === "complete") filter.status = PaymentGatewayConst.STATUS_SUCCESS;
+    if (statusParam === "canceled") filter.status = PaymentGatewayConst.STATUS_REJECTED; // Fixed unified status=4
+    const logs = await DoctorBooking.find(filter)
+      .populate("doctor_id", "name specialty")
+      .populate("user_id", "firstname lastname email")
+      .sort({ createdAt: -1 })
+      .lean();
+    return apiSuccess("Booking logs loaded", { logs });
+  }
+
+  if (resource === "money-out") {
+    const statusParam = req.nextUrl.searchParams.get("status");
+    const id = req.nextUrl.searchParams.get("id");
+    if (id) {
+      const trx = await Transaction.findById(id)
+        .populate("hospital_id", "hospital_name email username")
+        .populate("payment_gateway_currency_id")
+        .lean();
+      if (!trx) return apiError("Withdrawal log not found.", null, 404);
+      return apiSuccess("Withdrawal details", { transaction: trx });
+    }
+    const filter: Record<string, unknown> = { type: PaymentGatewayConst.TYPEWITHDRAW };
+    if (statusParam === "pending") filter.status = PaymentGatewayConst.STATUS_PENDING;
+    if (statusParam === "complete") filter.status = PaymentGatewayConst.STATUS_SUCCESS;
+    if (statusParam === "canceled") filter.status = PaymentGatewayConst.STATUS_REJECTED;
+    const logs = await Transaction.find(filter)
+      .populate("hospital_id", "hospital_name email username")
+      .populate("payment_gateway_currency_id", "name currency_code")
+      .sort({ createdAt: -1 })
+      .lean();
+    return apiSuccess("Money out logs loaded", { logs });
+  }
+
+  if (resource === "users") {
+    const username = req.nextUrl.searchParams.get("username");
+    if (username) {
+      const user = await User.findOne({ username }).lean();
+      if (!user) return apiError("User not found.", null, 404);
+      const [loginLogs, mailLogs, bookingsCount] = await Promise.all([
+        UserLoginLog.find({ user_id: user._id }).sort({ createdAt: -1 }).limit(30).lean(),
+        UserMailLog.find({ user_id: user._id }).sort({ createdAt: -1 }).limit(30).lean(),
+        DoctorBooking.countDocuments({ user_id: user._id }),
+      ]);
+      return apiSuccess("User details loaded", { user, loginLogs, mailLogs, bookingsCount });
+    }
+    const tab = req.nextUrl.searchParams.get("tab") || "all";
+    const q = (req.nextUrl.searchParams.get("q") || "").trim();
+    const filter: Record<string, unknown> = { deleted_at: null };
+    if (tab === "active") filter.status = true;
+    if (tab === "banned") filter.status = false;
+    if (tab === "email-unverified") filter.email_verified = false;
+    if (q) {
+      filter.$or = [
+        { firstname: { $regex: q, $options: "i" } },
+        { lastname: { $regex: q, $options: "i" } },
+        { email: { $regex: q, $options: "i" } },
+        { username: { $regex: q, $options: "i" } },
+      ];
+    }
+    const users = await User.find(filter).sort({ createdAt: -1 }).lean();
+    return apiSuccess("Users loaded", { users });
+  }
+
+  if (resource === "hospitals") {
+    const username = req.nextUrl.searchParams.get("username");
+    if (username) {
+      const hospital = await Hospital.findOne({ username }).lean();
+      if (!hospital) return apiError("Hospital not found.", null, 404);
+      const [wallets, loginLogs, mailLogs] = await Promise.all([
+        HospitalWallet.find({ hospital_id: hospital._id }).populate("currency_id").lean(),
+        HospitalLoginLog.find({ hospital_id: hospital._id }).sort({ createdAt: -1 }).limit(30).lean(),
+        HospitalMailLog.find({ hospital_id: hospital._id }).sort({ createdAt: -1 }).limit(30).lean(),
+      ]);
+      return apiSuccess("Hospital details loaded", { hospital, wallets, loginLogs, mailLogs });
+    }
+    const tab = req.nextUrl.searchParams.get("tab") || "all";
+    const q = (req.nextUrl.searchParams.get("q") || "").trim();
+    const filter: Record<string, unknown> = { deleted_at: null };
+    if (tab === "active") filter.status = true;
+    if (tab === "banned") filter.status = false;
+    if (tab === "email-unverified") filter.email_verified = false;
+    if (tab === "kyc-unverified") filter.kyc_verified = { $ne: GlobalConst.APPROVED };
+    if (q) {
+      filter.$or = [
+        { hospital_name: { $regex: q, $options: "i" } },
+        { email: { $regex: q, $options: "i" } },
+        { username: { $regex: q, $options: "i" } },
+      ];
+    }
+    const hospitals = await Hospital.find(filter).sort({ createdAt: -1 }).lean();
+    return apiSuccess("Hospitals loaded", { hospitals });
+  }
+
+  if (resource === "admins") {
+    const [admins, roles, permissions] = await Promise.all([
+      Admin.find().populate("role_ids", "name").sort({ createdAt: 1 }).lean(),
+      AdminRole.find().sort({ createdAt: 1 }).lean(),
+      AdminRolePermission.find().populate("admin_role_id", "name").lean(),
+    ]);
+    return apiSuccess("Admin care data loaded", { admins, roles, permissions });
+  }
+
+  if (resource === "web-settings") {
+    const [basic, seo] = await Promise.all([
+      BasicSettings.findOne().lean(),
+      SetupSeo.findOne().lean(),
+    ]);
+    return apiSuccess("Web settings loaded", { basic, seo });
+  }
+
+  if (resource === "app-settings") {
+    const [appSettings, screens] = await Promise.all([
+      AppSettings.findOne().lean(),
+      AppOnboardScreen.find().sort({ createdAt: -1 }).lean(),
+    ]);
+    return apiSuccess("App settings loaded", { appSettings, screens });
+  }
+
+  if (resource === "languages") {
+    const code = req.nextUrl.searchParams.get("code")?.toLowerCase().trim();
+    if (code) {
+      const [lang, mergedMessages] = await Promise.all([
+        Language.findOne({ code }).lean(),
+        getTranslationsMap(code),
+      ]);
+      const fallbackLang = DEFAULT_LANGUAGES.find((l) => l.code === code) || null;
+      return apiSuccess("Language info loaded", {
+        language: lang || fallbackLang,
+        messages: mergedMessages,
+        predefinedKeys: getPredefinedKeys(),
+      });
+    }
+    const dbLangs = await Language.find().sort({ createdAt: 1 }).lean();
+    const languages = dbLangs.length > 0 ? dbLangs : DEFAULT_LANGUAGES;
+    return apiSuccess("Languages loaded", { languages });
+  }
+
+  if (resource === "languages-export") {
+    const code = req.nextUrl.searchParams.get("code")?.toLowerCase().trim();
+    const format = (req.nextUrl.searchParams.get("format") || "xlsx").toLowerCase();
+
+    if (format === "json" && code) {
+      const messages = await getTranslationsMap(code);
+      return new NextResponse(JSON.stringify(messages, null, 2), {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${code}.json"`,
+        },
+      });
+    }
+
+    const dbLangs = await Language.find().sort({ createdAt: 1 }).lean();
+    const targetLangs = code
+      ? [code]
+      : (dbLangs.length > 0 ? dbLangs : DEFAULT_LANGUAGES).map((l) => l.code);
+
+    const maps = await Promise.all(targetLangs.map((c) => getTranslationsMap(c)));
+    const allKeysSet = new Set<string>(getPredefinedKeys());
+    for (const m of maps) {
+      for (const k of Object.keys(m)) allKeysSet.add(k);
+    }
+    const allKeys = Array.from(allKeysSet);
+
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Languages");
+    sheet.columns = [
+      { header: "Key", key: "Key", width: 42 },
+      ...targetLangs.map((c) => ({ header: c, key: c, width: 38 })),
+    ];
+    for (const k of allKeys) {
+      const row: Record<string, string> = { Key: k };
+      targetLangs.forEach((c, idx) => {
+        row[c] = maps[idx][k] ?? "";
+      });
+      sheet.addRow(row);
+    }
+
+    const buf = await workbook.xlsx.writeBuffer();
+    const filename = code ? `language-${code}.xlsx` : "languages-all.xlsx";
+    return new NextResponse(Buffer.from(buf), {
+      headers: {
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="${filename}"`,
+      },
+    });
+  }
+
+  if (resource === "maintenance") {
+    const maintenance = await SystemMaintenance.findOne({
+      slug: GlobalConst.SYSTEM_MAINTENANCE,
+    }).lean();
+    return apiSuccess("Maintenance loaded", { maintenance });
+  }
+
+  if (resource === "sections") {
+    const key = req.nextUrl.searchParams.get("key");
+    if (key) {
+      const section = await SiteSection.findOne({ key }).lean();
+      return apiSuccess("Section loaded", { section });
+    }
+    const sections = await SiteSection.find().lean();
+    return apiSuccess("Sections loaded", { sections });
+  }
+
+  if (resource === "blogs") {
+    const [blogs, categories] = await Promise.all([
+      Blog.find().populate("category_id").sort({ createdAt: -1 }).lean(),
+      BlogCategory.find().sort({ createdAt: -1 }).lean(),
+    ]);
+    return apiSuccess("Blogs loaded", { blogs, categories });
+  }
+
+  if (resource === "setup-pages") {
+    const pages = await SetupPage.find().sort({ createdAt: 1 }).lean();
+    return apiSuccess("Setup pages loaded", { pages });
+  }
+
+  if (resource === "extensions") {
+    const extensions = await Extension.find().lean();
+    return apiSuccess("Extensions loaded", { extensions });
+  }
+
+  if (resource === "useful-links") {
+    const links = await UsefulLink.find().sort({ createdAt: 1 }).lean();
+    return apiSuccess("Useful links loaded", { links });
+  }
+
+  if (resource === "setup-kyc") {
+    const kycs = await SetupKyc.find().lean();
+    return apiSuccess("KYC configurations loaded", { kycs });
+  }
+
+  if (resource === "payment-gateways") {
+    const type = req.nextUrl.searchParams.get("type");
+    const slug = req.nextUrl.searchParams.get("slug");
+    const filter: Record<string, unknown> = {};
+    if (type) filter.type = type.toUpperCase();
+    if (slug) filter.slug = slug;
+    const [gateways, currencies] = await Promise.all([
+      PaymentGateway.find(filter).sort({ code: 1 }).lean(),
+      PaymentGatewayCurrency.find().lean(),
+    ]);
+    return apiSuccess("Payment gateways loaded", { gateways, currencies });
+  }
+
+  if (resource === "crypto-assets") {
+    const [assets, txns] = await Promise.all([
+      CryptoAsset.find().populate("payment_gateway_id", "name alias").lean(),
+      CryptoTransaction.find().sort({ createdAt: -1 }).limit(100).lean(),
+    ]);
+    return apiSuccess("Crypto assets loaded", { assets, transactions: txns });
+  }
+
+  if (resource === "push-notifications") {
+    const [basic, records] = await Promise.all([
+      BasicSettings.findOne().lean(),
+      PushNotificationRecord.find().sort({ createdAt: -1 }).limit(50).lean(),
+    ]);
+    return apiSuccess("Push notification data loaded", {
+      config: basic?.push_notification_config || {},
+      broadcast: basic?.broadcast_config || {},
+      records,
+    });
+  }
+
+  if (resource === "contact-messages") {
+    const messages = await ContactRequest.find().sort({ createdAt: -1 }).lean();
+    return apiSuccess("Contact messages loaded", { messages });
+  }
+
+  if (resource === "contact-export") {
+    const messages = await ContactRequest.find().sort({ createdAt: -1 }).lean();
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Contact Requests");
+    sheet.columns = [
+      { header: "Name", key: "name", width: 25 },
+      { header: "Email", key: "email", width: 32 },
+      { header: "Message", key: "message", width: 60 },
+      { header: "Replied", key: "reply", width: 12 },
+      { header: "Created At", key: "createdAt", width: 24 },
+    ];
+    for (const m of messages) {
+      sheet.addRow({
+        name: m.name,
+        email: m.email,
+        message: m.message,
+        reply: m.reply ? "Yes" : "No",
+        createdAt: new Date(m.createdAt).toISOString(),
+      });
+    }
+    const buf = await workbook.xlsx.writeBuffer();
+    return new NextResponse(Buffer.from(buf), {
+      headers: {
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="contact-requests.xlsx"`,
+      },
+    });
+  }
+
+  if (resource === "subscribers") {
+    const subscribers = await Subscribe.find().sort({ createdAt: -1 }).lean();
+    return apiSuccess("Subscribers loaded", { subscribers });
+  }
+
+  if (resource === "cookie") {
+    const section = await SiteSection.findOne({ key: SiteSectionConst.SITE_COOKIE }).lean();
+    return apiSuccess("Cookie settings loaded", { cookie: section?.value || {} });
+  }
+
+  if (resource === "support-tickets") {
+    const token = req.nextUrl.searchParams.get("token");
+    if (token) {
+      const ticket = await UserSupportTicket.findOne({ token }).lean();
+      if (!ticket) return apiError("Ticket not found.", null, 404);
+      const chats = await UserSupportChat.find({ user_support_ticket_id: ticket._id })
+        .sort({ createdAt: 1 })
+        .lean();
+      return apiSuccess("Ticket conversation loaded", { ticket, chats });
+    }
+    const status = req.nextUrl.searchParams.get("status");
+    const filter: Record<string, unknown> = {};
+    if (status === "pending") filter.status = SupportTicketConst.PENDING;
+    if (status === "active") filter.status = SupportTicketConst.ACTIVE;
+    if (status === "solved") filter.status = SupportTicketConst.SOLVED;
+    const tickets = await UserSupportTicket.find(filter).sort({ updatedAt: -1 }).lean();
+    return apiSuccess("Support tickets loaded", { tickets });
+  }
+
+  if (resource === "server-info") {
+    return apiSuccess("Server info loaded", {
+      nodeVersion: process.version,
+      platform: process.platform,
+      arch: process.arch,
+      nextVersion: "15.3.0",
+      database: "MongoDB (Mongoose)",
+      storage: process.env.R2_ACCOUNT_ID ? "Cloudflare R2 (Configured)" : "Cloudflare R2 (Local Fallback Active)",
+      appMode: process.env.APP_MODE || "live",
+      timezone: process.env.APP_TIMEZONE || "Africa/Lagos",
+    });
+  }
+
+  return apiError("Unsupported admin GET resource.", null, 404);
+}
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ resource: string }> }
+) {
+  const admin = await getAuthenticatedAdmin(req);
+  if (!admin) return apiError("Admin authentication required.", null, 401);
+  const demoErr = checkDemoAppMode();
+  if (demoErr) return demoErr;
+
+  const { resource } = await context.params;
+  await connectDB();
+
+  const reqPerm = RESOURCE_PERMISSION_MAP[resource];
+  if (reqPerm && !(await checkAdminPermission(admin, reqPerm))) {
+    return apiError("You do not have permission to access this resource.", null, 403);
+  }
+
+  // Handle multipart routes first (image assets, blogs, profile)
+  const ct = req.headers.get("content-type") || "";
+  if (ct.includes("multipart/form-data")) {
+    const fd = await req.formData();
+
+    if (resource === "image-assets") {
+      const fields = [
+        "site_logo",
+        "site_logo_dark",
+        "site_fav",
+        "site_fav_dark",
+        "hospital_site_logo",
+        "hospital_site_logo_dark",
+        "hospital_site_fav",
+        "hospital_site_fav_dark",
+      ];
+      const update: Record<string, string> = {};
+      for (const f of fields) {
+        const file = fd.get(f);
+        if (file instanceof File && file.size > 0) {
+          const up = await uploadFileToStorage({
+            buffer: Buffer.from(await file.arrayBuffer()),
+            originalName: file.name,
+            mimeType: file.type,
+            category: "image-assets",
+          });
+          update[f] = up.key;
+        }
+      }
+      await BasicSettings.findOneAndUpdate({}, update, { upsert: true });
+      revalidatePath("/", "layout");
+      return apiSuccess("Image assets updated!", update);
+    }
+
+    if (resource === "profile") {
+      admin.firstname = String(fd.get("firstname") || admin.firstname).trim();
+      admin.lastname = String(fd.get("lastname") || admin.lastname).trim();
+      admin.phone = String(fd.get("phone") || admin.phone || "").trim() || null;
+      admin.country = String(fd.get("country") || admin.country || "").trim() || null;
+      admin.state = String(fd.get("state") || admin.state || "").trim() || null;
+      admin.city = String(fd.get("city") || admin.city || "").trim() || null;
+      admin.address = String(fd.get("address") || admin.address || "").trim() || null;
+      const file = fd.get("image");
+      if (file instanceof File && file.size > 0) {
+        const up = await uploadFileToStorage({
+          buffer: Buffer.from(await file.arrayBuffer()),
+          originalName: file.name,
+          mimeType: file.type,
+          category: "admin-profile",
+          oldKey: admin.image,
+        });
+        admin.image = up.key;
+      }
+      await admin.save();
+      return apiSuccess("Admin profile updated!", { admin });
+    }
+
+    if (resource === "app-settings") {
+      const update: Record<string, unknown> = {
+        version: String(fd.get("version") || "1.0.1"),
+        hospital_version: String(fd.get("hospital_version") || "1.0.1"),
+        android_url: String(fd.get("android_url") || ""),
+        iso_url: String(fd.get("iso_url") || ""),
+      };
+      const userSplash = fd.get("splash_screen_image");
+      if (userSplash instanceof File && userSplash.size > 0) {
+        const up = await uploadFileToStorage({
+          buffer: Buffer.from(await userSplash.arrayBuffer()),
+          originalName: userSplash.name,
+          mimeType: userSplash.type,
+          category: "app-images",
+        });
+        update.splash_screen_image = up.key;
+      }
+      const hospSplash = fd.get("hospital_splash_screen_image");
+      if (hospSplash instanceof File && hospSplash.size > 0) {
+        const up = await uploadFileToStorage({
+          buffer: Buffer.from(await hospSplash.arrayBuffer()),
+          originalName: hospSplash.name,
+          mimeType: hospSplash.type,
+          category: "app-images",
+        });
+        update.hospital_splash_screen_image = up.key;
+      }
+      await AppSettings.findOneAndUpdate({}, update, { upsert: true });
+      return apiSuccess("App settings updated!");
+    }
+
+    if (resource === "languages") {
+      const targetCode = String(fd.get("language") || "").toLowerCase().trim();
+      const file = fd.get("file");
+      if (!targetCode) {
+        return apiError("Target language code is required.", null, 422);
+      }
+      if (!(file instanceof File) || file.size === 0) {
+        return apiError("Please upload a .xlsx, .csv, or .json file.", null, 422);
+      }
+
+      const langDoc = await Language.findOne({ code: targetCode }).lean();
+      if (!langDoc && !DEFAULT_LANGUAGES.some((l) => l.code === targetCode)) {
+        return apiError("Selected language does not exist.", null, 404);
+      }
+
+      const existing = await getTranslationsMap(targetCode);
+      const imported: Record<string, string> = {};
+      const ext = file.name.split(".").pop()?.toLowerCase() || "";
+      const rawBuf = Buffer.from(await file.arrayBuffer());
+
+      if (ext === "json") {
+        try {
+          const parsed = JSON.parse(rawBuf.toString("utf8"));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            for (const [k, v] of Object.entries(parsed)) {
+              if (k.trim()) imported[k] = String(v ?? "");
+            }
+          }
+        } catch {
+          return apiError("Invalid JSON file uploaded.", null, 422);
+        }
+      } else if (ext === "csv" || ext === "xlsx") {
+        try {
+          const workbook = new ExcelJS.Workbook();
+          if (ext === "csv") {
+            const text = rawBuf.toString("utf8");
+            const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+            const parseCsvLine = (line: string): string[] => {
+              const out: string[] = [];
+              let cur = "";
+              let inQuotes = false;
+              for (let i = 0; i < line.length; i++) {
+                const ch = line[i];
+                if (ch === '"' && line[i + 1] === '"') {
+                  cur += '"';
+                  i++;
+                } else if (ch === '"') {
+                  inQuotes = !inQuotes;
+                } else if (ch === "," && !inQuotes) {
+                  out.push(cur.trim());
+                  cur = "";
+                } else {
+                  cur += ch;
+                }
+              }
+              out.push(cur.trim());
+              return out;
+            };
+            const header = lines[0] ? parseCsvLine(lines[0]) : [];
+            if (!header[0] || header[0].toLowerCase() !== "key") {
+              return apiError(
+                'File upload with wrong format. Make sure column 1 header is "Key".',
+                null,
+                422
+              );
+            }
+            const langColIdx = header.findIndex(
+              (h) => h.toLowerCase() === targetCode
+            );
+            const valueColIdx = langColIdx >= 0 ? langColIdx : 1;
+            for (let r = 1; r < lines.length; r++) {
+              const cells = parseCsvLine(lines[r]);
+              const key = cells[0]?.trim();
+              if (key) imported[key] = (cells[valueColIdx] ?? "").trim();
+            }
+          } else {
+            await workbook.xlsx.load(rawBuf as unknown as ArrayBuffer);
+            const sheet = workbook.worksheets[0];
+            if (!sheet) {
+              return apiError("Spreadsheet has no worksheets.", null, 422);
+            }
+            const headerRow = sheet.getRow(1);
+            const headers: string[] = [];
+            headerRow.eachCell((cell, colNumber) => {
+              headers[colNumber] = String(cell.value ?? "").trim();
+            });
+            if ((headers[1] || "").toLowerCase() !== "key") {
+              return apiError(
+                'File upload with wrong format. Make sure column 1 header is "Key".',
+                null,
+                422
+              );
+            }
+            const matchCol = headers.findIndex(
+              (h, idx) => idx > 1 && h.toLowerCase() === targetCode
+            );
+            const valCol = matchCol > 1 ? matchCol : 2;
+            sheet.eachRow((row, rowNumber) => {
+              if (rowNumber === 1) return;
+              const key = String(row.getCell(1).value ?? "").trim();
+              if (key) {
+                imported[key] = String(row.getCell(valCol).value ?? "").trim();
+              }
+            });
+          }
+        } catch (err) {
+          return apiError(
+            err instanceof Error ? err.message : "Failed to parse spreadsheet.",
+            null,
+            422
+          );
+        }
+      } else {
+        return apiError("Unsupported file format. Upload .xlsx, .csv, or .json.", null, 422);
+      }
+
+      const merged = { ...existing, ...imported };
+      await Translation.findOneAndUpdate(
+        { code: targetCode },
+        { code: targetCode, messages: merged },
+        { upsert: true }
+      );
+      writeLangJsonFile(targetCode, merged);
+      revalidatePath("/", "layout");
+      return apiSuccess(
+        `Language updated successfully! (${Object.keys(imported).length} keys imported)`,
+        { count: Object.keys(imported).length }
+      );
+    }
+
+    return apiError("Unsupported multipart admin resource.", null, 400);
+  }
+
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+
+  if (resource === "cache-clear") {
+    revalidatePath("/", "layout");
+    return apiSuccess("Application cache cleared successfully!");
+  }
+
+  if (resource === "notifications-clear") {
+    admin.notification_clear_at = new Date();
+    await admin.save();
+    await AdminNotification.deleteMany({});
+    return apiSuccess("Notifications cleared.");
+  }
+
+  if (resource === "currencies") {
+    const op = String(body.op || "create");
+    if (op === "status") {
+      const cur = await Currency.findById(body.id);
+      if (!cur) return apiError("Currency not found.", null, 404);
+      if (cur.default) return apiError("Cannot disable default currency.", null, 400);
+      cur.status = !cur.status;
+      await cur.save();
+      return apiSuccess("Currency status updated.");
+    }
+    if (op === "delete") {
+      const cur = await Currency.findById(body.id);
+      if (cur?.default) return apiError("Cannot delete default currency.", null, 400);
+      await Currency.deleteOne({ _id: body.id });
+      return apiSuccess("Currency deleted.");
+    }
+    const payload = {
+      admin_id: admin._id,
+      country: String(body.country || "United States"),
+      name: String(body.name || ""),
+      code: String(body.code || "").toUpperCase(),
+      symbol: String(body.symbol || "$"),
+      type: (body.type === "CRYPTO" ? "CRYPTO" : "FIAT") as "FIAT" | "CRYPTO",
+      rate: Number(body.rate || 1),
+      sender: Boolean(body.sender ?? true),
+      receiver: Boolean(body.receiver ?? true),
+      flag: body.flag ? String(body.flag) : undefined,
+    };
+    if (op === "update" && body.id) {
+      await Currency.findByIdAndUpdate(body.id, payload);
+      return apiSuccess("Currency updated!");
+    }
+    await Currency.create(payload);
+    return apiSuccess("Currency created!");
+  }
+
+  if (resource === "trx-settings") {
+    const slug = String(body.slug || "doctor");
+    await TransactionSetting.findOneAndUpdate(
+      { slug },
+      {
+        fixed_charge: Number(body.fixed_charge || 0),
+        percent_charge: Number(body.percent_charge || 0),
+        min_limit: Number(body.min_limit || 0),
+        max_limit: Number(body.max_limit || 0),
+      },
+      { upsert: true }
+    );
+    return apiSuccess("Fees & charges updated!");
+  }
+
+  if (resource === "booking-logs") {
+    const trxId = String(body.trx_id || "");
+    const status = Number(body.status);
+    const booking = await DoctorBooking.findOneAndUpdate(
+      { trx_id: trxId },
+      { status },
+      { new: true }
+    );
+    if (!booking) return apiError("Booking not found.", null, 404);
+    const bData = (booking.booking_data as { data?: { email?: string } })?.data;
+    if (bData?.email) {
+      await sendEmail({
+        to: bData.email,
+        subject: `Booking Status Updated - ${booking.trx_id}`,
+        html: `<p>Your booking <strong>${booking.trx_id}</strong> status has been updated by admin.</p>`,
+      });
+    }
+    return apiSuccess("Booking status updated!", { booking });
+  }
+
+  if (resource === "money-out") {
+    const op = String(body.op || "");
+    const id = String(body.id || "");
+    const reason = String(body.reason || "").trim();
+    if (op === "approve") {
+      const trx = await Transaction.findOneAndUpdate(
+        { _id: id, status: PaymentGatewayConst.STATUS_PENDING },
+        { status: PaymentGatewayConst.STATUS_SUCCESS, reject_reason: null },
+        { new: true }
+      ).populate("hospital_id");
+      if (!trx) return apiError("Pending withdrawal not found.", null, 404);
+      const hosp = trx.hospital_id as unknown as { email?: string; hospital_name?: string };
+      if (hosp?.email) {
+        await sendEmail({
+          to: hosp.email,
+          subject: `Withdrawal Approved - ${trx.trx_id}`,
+          html: `<p>Hello ${hosp.hospital_name}, your withdrawal <strong>${trx.trx_id}</strong> has been approved.</p>`,
+        });
+      }
+      return apiSuccess("Withdrawal approved!", { transaction: trx });
+    }
+    if (op === "reject") {
+      if (!reason) return apiError("Rejection reason is required.", null, 422);
+      const trx = await withTransaction(async (session) => {
+        const found = await Transaction.findOne({
+          _id: id,
+          status: PaymentGatewayConst.STATUS_PENDING,
+        }).session(session || null);
+        if (!found) throw new Error("Pending withdrawal not found.");
+        found.status = PaymentGatewayConst.STATUS_REJECTED;
+        found.reject_reason = reason;
+        found.available_balance = Number(
+          (found.available_balance + Number(found.total_payable || 0)).toFixed(8)
+        );
+        await found.save({ session });
+        if (found.wallet_id) {
+          await HospitalWallet.findByIdAndUpdate(
+            found.wallet_id,
+            { $inc: { balance: Number(found.total_payable || 0) } },
+            { session }
+          );
+        }
+        return found;
+      });
+      const hosp = await Hospital.findById(trx.hospital_id);
+      if (hosp?.email) {
+        await sendEmail({
+          to: hosp.email,
+          subject: `Withdrawal Rejected - ${trx.trx_id}`,
+          html: `<p>Your withdrawal <strong>${trx.trx_id}</strong> was rejected and refunded to your wallet. Reason: ${reason}</p>`,
+        });
+      }
+      return apiSuccess("Withdrawal rejected and refunded to hospital wallet!", { transaction: trx });
+    }
+    return apiError("Invalid money-out action.", null, 400);
+  }
+
+  if (resource === "users") {
+    const op = String(body.op || "update");
+    if (op === "send-mail") {
+      const user = await User.findOne({ username: body.username });
+      if (!user) return apiError("User not found.", null, 404);
+      await sendEmail({
+        to: user.email,
+        subject: String(body.subject || "Message from MedicsOnline"),
+        html: String(body.message || ""),
+      });
+      await UserMailLog.create({
+        user_id: user._id,
+        subject: String(body.subject || ""),
+        message: String(body.message || ""),
+      });
+      return apiSuccess("Email sent to user!");
+    }
+    if (op === "bulk-mail") {
+      const group = String(body.user_type || "all");
+      const filter: Record<string, unknown> = { deleted_at: null };
+      if (group === "active") filter.status = true;
+      if (group === "banned") filter.status = false;
+      if (group === "email_unverified") filter.email_verified = false;
+      const targets = await User.find(filter).select("email").lean();
+      for (const t of targets) {
+        await sendEmail({
+          to: t.email,
+          subject: String(body.subject || "Announcement"),
+          html: String(body.message || ""),
+        });
+      }
+      return apiSuccess(`Broadcast email queued for ${targets.length} user(s).`);
+    }
+    const user = await User.findOne({ username: body.username });
+    if (!user) return apiError("User not found.", null, 404);
+    user.firstname = String(body.firstname ?? user.firstname);
+    user.lastname = String(body.lastname ?? user.lastname);
+    user.status = Boolean(body.status ?? user.status);
+    user.email_verified = Boolean(body.email_verified ?? user.email_verified);
+    user.sms_verified = Boolean(body.sms_verified ?? user.sms_verified);
+    user.kyc_verified = Number(body.kyc_verified ?? user.kyc_verified);
+    user.address = {
+      country: String(body.country ?? user.address?.country ?? ""),
+      state: String(body.state ?? user.address?.state ?? ""),
+      city: String(body.city ?? user.address?.city ?? ""),
+      zip: String(body.zip ?? user.address?.zip ?? ""),
+      address: String(body.address ?? user.address?.address ?? ""),
+    };
+    await user.save();
+    return apiSuccess("User details updated!", { user });
+  }
+
+  if (resource === "hospitals") {
+    const op = String(body.op || "update");
+    if (op === "kyc-approve") {
+      const h = await Hospital.findOneAndUpdate(
+        { username: body.username },
+        { kyc_verified: GlobalConst.APPROVED, "kyc_data.reject_reason": null },
+        { new: true }
+      );
+      if (!h) return apiError("Hospital not found.", null, 404);
+      return apiSuccess("Hospital KYC approved!", { hospital: h });
+    }
+    if (op === "kyc-reject") {
+      const reason = String(body.reason || "").trim();
+      if (!reason) return apiError("Reject reason is required.", null, 422);
+      const h = await Hospital.findOneAndUpdate(
+        { username: body.username },
+        { kyc_verified: GlobalConst.REJECTED, "kyc_data.reject_reason": reason },
+        { new: true }
+      );
+      if (!h) return apiError("Hospital not found.", null, 404);
+      return apiSuccess("Hospital KYC rejected.", { hospital: h });
+    }
+    if (op === "wallet-balance") {
+      const amount = Number(body.amount || 0);
+      const type = String(body.type || "add");
+      const remark = String(body.remark || "Admin balance adjustment");
+      const walletId = String(body.wallet_id || "");
+      if (amount <= 0) return apiError("Amount must be greater than zero.", null, 422);
+      const trx = await withTransaction(async (session) => {
+        const wallet = await HospitalWallet.findById(walletId)
+          .populate("currency_id")
+          .session(session || null);
+        if (!wallet) throw new Error("Hospital wallet not found.");
+        const delta = type === "subtract" ? -amount : amount;
+        if (wallet.balance + delta < 0) throw new Error("Resulting wallet balance cannot be negative.");
+        wallet.balance = Number((wallet.balance + delta).toFixed(8));
+        await wallet.save({ session });
+        const curCode = (wallet.currency_id as unknown as { code?: string })?.code || "USD";
+        const [created] = await Transaction.create(
+          [
+            {
+              type: PaymentGatewayConst.TYPEADDSUBTRACTBALANCE,
+              trx_id: generateTrxId("AB", 10),
+              user_type: GlobalConst.ADMIN,
+              hospital_id: wallet.hospital_id,
+              wallet_id: wallet._id,
+              request_amount: amount,
+              request_currency: curCode,
+              available_balance: wallet.balance,
+              remark,
+              status: PaymentGatewayConst.STATUS_SUCCESS,
+            },
+          ],
+          { session }
+        );
+        return created;
+      });
+      return apiSuccess("Hospital wallet balance updated!", { transaction: trx });
+    }
+    if (op === "send-mail") {
+      const h = await Hospital.findOne({ username: body.username });
+      if (!h) return apiError("Hospital not found.", null, 404);
+      await sendEmail({
+        to: h.email,
+        subject: String(body.subject || "Message from MedicsOnline Admin"),
+        html: String(body.message || ""),
+      });
+      await HospitalMailLog.create({
+        hospital_id: h._id,
+        subject: String(body.subject || ""),
+        message: String(body.message || ""),
+      });
+      return apiSuccess("Email sent to hospital!");
+    }
+    if (op === "bulk-mail") {
+      const targets = await Hospital.find({ deleted_at: null }).select("email").lean();
+      for (const t of targets) {
+        await sendEmail({
+          to: t.email,
+          subject: String(body.subject || "Hospital Announcement"),
+          html: String(body.message || ""),
+        });
+      }
+      return apiSuccess(`Broadcast sent to ${targets.length} hospital(s).`);
+    }
+    const h = await Hospital.findOne({ username: body.username });
+    if (!h) return apiError("Hospital not found.", null, 404);
+    h.hospital_name = String(body.hospital_name ?? h.hospital_name);
+    h.status = Boolean(body.status ?? h.status);
+    h.email_verified = Boolean(body.email_verified ?? h.email_verified);
+    h.kyc_verified = Number(body.kyc_verified ?? h.kyc_verified);
+    await h.save();
+    return apiSuccess("Hospital details updated!", { hospital: h });
+  }
+
+  if (resource === "admins") {
+    const op = String(body.op || "create");
+    if (op === "create") {
+      const passwordPlain = String(body.password || "appdevs");
+      const created = await Admin.create({
+        firstname: String(body.firstname || "").trim(),
+        lastname: String(body.lastname || "").trim(),
+        username: String(body.username || "").trim(),
+        email: String(body.email || "").trim().toLowerCase(),
+        password: await hashPassword(passwordPlain),
+        role_ids: Array.isArray(body.role_ids) ? body.role_ids : [],
+        status: true,
+      });
+      await sendEmail({
+        to: created.email,
+        subject: "New Admin Account Created",
+        html: `<p>Welcome ${created.firstname}, your admin account is active. Email: ${created.email} | Password: ${passwordPlain}</p>`,
+      });
+      return apiSuccess("Admin created!", { admin: created });
+    }
+    if (op === "update") {
+      await Admin.findByIdAndUpdate(body.id, {
+        firstname: body.firstname,
+        lastname: body.lastname,
+        role_ids: body.role_ids,
+        status: body.status,
+      });
+      return apiSuccess("Admin updated!");
+    }
+    if (op === "delete") {
+      const target = await Admin.findById(body.id);
+      if (!target) return apiError("Admin not found.", null, 404);
+      if (target._id.equals(admin._id) || (await isSuperAdmin(target))) {
+        return apiError("Cannot delete Super Admin or yourself.", null, 403);
+      }
+      await Admin.deleteOne({ _id: target._id });
+      return apiSuccess("Admin deleted.");
+    }
+    if (op === "role-create") {
+      const role = await AdminRole.create({
+        admin_id: admin._id,
+        name: String(body.name || "").trim(),
+        status: true,
+      });
+      return apiSuccess("Role created!", { role });
+    }
+    if (op === "role-update") {
+      await AdminRole.findByIdAndUpdate(body.id, { name: String(body.name || "").trim() });
+      return apiSuccess("Role updated!");
+    }
+    if (op === "role-delete") {
+      const r = await AdminRole.findById(body.id);
+      if (r?.name === AdminRoleConst.SUPER_ADMIN) {
+        return apiError("Super Admin role cannot be deleted.", null, 403);
+      }
+      await AdminRole.deleteOne({ _id: body.id });
+      return apiSuccess("Role deleted.");
+    }
+    if (op === "permission-save") {
+      const roleId = String(body.admin_role_id || "");
+      const name = String(body.name || "Role Permission").trim();
+      const slug = slugify(name, { lower: true, strict: true }) || uuidv4();
+      const routes = Array.isArray(body.routes) ? body.routes : [];
+      await AdminRolePermission.findOneAndUpdate(
+        { admin_role_id: roleId },
+        {
+          admin_role_id: roleId,
+          admin_id: admin._id,
+          name,
+          slug,
+          status: true,
+          permissions: routes.map((r: string) => ({
+            route: r,
+            title: r,
+            last_edit_by: admin._id,
+          })),
+        },
+        { upsert: true }
+      );
+      return apiSuccess("Role permissions saved!");
+    }
+  }
+
+  if (resource === "web-settings") {
+    const op = String(body.op || "basic");
+    if (op === "seo") {
+      await SetupSeo.findOneAndUpdate(
+        {},
+        {
+          title: body.title,
+          desc: body.desc,
+          tags: Array.isArray(body.tags) ? body.tags : [],
+          last_edit_by: admin._id,
+        },
+        { upsert: true }
+      );
+      return apiSuccess("SEO settings updated!");
+    }
+    await BasicSettings.findOneAndUpdate({}, body.data || body, { upsert: true });
+    revalidatePath("/", "layout");
+    return apiSuccess("Basic settings updated!");
+  }
+
+  if (resource === "onboard-screens") {
+    const op = String(body.op || "create");
+    if (op === "delete") {
+      await AppOnboardScreen.deleteOne({ _id: body.id });
+      return apiSuccess("Onboard screen deleted.");
+    }
+    if (op === "status") {
+      const s = await AppOnboardScreen.findById(body.id);
+      if (s) {
+        s.status = !s.status;
+        await s.save();
+      }
+      return apiSuccess("Status toggled.");
+    }
+    if (op === "update" && body.id) {
+      await AppOnboardScreen.findByIdAndUpdate(body.id, {
+        title: body.title,
+        sub_title: body.sub_title,
+        image: body.image,
+        type: body.type,
+      });
+      return apiSuccess("Onboard screen updated!");
+    }
+    await AppOnboardScreen.create({
+      title: body.title,
+      sub_title: body.sub_title,
+      image: body.image || "f4d49cdd-a5c5-4a31-b7b2-177a395889d8.webp",
+      type: body.type === "HOSPITAL" ? "HOSPITAL" : "USER",
+      status: true,
+      last_edit_by: admin._id,
+    });
+    return apiSuccess("Onboard screen added!");
+  }
+
+  if (resource === "languages") {
+    const op = String(body.op || "create");
+    if (op === "create") {
+      const code = String(body.code || "").toLowerCase().trim();
+      const name = String(body.name || "").trim();
+      const dir = body.dir === "rtl" ? "rtl" : "ltr";
+      if (!code || !name) {
+        return apiError("Language name and code are required.", null, 422);
+      }
+      const dup = await Language.findOne({ $or: [{ code }, { name }] }).lean();
+      if (dup) {
+        return apiError("Language name or code already exists.", null, 422);
+      }
+      const hasDefault = await Language.exists({ status: true });
+      const created = await Language.create({
+        name,
+        code,
+        dir,
+        status: !hasDefault,
+        last_edit_by: admin._id,
+      });
+      const baseKeys: Record<string, string> = {};
+      for (const k of getPredefinedKeys()) baseKeys[k] = k;
+      await Translation.findOneAndUpdate(
+        { code },
+        { $setOnInsert: { code, messages: baseKeys } },
+        { upsert: true }
+      );
+      writeLangJsonFile(code, baseKeys);
+      revalidatePath("/", "layout");
+      return apiSuccess("Language created successfully!", { language: created });
+    }
+    if (op === "update") {
+      const id = String(body.id || "");
+      const code = String(body.code || "").toLowerCase().trim();
+      const name = String(body.name || "").trim();
+      const dir = body.dir === "rtl" ? "rtl" : "ltr";
+      const existing = await Language.findById(id);
+      if (!existing) return apiError("Language not found.", null, 404);
+      if (!code || !name) {
+        return apiError("Language name and code are required.", null, 422);
+      }
+      const dup = await Language.findOne({
+        _id: { $ne: existing._id },
+        $or: [{ code }, { name }],
+      }).lean();
+      if (dup) {
+        return apiError("Another language already uses that name or code.", null, 422);
+      }
+      const oldCode = existing.code;
+      existing.name = name;
+      existing.code = oldCode === LanguageConst.NOT_REMOVABLE ? LanguageConst.NOT_REMOVABLE : code;
+      existing.dir = dir;
+      existing.last_edit_by = admin._id;
+      await existing.save();
+
+      if (oldCode !== existing.code) {
+        const prevMessages = await getTranslationsMap(oldCode);
+        await Translation.findOneAndUpdate(
+          { code: existing.code },
+          { code: existing.code, messages: prevMessages },
+          { upsert: true }
+        );
+        await Translation.deleteOne({ code: oldCode });
+        writeLangJsonFile(existing.code, prevMessages);
+      }
+      revalidatePath("/", "layout");
+      return apiSuccess("Language updated successfully!", { language: existing });
+    }
+    if (op === "default" || op === "status") {
+      const target = await Language.findById(body.id);
+      if (!target) return apiError("Language not found.", null, 404);
+      await Language.updateMany({}, { status: false });
+      target.status = true;
+      await target.save();
+      revalidatePath("/", "layout");
+      return apiSuccess("Default language updated!", { language: target });
+    }
+    if (op === "delete") {
+      const lang = await Language.findById(body.id);
+      if (!lang) return apiError("Language not found.", null, 404);
+      if (lang.code === LanguageConst.NOT_REMOVABLE) {
+        return apiError(
+          `Language (${lang.name}) is not removable.`,
+          null,
+          400
+        );
+      }
+      const wasDefault = lang.status;
+      await Language.deleteOne({ _id: body.id });
+      await Translation.deleteOne({ code: lang.code });
+      try {
+        const jsonPath = path.join(process.cwd(), "data", "lang", `${lang.code}.json`);
+        if (fs.existsSync(jsonPath)) fs.unlinkSync(jsonPath);
+      } catch {
+        // Ignore on read-only filesystem
+      }
+      if (wasDefault) {
+        await Language.findOneAndUpdate(
+          { code: LanguageConst.NOT_REMOVABLE },
+          { status: true }
+        );
+      }
+      revalidatePath("/", "layout");
+      return apiSuccess("Language deleted successfully!");
+    }
+    if (op === "translations") {
+      const code = String(body.code || "en").toLowerCase().trim();
+      const incoming =
+        body.messages && typeof body.messages === "object"
+          ? (body.messages as Record<string, string>)
+          : {};
+      await Translation.findOneAndUpdate(
+        { code },
+        { code, messages: incoming },
+        { upsert: true }
+      );
+      writeLangJsonFile(code, incoming);
+      revalidatePath("/", "layout");
+      return apiSuccess("Translations saved!");
+    }
+  }
+
+  if (resource === "maintenance") {
+    await SystemMaintenance.findOneAndUpdate(
+      { slug: GlobalConst.SYSTEM_MAINTENANCE },
+      {
+        title: String(body.title || ""),
+        details: String(body.details || ""),
+        status: Boolean(body.status),
+      },
+      { upsert: true }
+    );
+    revalidatePath("/", "layout");
+    return apiSuccess("System maintenance settings updated!");
+  }
+
+  if (resource === "email-config") {
+    if (body.op === "test") {
+      const to = String(body.email || admin.email);
+      const res = await sendEmail({
+        to,
+        subject: "MedicsOnline Test Email",
+        html: "<p>SMTP configuration is working properly.</p>",
+      });
+      if (!res.sent) return apiError(res.error || "Test email failed.", null, 400);
+      return apiSuccess(`Test email sent to ${to}!`);
+    }
+    await BasicSettings.findOneAndUpdate({}, { mail_config: body.mail_config }, { upsert: true });
+    return apiSuccess("Email configuration saved!");
+  }
+
+  if (resource === "sections") {
+    const key = String(body.key || "");
+    if (!key) return apiError("Section key is required.", null, 422);
+    await SiteSection.findOneAndUpdate(
+      { key },
+      { key, value: body.value || {}, status: true },
+      { upsert: true }
+    );
+    revalidatePath("/", "layout");
+    return apiSuccess("Section content saved!");
+  }
+
+  if (resource === "blogs") {
+    const op = String(body.op || "create");
+    if (op === "category-create") {
+      const name = String(body.name || "").trim();
+      const slug = slugify(name, { lower: true, strict: true }) || uuidv4();
+      await BlogCategory.create({
+        slug,
+        name: { language: { en: { name } } },
+        status: true,
+      });
+      return apiSuccess("Blog category created!");
+    }
+    if (op === "category-update") {
+      const name = String(body.name || "").trim();
+      const slug = slugify(name, { lower: true, strict: true }) || uuidv4();
+      await BlogCategory.findByIdAndUpdate(body.id, {
+        slug,
+        name: { language: { en: { name } } },
+      });
+      return apiSuccess("Blog category updated!");
+    }
+    if (op === "category-status") {
+      const cat = await BlogCategory.findById(body.id);
+      if (cat) {
+        cat.status = !cat.status;
+        await cat.save();
+      }
+      return apiSuccess("Blog category status updated.");
+    }
+    if (op === "category-delete") {
+      await BlogCategory.deleteOne({ _id: body.id });
+      return apiSuccess("Blog category deleted.");
+    }
+    if (op === "delete") {
+      await Blog.deleteOne({ _id: body.id });
+      return apiSuccess("Blog post deleted.");
+    }
+    if (op === "status") {
+      const b = await Blog.findById(body.id);
+      if (b) {
+        b.status = !b.status;
+        await b.save();
+      }
+      return apiSuccess("Blog status updated.");
+    }
+    const title = String(body.title || "").trim();
+    const slug = slugify(title, { lower: true, strict: true }) || uuidv4();
+    const doc = {
+      category_id: body.category_id,
+      slug: body.slug || slug,
+      status: true,
+      data: {
+        image: body.image || "10063a33-7031-4e52-b792-f381d02e744c.webp",
+        language: {
+          en: {
+            title,
+            description: String(body.description || ""),
+            tags: Array.isArray(body.tags) ? body.tags : [],
+          },
+        },
+      },
+    };
+    if (op === "update" && body.id) {
+      await Blog.findByIdAndUpdate(body.id, doc);
+      return apiSuccess("Blog post updated!");
+    }
+    await Blog.create(doc);
+    return apiSuccess("Blog post published!");
+  }
+
+  if (resource === "setup-pages") {
+    const p = await SetupPage.findOne({ slug: body.slug });
+    if (!p) return apiError("Page not found.", null, 404);
+    p.status = !p.status;
+    await p.save();
+    revalidatePath("/", "layout");
+    return apiSuccess("Page visibility updated.");
+  }
+
+  if (resource === "extensions") {
+    const ext = await Extension.findById(body.id);
+    if (!ext) return apiError("Extension not found.", null, 404);
+    if (body.op === "status") {
+      ext.status = ext.status === 1 ? 2 : 1;
+    } else if (body.shortcode) {
+      ext.shortcode = body.shortcode as typeof ext.shortcode;
+    }
+    await ext.save();
+    revalidatePath("/", "layout");
+    return apiSuccess("Extension updated!");
+  }
+
+  if (resource === "useful-links") {
+    const op = String(body.op || "create");
+    if (op === "delete") {
+      await UsefulLink.deleteOne({ _id: body.id, editable: true });
+      return apiSuccess("Useful link deleted.");
+    }
+    if (op === "status") {
+      const l = await UsefulLink.findById(body.id);
+      if (l) {
+        l.status = !l.status;
+        await l.save();
+      }
+      return apiSuccess("Useful link status updated.");
+    }
+    const title = String(body.title || "").trim();
+    const slug = slugify(title, { lower: true, strict: true }) || uuidv4();
+    const payload = {
+      slug: body.slug || slug,
+      url: body.slug || slug,
+      title: { language: { en: { title } } },
+      content: { language: { en: { content: String(body.content || "") } } },
+      status: true,
+    };
+    if (op === "update" && body.id) {
+      await UsefulLink.findByIdAndUpdate(body.id, payload);
+      return apiSuccess("Useful link updated!");
+    }
+    await UsefulLink.create({ ...payload, type: GlobalConst.UNKNOWN, editable: true });
+    return apiSuccess("Useful link created!");
+  }
+
+  if (resource === "setup-kyc") {
+    await SetupKyc.findOneAndUpdate(
+      { slug: "hospital" },
+      { fields: body.fields || [], last_edit_by: admin._id },
+      { upsert: true }
+    );
+    return apiSuccess("Hospital KYC fields updated!");
+  }
+
+  if (resource === "payment-gateways") {
+    const op = String(body.op || "update");
+    if (op === "status") {
+      const gw = await PaymentGateway.findById(body.id);
+      if (gw) {
+        gw.status = !gw.status;
+        await gw.save();
+      }
+      return apiSuccess("Gateway status updated.");
+    }
+    if (op === "update-automatic") {
+      await PaymentGateway.findByIdAndUpdate(body.id, {
+        credentials: body.credentials,
+        env: body.env,
+        last_edit_by: admin._id,
+      });
+      if (Array.isArray(body.currencies)) {
+        for (const c of body.currencies as Array<Record<string, unknown>>) {
+          if (c._id) {
+            await PaymentGatewayCurrency.findByIdAndUpdate(c._id, {
+              min_limit: Number(c.min_limit || 0),
+              max_limit: Number(c.max_limit || 0),
+              fixed_charge: Number(c.fixed_charge || 0),
+              percent_charge: Number(c.percent_charge || 0),
+              rate: Number(c.rate || 1),
+            });
+          }
+        }
+      }
+      return apiSuccess("Automatic payment gateway updated!");
+    }
+    if (op === "create-manual") {
+      const name = String(body.name || "").trim();
+      const alias = slugify(`${name}-${body.currency_code || "usd"}-manual`, { lower: true, strict: true });
+      const maxCode = await PaymentGateway.findOne().sort({ code: -1 }).lean();
+      const gw = await PaymentGateway.create({
+        slug: PaymentGatewayConst.MONEYOUT_SLUG,
+        code: (maxCode?.code || 210) + 5,
+        type: PaymentGatewayConst.MANUAL,
+        name,
+        title: `${name} Payout`,
+        alias,
+        desc: String(body.desc || ""),
+        input_fields: body.input_fields || [],
+        supported_currencies: [String(body.currency_code || "USD").toUpperCase()],
+        status: true,
+        last_edit_by: admin._id,
+      });
+      await PaymentGatewayCurrency.create({
+        payment_gateway_id: gw._id,
+        name: `${name} ${String(body.currency_code || "USD").toUpperCase()}`,
+        alias: `money-out-${alias}`,
+        currency_code: String(body.currency_code || "USD").toUpperCase(),
+        currency_symbol: String(body.currency_symbol || "$"),
+        min_limit: Number(body.min_limit || 1),
+        max_limit: Number(body.max_limit || 10000),
+        fixed_charge: Number(body.fixed_charge || 1),
+        percent_charge: Number(body.percent_charge || 3),
+        rate: Number(body.rate || 1),
+      });
+      return apiSuccess("Manual payout gateway created!");
+    }
+    if (op === "update-manual") {
+      await PaymentGateway.findByIdAndUpdate(body.id, {
+        name: body.name,
+        desc: body.desc,
+        input_fields: body.input_fields,
+        last_edit_by: admin._id,
+      });
+      return apiSuccess("Manual payout gateway updated!");
+    }
+    if (op === "delete") {
+      await PaymentGatewayCurrency.deleteMany({ payment_gateway_id: body.id });
+      await PaymentGateway.deleteOne({ _id: body.id });
+      return apiSuccess("Payment gateway removed.");
+    }
+  }
+
+  if (resource === "push-notifications") {
+    if (body.op === "config") {
+      await BasicSettings.findOneAndUpdate(
+        {},
+        {
+          push_notification_config: body.push_notification_config,
+          broadcast_config: body.broadcast_config,
+        },
+        { upsert: true }
+      );
+      return apiSuccess("Notification & Broadcasting configuration saved!");
+    }
+    if (body.op === "send") {
+      const title = String(body.title || "").trim();
+      const messageBody = String(body.body || "").trim();
+      const users = await User.find({ status: true, deleted_at: null }).select("_id").lean();
+      const ids = users.map((u) => makePusherBeamsUserId("user", u._id.toString()));
+      const result = await sendChunkedBeamsPush({
+        userIds: ids,
+        title,
+        body: messageBody,
+      });
+      await PushNotificationRecord.create({
+        user_ids: JSON.stringify(ids.slice(0, 50)),
+        method: "pusher",
+        response: result as unknown as Record<string, unknown>,
+        message: { title, body: messageBody },
+        send_by: admin._id,
+      });
+      return apiSuccess(
+        result.ok
+          ? `Push notification sent across ${result.batches} batch(es)!`
+          : `Saved notification record (${result.error}).`
+      );
+    }
+  }
+
+  if (resource === "contact-messages") {
+    if (body.op === "reply") {
+      const msg = await ContactRequest.findById(body.id);
+      if (!msg) return apiError("Message not found.", null, 404);
+      await sendEmail({
+        to: msg.email,
+        subject: String(body.subject || "Reply from MedicsOnline Support"),
+        html: String(body.message || ""),
+      });
+      msg.reply = true;
+      await msg.save();
+      return apiSuccess("Reply sent!");
+    }
+    if (body.op === "delete") {
+      await ContactRequest.deleteOne({ _id: body.id });
+      return apiSuccess("Contact message deleted.");
+    }
+    if (body.op === "delete-all") {
+      await ContactRequest.deleteMany({});
+      return apiSuccess("All contact messages cleared.");
+    }
+  }
+
+  if (resource === "cookie") {
+    await SiteSection.findOneAndUpdate(
+      { key: SiteSectionConst.SITE_COOKIE },
+      {
+        key: SiteSectionConst.SITE_COOKIE,
+        value: {
+          status: Boolean(body.status),
+          link: String(body.link || "privacy-policy"),
+          desc: String(body.desc || ""),
+        },
+        status: true,
+      },
+      { upsert: true }
+    );
+    revalidatePath("/", "layout");
+    return apiSuccess("GDPR cookie settings updated!");
+  }
+
+  if (resource === "support-tickets") {
+    const op = String(body.op || "reply");
+    const token = String(body.token || "");
+    const ticket = await UserSupportTicket.findOne({ token });
+    if (!ticket) return apiError("Support ticket not found.", null, 404);
+    if (op === "solve") {
+      ticket.status = SupportTicketConst.SOLVED;
+      await ticket.save();
+      return apiSuccess("Support ticket marked as solved!");
+    }
+    const message = String(body.message || "").trim();
+    if (!message) return apiError("Reply cannot be empty.", null, 422);
+    if (ticket.status === SupportTicketConst.PENDING) {
+      ticket.status = SupportTicketConst.ACTIVE;
+      await ticket.save();
+    }
+    const chat = await UserSupportChat.create({
+      user_support_ticket_id: ticket._id,
+      sender: admin._id,
+      sender_type: "ADMIN",
+      message,
+      seen: true,
+    });
+    await broadcastSupportMessage(ticket.token, {
+      chat,
+      sender_type: "ADMIN",
+      sender_image: getPublicAssetUrl(admin.image, "admin-profile"),
+    });
+    return apiSuccess("Reply sent!", { chat });
+  }
+
+  if (resource === "password") {
+    const current = String(body.current_password || "");
+    const nextPass = String(body.password || "");
+    const confirm = String(body.password_confirmation || "");
+    if (nextPass.length < 6 || nextPass !== confirm) {
+      return apiError("New password must match and be at least 6 characters.", null, 422);
+    }
+    const fullAdmin = await Admin.findById(admin._id).select("+password");
+    if (!fullAdmin || !(await verifyPassword(current, fullAdmin.password))) {
+      return apiError("Current password is incorrect.", null, 400);
+    }
+    fullAdmin.password = await hashPassword(nextPass);
+    await fullAdmin.save();
+    return apiSuccess("Admin password changed successfully!");
+  }
+
+  if (resource === "subscribers") {
+    const op = String(body.op || "send-mail");
+    if (op === "delete") {
+      await Subscribe.deleteOne({ _id: body.id });
+      return apiSuccess("Subscriber removed.");
+    }
+    const subject = String(body.subject || "").trim();
+    const message = String(body.message || "").trim();
+    if (!subject || !message) {
+      return apiError("Subject and message are required.", null, 422);
+    }
+    const subs = await Subscribe.find().select("email").lean();
+    for (const s of subs) {
+      await sendEmail({
+        to: s.email,
+        subject,
+        html: message,
+      });
+    }
+    return apiSuccess(`Broadcast sent to ${subs.length} subscriber(s)!`);
+  }
+
+  if (resource === "crypto-assets") {
+    const op = String(body.op || "create");
+    if (op === "status") {
+      const asset = await CryptoAsset.findById(body.id);
+      if (asset) {
+        asset.status = !asset.status;
+        await asset.save();
+      }
+      return apiSuccess("Crypto asset status updated.");
+    }
+    if (op === "delete") {
+      await CryptoAsset.deleteOne({ _id: body.id });
+      return apiSuccess("Crypto asset removed.");
+    }
+    const gwId = String(body.payment_gateway_id || "");
+    const coin = String(body.coin || "").trim().toUpperCase();
+    const chain = String(body.chain || "").trim().toUpperCase();
+    const address = String(body.address || "").trim();
+    if (!gwId || !coin || !chain || !address) {
+      return apiError("Gateway, coin, chain, and wallet address are required.", null, 422);
+    }
+    await CryptoAsset.create({
+      payment_gateway_id: gwId,
+      coin,
+      chain,
+      type: String(body.type || "MANUAL"),
+      credentials: { credentials: [{ address }] },
+      status: true,
+    });
+    return apiSuccess("Crypto wallet asset saved!");
+  }
+
+  return apiError("Unsupported admin POST resource.", null, 404);
+}
