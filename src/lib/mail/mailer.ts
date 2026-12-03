@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import crypto from "node:crypto";
 import { connectDB } from "@/lib/db/mongoose";
 import { BasicSettings } from "@/lib/models";
 
@@ -9,34 +10,86 @@ interface SendMailParams {
   text?: string;
 }
 
+function htmlToPlainText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<\/(p|div|tr|h[1-6]|li)>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/td>/gi, " | ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function extractEmailAddress(val: string): string {
+  const m = val.match(/<([^>]+)>/);
+  return (m ? m[1] : val).trim();
+}
+
 async function createTransporter() {
   await connectDB();
   const settings = await BasicSettings.findOne().lean();
   const cfg = settings?.mail_config;
 
-  const host = cfg?.host || process.env.SMTP_HOST;
+  const host = String(cfg?.host || process.env.SMTP_HOST || "").trim();
   const port = Number(cfg?.port || process.env.SMTP_PORT || 465);
-  const user = cfg?.username || process.env.SMTP_USER;
-  const pass = cfg?.password || process.env.SMTP_PASS;
+  const user = String(cfg?.username || process.env.SMTP_USER || "").trim();
+  const pass = String(cfg?.password || process.env.SMTP_PASS || "");
   const encryption = String(
     cfg?.encryption || (process.env.SMTP_SECURE === "false" ? "tls" : port === 465 ? "ssl" : "tls")
-  ).toLowerCase();
-  const fromEmail =
-    cfg?.from || cfg?.mail_address || process.env.SMTP_FROM_EMAIL || user || "noreply@medicsonline.com";
-  const fromName = cfg?.app_name || settings?.site_name || process.env.SMTP_FROM_NAME || "MedicsOnline";
+  )
+    .trim()
+    .toLowerCase();
 
   if (!host || !user) {
     return null;
   }
 
+  const configuredFrom = String(
+    cfg?.from || cfg?.mail_address || process.env.SMTP_FROM_EMAIL || user
+  ).trim();
+  // Gmail/DMARC strictly requires From domain to match authenticated SMTP user
+  const userDomain = user.includes("@") ? user.split("@")[1]?.toLowerCase() : "";
+  const cfgDomain = configuredFrom.includes("@")
+    ? configuredFrom.split("@")[1]?.toLowerCase()
+    : "";
+  const fromEmail =
+    !configuredFrom.includes("@") ||
+    (host.toLowerCase().includes("gmail.com") && userDomain && cfgDomain !== userDomain)
+      ? user
+      : configuredFrom;
+
+  const fromName = String(
+    cfg?.app_name || settings?.site_name || process.env.SMTP_FROM_NAME || "MedicsOnline"
+  )
+    .replace(/["\r\n]/g, "")
+    .trim();
+
+  const useImplicitSsl = port === 465 || (encryption === "ssl" && port !== 587);
+
   const transporter = nodemailer.createTransport({
     host,
     port,
-    secure: encryption === "ssl" || port === 465,
+    secure: useImplicitSsl,
+    requireTLS: !useImplicitSsl && (encryption === "tls" || port === 587),
     auth: { user, pass },
+    name: userDomain || "medicsonline.ng",
   });
 
-  return { transporter, from: `"${fromName}" <${fromEmail}>`, siteName: fromName };
+  return {
+    transporter,
+    smtpUser: user,
+    fromEmail,
+    from: `"${fromName}" <${fromEmail}>`,
+    domain: userDomain || "medicsonline.ng",
+    siteName: fromName,
+  };
 }
 
 export async function sendEmail(params: SendMailParams): Promise<{ sent: boolean; error?: string }> {
@@ -46,12 +99,23 @@ export async function sendEmail(params: SendMailParams): Promise<{ sent: boolean
       console.log(`[mailer-noop] To: ${params.to} | Subject: ${params.subject}`);
       return { sent: false, error: "SMTP is not configured" };
     }
+    const recipients = Array.isArray(params.to) ? params.to : [params.to];
+    const cleanText = params.text || htmlToPlainText(params.html);
+    const msgId = `<${crypto.randomUUID()}@${setup.domain}>`;
+
     await setup.transporter.sendMail({
       from: setup.from,
-      to: params.to,
+      sender: setup.fromEmail,
+      replyTo: setup.fromEmail,
+      to: recipients,
       subject: params.subject,
+      text: cleanText,
       html: params.html,
-      text: params.text,
+      messageId: msgId,
+      envelope: {
+        from: extractEmailAddress(setup.smtpUser),
+        to: recipients.map(extractEmailAddress),
+      },
     });
     return { sent: true };
   } catch (err) {
@@ -74,11 +138,11 @@ export function renderBrandedEmailHtml(params: {
   const siteName = params.siteName || "MedicsOnline";
   const rowsHtml =
     params.details && params.details.length > 0
-      ? `<table style="width:100%;border-collapse:collapse;margin:18px 0;font-size:14px;background:#fff;border:1px solid #ececec;border-radius:8px;">
+      ? `<table role="presentation" style="width:100%;border-collapse:collapse;margin:18px 0;font-size:14px;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;">
           ${params.details
             .map(
               ([k, v]) =>
-                `<tr><td style="padding:10px 12px;border-bottom:1px solid #f0f0f0;color:#444;"><strong>${k}</strong></td><td style="padding:10px 12px;border-bottom:1px solid #f0f0f0;text-align:right;color:#111;">${v}</td></tr>`
+                `<tr><td style="padding:10px 12px;border-bottom:1px solid #f0f0f0;color:#444444;"><strong>${k}</strong></td><td style="padding:10px 12px;border-bottom:1px solid #f0f0f0;text-align:right;color:#111111;">${v}</td></tr>`
             )
             .join("")}
         </table>`
@@ -86,26 +150,35 @@ export function renderBrandedEmailHtml(params: {
   const ctaHtml =
     params.ctaLabel && params.ctaUrl
       ? `<div style="margin:24px 0;text-align:center;">
-          <a href="${params.ctaUrl}" style="display:inline-block;padding:12px 28px;border-radius:6px;background:linear-gradient(90.88deg,#637DFE 0%,#203499 100%);color:#ffffff;font-weight:600;text-decoration:none;font-size:14px;">
+          <a href="${params.ctaUrl}" style="display:inline-block;padding:12px 28px;border-radius:6px;background-color:#203499;background-image:linear-gradient(90.88deg,#637DFE 0%,#203499 100%);color:#ffffff;font-weight:600;text-decoration:none;font-size:14px;">
             ${params.ctaLabel}
           </a>
         </div>`
       : "";
 
-  return `
-  <div style="font-family:Montserrat,Arial,sans-serif;max-width:600px;margin:0 auto;padding:28px;border:1px solid #dfdfdf;border-radius:10px;background:#fcfcfc;color:#0a0a0a;">
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${params.title || siteName}</title>
+</head>
+<body style="margin:0;padding:24px 12px;background-color:#f4f6fb;font-family:Montserrat,Arial,sans-serif;color:#0a0a0a;">
+  <div style="max-width:600px;margin:0 auto;padding:28px;border:1px solid #e5e7eb;border-radius:10px;background-color:#ffffff;">
     <div style="border-bottom:2px solid #eef1ff;padding-bottom:14px;margin-bottom:18px;">
       <h2 style="margin:0;color:#203499;font-size:20px;">${siteName}</h2>
-      ${params.title ? `<p style="margin:4px 0 0;font-size:13px;color:#637DFE;font-weight:600;">${params.title}</p>` : ""}
+      ${params.title ? `<p style="margin:4px 0 0;font-size:13px;color:#4f63d6;font-weight:600;">${params.title}</p>` : ""}
     </div>
-    ${params.greeting ? `<p style="margin:0 0 12px;">${params.greeting}</p>` : ""}
-    <div style="font-size:14px;line-height:1.6;color:#222;">${params.bodyHtml}</div>
+    ${params.greeting ? `<p style="margin:0 0 12px;font-size:14px;line-height:1.5;">${params.greeting}</p>` : ""}
+    <div style="font-size:14px;line-height:1.6;color:#222222;">${params.bodyHtml}</div>
     ${rowsHtml}
     ${ctaHtml}
-    <p style="font-size:12px;color:#666;border-top:1px solid #ececec;padding-top:14px;margin-top:24px;margin-bottom:0;">
-      ${params.footerNote || `Thank you for choosing ${siteName}.`}
+    <p style="font-size:12px;color:#666666;border-top:1px solid #ececec;padding-top:14px;margin-top:24px;margin-bottom:0;">
+      ${params.footerNote || `You received this automated email from ${siteName}.`}
     </p>
-  </div>`;
+  </div>
+</body>
+</html>`;
 }
 
 export function renderWelcomeEmailHtml(params: {
@@ -117,11 +190,11 @@ export function renderWelcomeEmailHtml(params: {
 }): string {
   return renderBrandedEmailHtml({
     siteName: params.siteName,
-    greeting: `Hello <strong>${params.recipientName}</strong>!`,
+    greeting: `Hello <strong>${params.recipientName}</strong>,`,
     title: params.verified ? "Account Verified & Welcome" : `Welcome to ${params.siteName}`,
     bodyHtml: params.verified
-      ? `<p>Your ${params.accountType.toLowerCase()} email address has been verified and your account is now active. You now have full access to your ${params.siteName} portal.</p>`
-      : `<p>Welcome to <strong>${params.siteName}</strong>! Your ${params.accountType.toLowerCase()} account has been created successfully.</p>`,
+      ? `<p>Your ${params.accountType.toLowerCase()} email address has been verified and your account is now active. You can sign in to your ${params.siteName} portal anytime.</p>`
+      : `<p>Welcome to <strong>${params.siteName}</strong>. Your ${params.accountType.toLowerCase()} account has been created successfully.</p>`,
     ctaLabel: `Go to ${params.accountType} Dashboard`,
     ctaUrl: params.portalUrl,
     footerNote: `Need help? Reply to this email or contact ${params.siteName} support anytime.`,
@@ -135,16 +208,18 @@ export function renderOtpEmailHtml(params: {
   code: number | string;
   note?: string;
 }): string {
-  return `
-  <div style="font-family:Montserrat,Arial,sans-serif;max-width:560px;margin:0 auto;padding:28px;border:1px solid #dfdfdf;border-radius:10px;background:#fcfcfc;color:#0a0a0a;">
-    <h2 style="margin:0 0 12px;color:#203499;">${params.siteName}</h2>
-    <p>Hello <strong>${params.recipientName}</strong>,</p>
-    <p>${params.title}</p>
-    <div style="margin:24px 0;padding:18px;text-align:center;border-radius:8px;background:linear-gradient(90.88deg,#637DFE 0%,#203499 100%);color:#ffffff;font-size:28px;font-weight:700;letter-spacing:6px;">
-      ${params.code}
-    </div>
-    <p style="font-size:13px;color:#555;">${params.note || "If you did not request this code, please ignore this email."}</p>
-  </div>`;
+  return renderBrandedEmailHtml({
+    siteName: params.siteName,
+    greeting: `Hello <strong>${params.recipientName}</strong>,`,
+    title: "Verification Code",
+    bodyHtml: `
+      <p>${params.title}</p>
+      <div style="margin:24px 0;padding:18px;text-align:center;border-radius:8px;background-color:#203499;background-image:linear-gradient(90.88deg,#637DFE 0%,#203499 100%);color:#ffffff;font-size:26px;font-weight:700;letter-spacing:6px;">
+        ${params.code}
+      </div>
+    `,
+    footerNote: params.note || "If you did not request this verification code, please ignore this email.",
+  });
 }
 
 export function renderBookingConfirmationHtml(params: {

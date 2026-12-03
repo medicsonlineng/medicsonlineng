@@ -20,10 +20,14 @@ export default function SlidingSwitch({
   return (
     <div
       className="toggle-container"
-      style={{ display: fullWidth ? "block" : "inline-block", width: fullWidth ? "100%" : undefined }}
+      style={{
+        display: fullWidth ? "block" : "inline-block",
+        width: fullWidth ? "100%" : undefined,
+        minWidth: fullWidth ? undefined : "180px",
+      }}
     >
       <div
-        className={`switch-toggles ${checked ? "active" : ""}`}
+        className={`switch-toggles two ${checked ? "active" : ""}`}
         onClick={() => !disabled && onChange()}
         role="switch"
         aria-checked={checked}
@@ -34,11 +38,25 @@ export default function SlidingSwitch({
             onChange();
           }
         }}
-        style={{ cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.6 : 1 }}
+        style={{
+          cursor: disabled ? "not-allowed" : "pointer",
+          opacity: disabled ? 0.6 : 1,
+          overflow: "hidden",
+        }}
       >
         <input type="hidden" value={checked ? "1" : "0"} />
-        <span className={`switch ${checked ? "active" : ""}`}>{activeLabel}</span>
-        <span className={`switch ${!checked ? "active" : ""}`}>{inactiveLabel}</span>
+        <span
+          className={`switch ${checked ? "active" : ""}`}
+          style={{ whiteSpace: "nowrap", fontSize: "12px", padding: "0 8px" }}
+        >
+          {activeLabel}
+        </span>
+        <span
+          className={`switch ${!checked ? "active" : ""}`}
+          style={{ whiteSpace: "nowrap", fontSize: "12px", padding: "0 8px" }}
+        >
+          {inactiveLabel}
+        </span>
       </div>
     </div>
   );

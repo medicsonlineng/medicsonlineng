@@ -69,9 +69,20 @@ export default function AdminSetupEmailPage() {
         </div>
         <div className="col-md-2">
           <label className="small fw-bold">Encryption</label>
-          <select className="form--control" value={cfg.encryption} onChange={(e) => setCfg({ ...cfg, encryption: e.target.value })}>
-            <option value="ssl">SSL</option>
-            <option value="tls">TLS</option>
+          <select
+            className="form--control"
+            value={cfg.encryption}
+            onChange={(e) => {
+              const enc = e.target.value;
+              setCfg({
+                ...cfg,
+                encryption: enc,
+                port: enc === "ssl" ? "465" : enc === "tls" ? "587" : cfg.port,
+              });
+            }}
+          >
+            <option value="ssl">SSL (Port 465)</option>
+            <option value="tls">TLS (Port 587)</option>
           </select>
         </div>
         <div className="col-md-4">

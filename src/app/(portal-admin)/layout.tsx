@@ -323,6 +323,26 @@ export default function PortalAdminLayout({
         body.dark-version .settings-sidebar-area {
           color: #f7f7f7 !important;
         }
+        body.dark-version .settings-sidebar-area .layout-area .layout-tab-switcher {
+          background: rgba(144, 151, 167, 0.35);
+        }
+        body.dark-version .settings-sidebar-area .layout-area .layout-tab-switcher.active,
+        .settings-sidebar-area .layout-area .layout-tab-switcher.active {
+          background: #7367f0;
+        }
+        body.dark-version .settings-sidebar-area .layout-area .layout-tab-switcher::before {
+          background: #d0d5df;
+        }
+        body.dark-version .settings-sidebar-area .layout-area .layout-tab-switcher.active::before {
+          background: #ffffff;
+        }
+        .toggle-container .switch-toggles {
+          overflow: hidden;
+        }
+        .toggle-container .switch-toggles .switch {
+          font-size: 12px;
+          white-space: nowrap;
+        }
         /* Mobile hamburger drawer overlay stacking & prevent input zoom */
         @media only screen and (max-width: 1199px) {
           .body-overlay.active,

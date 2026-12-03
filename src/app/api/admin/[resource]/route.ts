@@ -1104,7 +1104,7 @@ async function handleAdminPost(
         subject: String(body.subject || "Message from MedicsOnline"),
         html: renderBrandedEmailHtml({
           siteName: "MedicsOnline",
-          greeting: `Hey <strong>${user.firstname} ${user.lastname || ""}</strong>!`,
+          greeting: `Hello <strong>${user.firstname} ${user.lastname || ""}</strong>,`,
           title: String(body.subject || "Message from Admin"),
           bodyHtml: String(body.message || ""),
         }),
@@ -1131,7 +1131,7 @@ async function handleAdminPost(
           subject: String(body.subject || "Announcement"),
           html: renderBrandedEmailHtml({
             siteName: "MedicsOnline",
-            greeting: `Hey <strong>${t.firstname} ${t.lastname || ""}</strong>!`,
+            greeting: `Hello <strong>${t.firstname} ${t.lastname || ""}</strong>,`,
             title: String(body.subject || "Announcement"),
             bodyHtml: String(body.message || ""),
           }),
@@ -1183,7 +1183,7 @@ async function handleAdminPost(
             siteName: "MedicsOnline Hospital",
             greeting: `Hello <strong>${h.hospital_name}</strong>!`,
             title: "KYC Verification Approved",
-            bodyHtml: `<p>Congratulations! Your hospital KYC verification has been approved by our team. You now have full access to hospital services and payouts.</p>`,
+            bodyHtml: `<p>Your hospital KYC verification has been approved by our team. You now have full access to hospital services and payouts.</p>`,
           }),
         });
       }
@@ -1259,7 +1259,7 @@ async function handleAdminPost(
         subject: String(body.subject || "Message from MedicsOnline Admin"),
         html: renderBrandedEmailHtml({
           siteName: "MedicsOnline Hospital",
-          greeting: `Hey <strong>${h.hospital_name}</strong>!`,
+          greeting: `Hello <strong>${h.hospital_name}</strong>,`,
           title: String(body.subject || "Message from Admin"),
           bodyHtml: String(body.message || ""),
         }),
@@ -1287,7 +1287,7 @@ async function handleAdminPost(
           subject: String(body.subject || "Hospital Announcement"),
           html: renderBrandedEmailHtml({
             siteName: "MedicsOnline Hospital",
-            greeting: `Hey <strong>${t.hospital_name}</strong>!`,
+            greeting: `Hello <strong>${t.hospital_name}</strong>,`,
             title: String(body.subject || "Hospital Announcement"),
             bodyHtml: String(body.message || ""),
           }),
@@ -1362,7 +1362,7 @@ async function handleAdminPost(
           subject,
           html: renderBrandedEmailHtml({
             siteName: "MedicsOnline Admin",
-            greeting: `Hey <strong>${a.firstname}</strong>!`,
+            greeting: `Hello <strong>${a.firstname}</strong>,`,
             title: subject,
             bodyHtml: message,
           }),
