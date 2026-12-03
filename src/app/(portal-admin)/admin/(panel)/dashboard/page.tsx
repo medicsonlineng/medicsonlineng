@@ -141,44 +141,64 @@ export default function AdminDashboardPage() {
   ];
 
   return (
-    <div>
+    <>
       {/* 8 KPI Metric Cards */}
       <div className="dashboard-area">
-        <div className="row mb-15-none">
-          {ringCards.map((c) => (
-            <div key={c.title} className="col-xxxl-4 col-xxl-3 col-xl-3 col-lg-6 col-md-6 mb-15">
-              <div className="dashbord-item d-flex justify-content-between align-items-center">
-                <div className="dashboard-content">
-                  <h6 className="title">{c.title}</h6>
-                  <h3 className="number my-2">{c.value}</h3>
-                  <div className="d-flex flex-wrap gap-1">
-                    <span className="badge badge--success">{c.b1}</span>
-                    <span className="badge badge--warning">{c.b2}</span>
+        <div className="dashboard-item-area">
+          <div className="row mb-15-none">
+            {ringCards.map((c) => (
+              <div key={c.title} className="col-xxxl-4 col-xxl-3 col-xl-3 col-lg-6 col-md-6 col-sm-12 mb-15">
+                <div className="dashbord-item h-100">
+                  <div className="dashboard-content h-100">
+                    <div className="left">
+                      <h6 className="title">{c.title}</h6>
+                      <div className="user-info">
+                        <h2 className="user-count">{c.value}</h2>
+                      </div>
+                      <div className="user-badge">
+                        <span className="badge badge--success">{c.b1}</span>
+                        <span className="badge badge--warning">{c.b2}</span>
+                      </div>
+                    </div>
+                    <div className="right">
+                      <EasyPieRing percent={c.pct} color={c.color} />
+                    </div>
                   </div>
                 </div>
-                <EasyPieRing percent={c.pct} color={c.color} />
+              </div>
+            ))}
+
+            <div className="col-xxxl-4 col-xxl-3 col-xl-3 col-lg-6 col-md-6 col-sm-12 mb-15">
+              <div className="dashbord-item h-100">
+                <div className="dashboard-content h-100">
+                  <div className="left">
+                    <h6 className="title">Total Booking Money</h6>
+                    <div className="user-info">
+                      <h2 className="user-count">${(k?.money.total ?? 0).toFixed(2)}</h2>
+                    </div>
+                    <div className="user-badge">
+                      <span className="badge badge--info">This Month ${(k?.money.thisMonth ?? 0).toFixed(2)}</span>
+                      <span className="badge badge--warning">Last Month ${(k?.money.lastMonth ?? 0).toFixed(2)}</span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
-          ))}
 
-          <div className="col-xxxl-4 col-xxl-3 col-xl-3 col-lg-6 col-md-6 mb-15">
-            <div className="dashbord-item">
-              <h6 className="title">Total Booking Money</h6>
-              <h3 className="number my-2">${(k?.money.total ?? 0).toFixed(2)}</h3>
-              <div className="d-flex flex-wrap gap-1">
-                <span className="badge badge--info">This Month ${(k?.money.thisMonth ?? 0).toFixed(2)}</span>
-                <span className="badge badge--warning">Last Month ${(k?.money.lastMonth ?? 0).toFixed(2)}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="col-xxxl-4 col-xxl-3 col-xl-3 col-lg-6 col-md-6 mb-15">
-            <div className="dashbord-item">
-              <h6 className="title">Total Profit</h6>
-              <h3 className="number my-2">${(k?.profit.total ?? 0).toFixed(2)}</h3>
-              <div className="d-flex flex-wrap gap-1">
-                <span className="badge badge--success">This Month ${(k?.profit.thisMonth ?? 0).toFixed(2)}</span>
-                <span className="badge badge--warning">Last Month ${(k?.profit.lastMonth ?? 0).toFixed(2)}</span>
+            <div className="col-xxxl-4 col-xxl-3 col-xl-3 col-lg-6 col-md-6 col-sm-12 mb-15">
+              <div className="dashbord-item h-100">
+                <div className="dashboard-content h-100">
+                  <div className="left">
+                    <h6 className="title">Total Profit</h6>
+                    <div className="user-info">
+                      <h2 className="user-count">${(k?.profit.total ?? 0).toFixed(2)}</h2>
+                    </div>
+                    <div className="user-badge">
+                      <span className="badge badge--info">This Month ${(k?.profit.thisMonth ?? 0).toFixed(2)}</span>
+                      <span className="badge badge--warning">Last Month ${(k?.profit.lastMonth ?? 0).toFixed(2)}</span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -189,33 +209,39 @@ export default function AdminDashboardPage() {
       <div className="chart-area mt-15">
         <div className="row mb-15-none">
           <div className="col-xxl-6 col-xl-6 col-lg-6 mb-15">
-            <div className="chart-wrapper p-3 bg-white rounded">
-              <h5 className="title mb-3">Booking Analytics</h5>
-              <ApexChart
-                id="chart1"
-                type="bar"
-                height={350}
-                series={[
-                  { name: "Pending", data: data?.charts.pendingMonthly || Array(12).fill(0) },
-                  { name: "Completed", data: data?.charts.completeMonthly || Array(12).fill(0) },
-                ]}
-                options={{
-                  chart: { stacked: true, toolbar: { show: false } },
-                  colors: ["#5A5278", "#6F6593"],
-                  plotOptions: { bar: { borderRadius: 10, columnWidth: "45%" } },
-                  xaxis: {
-                    categories: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
-                  },
-                }}
-              />
+            <div className="chart-wrapper h-100">
+              <div className="chart-area-header">
+                <h5 className="title">Booking Analytics</h5>
+              </div>
+              <div className="chart-container">
+                <ApexChart
+                  id="chart1"
+                  type="bar"
+                  height={350}
+                  series={[
+                    { name: "Pending", data: data?.charts.pendingMonthly || Array(12).fill(0) },
+                    { name: "Completed", data: data?.charts.completeMonthly || Array(12).fill(0) },
+                  ]}
+                  options={{
+                    chart: { stacked: true, toolbar: { show: false } },
+                    colors: ["#5A5278", "#6F6593"],
+                    plotOptions: { bar: { borderRadius: 10, columnWidth: "45%" } },
+                    xaxis: {
+                      categories: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+                    },
+                  }}
+                />
+              </div>
             </div>
           </div>
 
           <div className="col-xxl-6 col-xl-6 col-lg-6 mb-15">
-            <div className="chart-wrapper p-3 bg-white rounded h-100 d-flex flex-column justify-content-between">
+            <div className="chart-wrapper h-100 d-flex flex-column justify-content-between">
               <div>
-                <h5 className="title mb-3">User Analytics</h5>
-                <div className="d-flex justify-content-center">
+                <div className="chart-area-header">
+                  <h5 className="title">User Analytics</h5>
+                </div>
+                <div className="chart-container d-flex justify-content-center">
                   <ApexChart
                     id="chart4"
                     type="pie"
@@ -230,10 +256,12 @@ export default function AdminDashboardPage() {
                   />
                 </div>
               </div>
-              <div className="border-top pt-3 mt-3">
-                <Link href="/admin/users" className="btn--base w-100 text-center d-block">
-                  View User
-                </Link>
+              <div className="chart-area-footer">
+                <div className="chart-btn">
+                  <Link href="/admin/users" className="btn--base w-100 text-center d-block">
+                    View User
+                  </Link>
+                </div>
               </div>
             </div>
           </div>
@@ -242,56 +270,57 @@ export default function AdminDashboardPage() {
 
       {/* Latest Bookings Table */}
       <div className="table-area mt-15">
-        <div className="d-flex justify-content-between align-items-center mb-3">
-          <h5 className="title mb-0">Latest Bookings</h5>
-          <Link href="/admin/booking-log" className="btn--base" style={{ padding: "6px 14px", fontSize: "12px" }}>
-            View All
-          </Link>
-        </div>
-        <div className="table-responsive">
-          <table className="custom-table">
-            <thead>
-              <tr>
-                <th>Booking ID</th>
-                <th>Doctor Name</th>
-                <th>Price</th>
-                <th>P. Method</th>
-                <th>Status</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!data || data.latestBookings.length === 0 ? (
+        <div className="table-wrapper">
+          <div className="table-header d-flex justify-content-between align-items-center">
+            <h5 className="title mb-0">Latest Bookings</h5>
+            <Link href="/admin/booking-log" className="btn--base" style={{ padding: "6px 14px", fontSize: "12px" }}>
+              View All
+            </Link>
+          </div>
+          <div className="table-responsive">
+            <table className="custom-table">
+              <thead>
                 <tr>
-                  <td colSpan={6} className="text-center py-4">No booking records yet.</td>
+                  <th>Booking ID</th>
+                  <th>Doctor Name</th>
+                  <th>Price</th>
+                  <th>P. Method</th>
+                  <th>Status</th>
+                  <th>Action</th>
                 </tr>
-              ) : (
-                data.latestBookings.map((b) => {
-                  const badge = getBookingStatusInfo(b.status);
-                  return (
-                    <tr key={b._id}>
-                      <td>{b.trx_id}</td>
-                      <td>{b.doctor_id?.name || "N/A"}</td>
-                      <td>${Number(b.payable_price).toFixed(2)}</td>
-                      <td className="text-capitalize">{b.payment_method}</td>
-                      <td><span className={badge.class}>{badge.value}</span></td>
-                      <td>
-                        <Link
-                          href={`/admin/booking-log?trx=${b.trx_id}`}
-                          className="btn btn-sm text-white"
-                          style={{ background: "#7367f0" }}
-                        >
-                          <i className="las la-info-circle" />
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {!data || data.latestBookings.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="text-center py-4">No booking records yet.</td>
+                  </tr>
+                ) : (
+                  data.latestBookings.map((b) => {
+                    const badge = getBookingStatusInfo(b.status);
+                    return (
+                      <tr key={b._id}>
+                        <td>{b.trx_id}</td>
+                        <td>{b.doctor_id?.name || "N/A"}</td>
+                        <td>${Number(b.payable_price).toFixed(2)}</td>
+                        <td className="text-capitalize">{b.payment_method}</td>
+                        <td><span className={badge.class}>{badge.value}</span></td>
+                        <td>
+                          <Link
+                            href={`/admin/booking-log?trx=${b.trx_id}`}
+                            className="btn btn--base btn--primary btn-sm"
+                          >
+                            <i className="las la-info-circle" />
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }

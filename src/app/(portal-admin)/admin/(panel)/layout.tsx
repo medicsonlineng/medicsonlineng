@@ -32,6 +32,9 @@ export default async function AdminPanelLayout({
   return (
     <AdminShell
       logoUrl={getPublicAssetUrl(settings.site_logo, "image-assets")}
+      favUrl={getPublicAssetUrl(settings.site_fav, "image-assets")}
+      darkLogoUrl={getPublicAssetUrl(settings.site_logo_dark, "image-assets")}
+      darkFavUrl={getPublicAssetUrl(settings.site_fav_dark, "image-assets")}
       adminName={`${admin.firstname} ${admin.lastname}`.trim()}
       adminRole={roles.map((r) => r.name).join(", ") || "Admin"}
       adminAvatar={getPublicAssetUrl(admin.image, "admin-profile")}

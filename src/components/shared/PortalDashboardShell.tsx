@@ -16,6 +16,7 @@ interface NavItem {
 export default function PortalDashboardShell({
   portal,
   logoUrl,
+  favLogoUrl,
   avatarUrl,
   profileHref,
   supportHref,
@@ -26,6 +27,7 @@ export default function PortalDashboardShell({
 }: {
   portal: "user" | "hospital";
   logoUrl: string;
+  favLogoUrl: string;
   avatarUrl: string;
   profileHref: string;
   supportHref: string;
@@ -71,7 +73,8 @@ export default function PortalDashboardShell({
         <div className="sidebar-inner">
           <div className="sidebar-logo">
             <Link href="/" className="sidebar-main-logo">
-              <img src={logoUrl} alt="Logo" />
+              <img src={logoUrl} alt="Logo" className="sidebar-logo-full" />
+              <img src={favLogoUrl} alt="Logo" className="sidebar-logo-mini" />
             </Link>
             <div className="d-xl-none">
               <button
@@ -145,7 +148,8 @@ export default function PortalDashboardShell({
       </div>
 
       <div className={`main-wrapper ${collapsed ? "active" : ""}`}>
-        <nav className={`navbar-wrapper ${collapsed ? "active" : ""}`}>
+        <div className="main-body-wrapper">
+          <nav className={`navbar-wrapper ${collapsed ? "active" : ""}`}>
           <div className="dashboard-title-part">
             <div className="left">
               <div className="icon">
@@ -223,6 +227,7 @@ export default function PortalDashboardShell({
 
         <div className={`body-wrapper ${collapsed ? "active" : ""}`}>
           {children}
+        </div>
         </div>
       </div>
 

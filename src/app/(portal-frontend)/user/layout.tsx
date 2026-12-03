@@ -57,6 +57,7 @@ export default async function UserPortalLayout({
     <PortalDashboardShell
       portal="user"
       logoUrl={getPublicAssetUrl(settings.site_logo, "image-assets")}
+      favLogoUrl={getPublicAssetUrl(settings.site_fav, "image-assets")}
       avatarUrl={getPublicAssetUrl(user.image, "user-profile")}
       profileHref="/user/profile"
       supportHref="/user/support-ticket"

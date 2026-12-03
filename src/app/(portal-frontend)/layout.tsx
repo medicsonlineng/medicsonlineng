@@ -38,6 +38,52 @@ export default async function PortalFrontendLayout({
         .cookie-main-wrapper p {
           font-family: var(--font-inter), "Inter", sans-serif;
         }
+        .sidebar-logo .sidebar-main-logo {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .sidebar-logo .sidebar-logo-full {
+          display: block;
+          max-width: 165px;
+          height: auto;
+        }
+        .sidebar-logo .sidebar-logo-mini {
+          display: none;
+          width: 32px;
+          height: 32px;
+          object-fit: contain;
+          margin: 0 auto;
+        }
+        @media only screen and (min-width: 1200px) {
+          .sidebar.active .sidebar-logo .sidebar-logo-full {
+            display: none;
+          }
+          .sidebar.active .sidebar-logo .sidebar-logo-mini {
+            display: block;
+          }
+          .sidebar.active:hover .sidebar-logo .sidebar-logo-full {
+            display: block;
+          }
+          .sidebar.active:hover .sidebar-logo .sidebar-logo-mini {
+            display: none;
+          }
+        }
+        @media only screen and (max-width: 1199px) {
+          .sidebar-logo {
+            justify-content: space-between;
+          }
+        }
+        .dashboard-card-area .dasboard-card-item .card-icon {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          line-height: 1;
+        }
+        .rtl .sidebar {
+          left: auto;
+        }
       `}</style>
       {maintenance?.status ? (
         <MaintenanceView

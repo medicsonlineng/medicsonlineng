@@ -1,6 +1,12 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import fs from "node:fs";
 import path from "node:path";
+
+const envLocalPath = path.join(process.cwd(), ".env.local");
+if (fs.existsSync(envLocalPath)) {
+  dotenv.config({ path: envLocalPath });
+}
+dotenv.config();
 import bcrypt from "bcryptjs";
 import { v4 as uuidv4 } from "uuid";
 import { connectDB } from "../src/lib/db/mongoose";

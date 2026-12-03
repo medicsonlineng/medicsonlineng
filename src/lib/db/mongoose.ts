@@ -1,7 +1,8 @@
 import mongoose, { ClientSession } from "mongoose";
 
-const MONGODB_URI =
-  process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/doctorhub";
+function getMongoUri(): string {
+  return process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/doctorhub";
+}
 
 interface MongooseCache {
   conn: typeof mongoose | null;
@@ -24,7 +25,7 @@ export async function connectDB(): Promise<typeof mongoose> {
     return cached.conn;
   }
   if (!cached.promise) {
-    cached.promise = mongoose.connect(MONGODB_URI, {
+    cached.promise = mongoose.connect(getMongoUri(), {
       bufferCommands: false,
       maxPoolSize: 20,
       serverSelectionTimeoutMS: 8000,

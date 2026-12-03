@@ -76,6 +76,7 @@ export default async function HospitalPortalLayout({
       <PortalDashboardShell
         portal="hospital"
         logoUrl={getPublicAssetUrl(settings.hospital_site_logo, "image-assets")}
+        favLogoUrl={getPublicAssetUrl(settings.hospital_site_fav, "image-assets")}
         avatarUrl={getPublicAssetUrl(hospital.image, "hospital-profile")}
         profileHref="/hospitals/profile"
         supportHref="/hospitals/support-ticket"

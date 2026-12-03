@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@/components/shared/I18nContext";
 
 interface AdminShellProps {
   logoUrl: string;
+  favUrl: string;
+  darkLogoUrl: string;
+  darkFavUrl: string;
   adminName: string;
   adminRole: string;
   adminAvatar: string;
@@ -93,6 +96,9 @@ const SIDEBAR_GROUPS = [
 
 export default function AdminShell({
   logoUrl,
+  favUrl,
+  darkLogoUrl,
+  darkFavUrl,
   adminName,
   adminRole,
   adminAvatar,
@@ -459,7 +465,16 @@ export default function AdminShell({
         <div className="sidebar-inner">
           <div className="sidebar-logo">
             <Link href="/admin/dashboard" className="sidebar-main-logo">
-              <img src={logoUrl} alt={siteName} style={{ maxWidth: "175px" }} />
+              <img
+                src={darkSidebar || darkMode ? darkLogoUrl : logoUrl}
+                alt={siteName}
+                className="sidebar-logo-full"
+              />
+              <img
+                src={darkSidebar || darkMode ? darkFavUrl : favUrl}
+                alt={siteName}
+                className="sidebar-logo-mini"
+              />
             </Link>
             <div className="d-xl-none">
               <button
@@ -472,21 +487,16 @@ export default function AdminShell({
               </button>
             </div>
           </div>
-          <div className="sidebar-user-area text-center mb-3">
-            <img
-              src={adminAvatar}
-              alt={adminName}
-              style={{
-                width: "60px",
-                height: "60px",
-                borderRadius: "50%",
-                objectFit: "cover",
-                border: "3px solid #fff",
-                boxShadow: "0 2px 10px rgba(0,0,0,0.15)",
-              }}
-            />
-            <h6 className="mt-2 mb-0">{adminName}</h6>
-            <small className="text-muted">{adminRole}</small>
+          <div className="sidebar-user-area">
+            <div className="sidebar-user-thumb">
+              <Link href="/admin/profile">
+                <img src={adminAvatar} alt={adminName} />
+              </Link>
+            </div>
+            <div className="sidebar-user-content">
+              <h6 className="title">{adminName}</h6>
+              <span className="sub-title">{adminRole}</span>
+            </div>
           </div>
 
           <div className="sidebar-menu-wrapper">
@@ -499,15 +509,15 @@ export default function AdminShell({
                 );
                 if (filtered.length === 0) return null;
                 return (
-                  <li key={gIdx}>
+                  <Fragment key={gIdx}>
                     {group.header && (
-                      <div className="sidebar-menu-header">{group.header}</div>
+                      <li className="sidebar-menu-header">{group.header}</li>
                     )}
                     {filtered.map((item) => {
                       const baseHref = item.href.split("?")[0];
                       const active = pathname === baseHref;
                       return (
-                        <div
+                        <li
                           key={item.href}
                           className={`sidebar-menu-item ${active ? "active" : ""}`}
                         >
@@ -522,10 +532,10 @@ export default function AdminShell({
                             <i className={`menu-icon ${item.icon}`} />
                             <span className="menu-title">{t(item.label)}</span>
                           </Link>
-                        </div>
+                        </li>
                       );
                     })}
-                  </li>
+                  </Fragment>
                 );
               })}
               <li className="sidebar-menu-item">
