@@ -663,6 +663,9 @@ export async function finalizeOnlineDoctorBooking(params: {
         trxId: createdBooking.trx_id,
         patientName: String(bData.name || "Patient"),
         doctorName: doctor.name,
+        doctorContact: doctor.contact || undefined,
+        doctorAddress: doctor.address || undefined,
+        supportEmail: settings.mail_config?.from || undefined,
         date: createdBooking.date,
         scheduleTime: `${schedule.from_time} - ${schedule.to_time}`,
         fees: `${createdBooking.price.toFixed(2)} ${defCur.code}`,
@@ -680,9 +683,9 @@ export async function finalizeOnlineDoctorBooking(params: {
 export async function getTransactionDoctorSetting() {
   await connectDB();
   return (
-    (await TransactionSetting.findOne({ slug: "doctor" }).lean()) || {
-      fixed_charge: 2,
-      percent_charge: 1,
+    (await TransactionSetting.findOne({ slug: "doctor", status: true }).lean()) || {
+      fixed_charge: 0,
+      percent_charge: 0,
     }
   );
 }

@@ -4,9 +4,16 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import ConfirmModal from "@/components/shared/ConfirmModal";
+import { useI18n } from "@/components/shared/I18nContext";
+
+function formatDialCode(raw?: string): string {
+  const cleaned = (raw || "").trim().replace(/^\++/, "");
+  return cleaned ? `+${cleaned}` : "+234";
+}
 
 export default function HospitalProfilePage() {
   const router = useRouter();
+  const { t } = useI18n();
   const [hospitalName, setHospitalName] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
@@ -25,7 +32,12 @@ export default function HospitalProfilePage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
+  const [changingPw, setChangingPw] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth/hospital/me")
@@ -36,7 +48,7 @@ export default function HospitalProfilePage() {
         setHospitalName(h.hospital_name || "");
         setUsername(h.username || "");
         setEmail(h.email || "");
-        setPhoneCode(h.mobile_code || "+234");
+        setPhoneCode(formatDialCode(h.mobile_code || "+234"));
         setPhone(h.mobile || "");
         setCountry(h.address?.country || "Nigeria");
         setStateName(h.address?.state || "");
@@ -59,6 +71,13 @@ export default function HospitalProfilePage() {
       .then((j) => setCountries(j?.data?.countries || []));
   }, []);
 
+  useEffect(() => {
+    if (!imageFile) return;
+    const objUrl = URL.createObjectURL(imageFile);
+    setAvatarPreview(objUrl);
+    return () => URL.revokeObjectURL(objUrl);
+  }, [imageFile]);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -76,14 +95,14 @@ export default function HospitalProfilePage() {
       const res = await fetch("/api/hospitals/profile", { method: "POST", body: fd });
       const json = await res.json();
       if (!res.ok) {
-        toast.error(json?.message?.error?.[0] || "Update failed.");
+        toast.error(json?.message?.error?.[0] || t("Update failed."));
         return;
       }
       if (json?.data?.image_url) {
         setAvatarPreview(json.data.image_url);
       }
       setImageFile(null);
-      toast.success("Hospital profile updated!");
+      toast.success(t("Hospital profile updated!"));
       router.refresh();
     } finally {
       setSaving(false);
@@ -92,32 +111,50 @@ export default function HospitalProfilePage() {
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch("/api/hospitals/password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        current_password: currentPassword,
-        password: newPassword,
-        password_confirmation: confirmPassword,
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      toast.error(json?.message?.error?.[0] || "Password change failed.");
+    if (newPassword !== confirmPassword) {
+      toast.error(t("Password confirmation does not match."));
       return;
     }
-    toast.success("Password updated!");
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
+    setChangingPw(true);
+    try {
+      const res = await fetch("/api/hospitals/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          current_password: currentPassword,
+          password: newPassword,
+          password_confirmation: confirmPassword,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json?.message?.error?.[0] || t("Password change failed."));
+        return;
+      }
+      toast.success(t("Password updated!"));
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } finally {
+      setChangingPw(false);
+    }
   };
 
   const handleDelete = async () => {
-    const res = await fetch("/api/hospitals/delete-account", { method: "POST" });
-    if (res.ok) {
-      toast.success("Hospital account deactivated.");
+    setDeleting(true);
+    try {
+      const res = await fetch("/api/hospitals/delete-account", { method: "POST" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(json?.message?.error?.[0] || t("Could not delete hospital account."));
+        return;
+      }
+      toast.success(t("Hospital account deactivated."));
+      setDeleteOpen(false);
       router.push("/hospitals/login");
       router.refresh();
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -126,10 +163,10 @@ export default function HospitalProfilePage() {
       <div className="col-xl-6 col-lg-6 mb-20">
         <div className="custom-card mt-10">
           <div className="dashboard-header-wrapper">
-            <h4 className="title">Hospital Profile Settings</h4>
+            <h4 className="title">{t("Hospital Profile Settings")}</h4>
             <div className="account-delate">
               <button type="button" className="btn--danger btn" onClick={() => setDeleteOpen(true)}>
-                Delete Account
+                {t("Delete Account")}
               </button>
             </div>
           </div>
@@ -161,13 +198,10 @@ export default function HospitalProfilePage() {
                         type="file"
                         className="profilePicUpload"
                         id="hospitalProfilePicUpload"
-                        accept=".png,.jpg,.jpeg,.webp"
+                        accept=".png,.jpg,.jpeg,.webp,.svg"
                         onChange={(e) => {
                           const f = e.target.files?.[0];
-                          if (f) {
-                            setImageFile(f);
-                            setAvatarPreview(URL.createObjectURL(f));
-                          }
+                          if (f) setImageFile(f);
                         }}
                       />
                       <label htmlFor="hospitalProfilePicUpload">
@@ -176,7 +210,7 @@ export default function HospitalProfilePage() {
                     </div>
                   </div>
                   <div className="profile-content">
-                    <h6 className="username">{hospitalName || username}</h6>
+                    <h6 className="username">{username}</h6>
                     <ul className="user-info-list">
                       <li>
                         <i className="las la-envelope" />
@@ -189,29 +223,32 @@ export default function HospitalProfilePage() {
 
               <div className="profile-form-area">
                 <div className="row">
-                  <div className="col-xl-12 col-lg-12 form-group">
+                  <div className="col-xl-6 col-lg-6 form-group">
                     <label>
-                      Hospital Name<span>*</span>
+                      {t("Hospital Name")}
+                      <span>*</span>
                     </label>
                     <input
                       className="form--control"
                       required
+                      maxLength={60}
+                      placeholder={t("Enter Hospital Name")}
                       value={hospitalName}
                       onChange={(e) => setHospitalName(e.target.value)}
                     />
                   </div>
                   <div className="col-xl-6 col-lg-6 form-group">
-                    <label>Country</label>
+                    <label>{t("Country")}</label>
                     <select
                       className="form--control"
                       value={country}
                       onChange={(e) => {
                         setCountry(e.target.value);
                         const c = countries.find((item) => item.name === e.target.value);
-                        if (c?.phone_code) setPhoneCode(`+${c.phone_code}`);
+                        if (c?.phone_code) setPhoneCode(formatDialCode(c.phone_code));
                       }}
                     >
-                      <option value="">Select country</option>
+                      <option value="">{t("Select country")}</option>
                       {countries.map((c) => (
                         <option key={c.id} value={c.name}>
                           {c.name}
@@ -220,36 +257,57 @@ export default function HospitalProfilePage() {
                     </select>
                   </div>
                   <div className="col-xl-6 col-lg-6 form-group">
-                    <label>Phone</label>
+                    <label>{t("Phone")}</label>
                     <div className="input-group">
                       <div className="input-group-text phone-code">{phoneCode || "+234"}</div>
                       <input
                         className="form--control"
+                        placeholder={t("Enter Phone")}
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                       />
                     </div>
                   </div>
                   <div className="col-xl-6 col-lg-6 form-group">
-                    <label>State</label>
-                    <input className="form--control" value={stateName} onChange={(e) => setStateName(e.target.value)} />
+                    <label>{t("State")}</label>
+                    <input
+                      className="form--control"
+                      placeholder={t("Enter State")}
+                      value={stateName}
+                      onChange={(e) => setStateName(e.target.value)}
+                    />
                   </div>
                   <div className="col-xl-6 col-lg-6 form-group">
-                    <label>City</label>
-                    <input className="form--control" value={city} onChange={(e) => setCity(e.target.value)} />
+                    <label>{t("City")}</label>
+                    <input
+                      className="form--control"
+                      placeholder={t("Enter City")}
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                    />
                   </div>
                   <div className="col-xl-6 col-lg-6 form-group">
-                    <label>Zip Code</label>
-                    <input className="form--control" value={zipCode} onChange={(e) => setZipCode(e.target.value)} />
+                    <label>{t("Zip Code")}</label>
+                    <input
+                      className="form--control"
+                      placeholder={t("Enter Zip Code")}
+                      value={zipCode}
+                      onChange={(e) => setZipCode(e.target.value)}
+                    />
                   </div>
-                  <div className="col-xl-6 col-lg-6 form-group">
-                    <label>Address</label>
-                    <input className="form--control" value={address} onChange={(e) => setAddress(e.target.value)} />
+                  <div className="col-xl-12 col-lg-12 form-group">
+                    <label>{t("Address")}</label>
+                    <input
+                      className="form--control"
+                      placeholder={t("Enter Address")}
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                    />
                   </div>
                 </div>
                 <div className="col-xl-12 col-lg-12">
                   <button type="submit" className="btn--base w-100" disabled={saving}>
-                    {saving ? "Updating..." : "Update"}
+                    {saving ? t("Updating...") : t("Update")}
                   </button>
                 </div>
               </div>
@@ -261,54 +319,93 @@ export default function HospitalProfilePage() {
       <div className="col-xl-6 col-lg-6 mb-20">
         <div className="custom-card mt-10">
           <div className="dashboard-header-wrapper">
-            <h4 className="title">Change Password</h4>
+            <h4 className="title">{t("Change Password")}</h4>
           </div>
           <div className="card-body">
             <form className="card-form" onSubmit={handlePasswordChange}>
               <div className="row">
-                <div className="col-xl-12 col-lg-12 form-group">
+                <div className="col-xl-12 col-lg-12 form-group show_hide_password">
                   <label>
-                    Current Password<span>*</span>
+                    {t("Current Password")}
+                    <span>*</span>
                   </label>
-                  <input
-                    type="password"
-                    className="form--control"
-                    required
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="Enter Password..."
-                  />
+                  <div className="position-relative">
+                    <input
+                      type={showCurrentPw ? "text" : "password"}
+                      className="form--control"
+                      required
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder={t("Enter Password...")}
+                    />
+                    <a
+                      href="#toggle-h-current"
+                      className="show-pass profile"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setShowCurrentPw((v) => !v);
+                      }}
+                    >
+                      <i className={`fa ${showCurrentPw ? "fa-eye" : "fa-eye-slash"}`} />
+                    </a>
+                  </div>
                 </div>
-                <div className="col-xl-12 col-lg-12 form-group">
+                <div className="col-xl-12 col-lg-12 form-group show_hide_password">
                   <label>
-                    New Password<span>*</span>
+                    {t("New Password")}
+                    <span>*</span>
                   </label>
-                  <input
-                    type="password"
-                    className="form--control"
-                    required
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Enter Password..."
-                  />
+                  <div className="position-relative">
+                    <input
+                      type={showNewPw ? "text" : "password"}
+                      className="form--control"
+                      required
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder={t("Enter Password...")}
+                    />
+                    <a
+                      href="#toggle-h-new"
+                      className="show-pass profile"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setShowNewPw((v) => !v);
+                      }}
+                    >
+                      <i className={`fa ${showNewPw ? "fa-eye" : "fa-eye-slash"}`} />
+                    </a>
+                  </div>
                 </div>
-                <div className="col-xl-12 col-lg-12 form-group">
+                <div className="col-xl-12 col-lg-12 form-group show_hide_password">
                   <label>
-                    Confirm Password<span>*</span>
+                    {t("Confirm Password")}
+                    <span>*</span>
                   </label>
-                  <input
-                    type="password"
-                    className="form--control"
-                    required
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Enter Password..."
-                  />
+                  <div className="position-relative">
+                    <input
+                      type={showConfirmPw ? "text" : "password"}
+                      className="form--control"
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder={t("Enter Password...")}
+                    />
+                    <a
+                      href="#toggle-h-confirm"
+                      className="show-pass profile"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setShowConfirmPw((v) => !v);
+                      }}
+                    >
+                      <i className={`fa ${showConfirmPw ? "fa-eye" : "fa-eye-slash"}`} />
+                    </a>
+                  </div>
                 </div>
               </div>
               <div className="col-xl-12 col-lg-12">
-                <button type="submit" className="btn--base w-100">
-                  Change
+                <button type="submit" className="btn--base w-100" disabled={changingPw}>
+                  {changingPw ? t("Changing...") : t("Change")}
                 </button>
               </div>
             </form>
@@ -319,9 +416,12 @@ export default function HospitalProfilePage() {
       <ConfirmModal
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        title="Delete Hospital Account?"
-        description="This will deactivate your hospital account and log you out immediately."
-        confirmLabel="Delete Account"
+        title={t("Are you sure you want to delete your hospital account?")}
+        description={t(
+          "Keep in mind that you will not be able to reactivate your hospital account or retrieve any of the content or information you have added."
+        )}
+        confirmLabel={t("Delete Account")}
+        loading={deleting}
         onConfirm={handleDelete}
       />
     </div>

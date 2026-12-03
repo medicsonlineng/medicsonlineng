@@ -52,7 +52,15 @@ export default function HomeServiceFormClient({
     try {
       const res = await fetch(`/api/home-service?hospital_id=${id}`);
       const json = await res.json();
+      if (!res.ok) {
+        toast.error(json?.message?.error?.[0] || t("Failed to load home services."));
+        setInvestigations([]);
+        return;
+      }
       setInvestigations(json?.data?.investigations || []);
+    } catch {
+      toast.error(t("Network error while loading home services."));
+      setInvestigations([]);
     } finally {
       setLoadingInvs(false);
     }
@@ -67,7 +75,7 @@ export default function HomeServiceFormClient({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!hospitalId || selectedIds.length === 0) {
-      toast.error("Please choose a hospital and at least one home service.");
+      toast.error(t("Please choose a hospital and at least one home service."));
       return;
     }
     setSubmitting(true);
@@ -93,7 +101,7 @@ export default function HomeServiceFormClient({
       });
       const json = await res.json();
       if (!res.ok) {
-        toast.error(json?.message?.error?.[0] || "Could not submit booking.");
+        toast.error(json?.message?.error?.[0] || t("Could not submit booking."));
         return;
       }
       router.push(json.data.redirect);
@@ -111,10 +119,12 @@ export default function HomeServiceFormClient({
               <div className="booking-area">
                 <div className="title-area mb-30">
                   <h4 className="title text-center">
-                    SERVICE <span className="text--base">AT YOUR DOORSTEP</span>
+                    {t("SERVICE")} <span className="text--base">{t("AT YOUR DOORSTEP")}</span>
                   </h4>
                   <p>
-                    No more waiting rooms, no more long commutes, and no more hassle. Book diagnostic tests and have a qualified healthcare professional visit you at your preferred location and time.
+                    {t(
+                      "No more waiting rooms, no more long commutes, and no more hassle. Book diagnostic tests and have a qualified healthcare professional visit you at your preferred location and time."
+                    )}
                   </p>
                 </div>
                 <div className="content pt-0">
@@ -268,16 +278,19 @@ export default function HomeServiceFormClient({
                   {hospitalId && (
                     <div id="service_box" className="col-xl-12 col-lg-12 col-md-12 form-group">
                       {loadingInvs ? (
-                        <p className="text-muted small">Loading services...</p>
+                        <p className="text-muted small">{t("Loading services...")}</p>
                       ) : investigations.length === 0 ? (
                         <span id="massage" className="text--danger pb-4 d-block">
-                          No Home Service Available
+                          {t("No Home Service Available")}
                         </span>
                       ) : (
                         <div className="home-check-area custom-check-group">
                           <div className="home-check-wrapper">
                             {investigations.map((inv) => {
-                              const effective = Number(inv.offer_price ?? inv.regular_price);
+                              const effective =
+                                inv.offer_price != null && Number(inv.offer_price) > 0
+                                  ? Number(inv.offer_price)
+                                  : Number(inv.regular_price || 0);
                               const checkboxId = `home_service_${inv._id}`;
                               return (
                                 <div key={inv._id} className="home-check-area custom-check-group">

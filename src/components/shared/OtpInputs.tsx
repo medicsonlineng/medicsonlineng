@@ -6,7 +6,7 @@ interface OtpInputsProps {
   length?: number;
   value: string;
   onChange: (val: string) => void;
-  onResend?: () => Promise<void>;
+  onResend?: () => Promise<boolean | void>;
   cooldownSeconds?: number;
 }
 
@@ -56,8 +56,10 @@ export default function OtpInputs({
     if (!onResend || secondsLeft > 0 || resending) return;
     setResending(true);
     try {
-      await onResend();
-      setSecondsLeft(cooldownSeconds);
+      const ok = await onResend();
+      if (ok !== false) {
+        setSecondsLeft(cooldownSeconds);
+      }
     } finally {
       setResending(false);
     }

@@ -227,6 +227,9 @@ export function renderBookingConfirmationHtml(params: {
   trxId: string;
   patientName: string;
   doctorName: string;
+  doctorContact?: string;
+  doctorAddress?: string;
+  supportEmail?: string;
   date: string;
   scheduleTime: string;
   fees: string;
@@ -235,20 +238,26 @@ export function renderBookingConfirmationHtml(params: {
   paymentMethod: string;
   status: string;
 }): string {
+  const details: Array<[string, string]> = [
+    ["Booking ID", params.trxId],
+    ["Doctor / Service", params.doctorName],
+    ...(params.doctorContact ? [["Doctor Contact", params.doctorContact] as [string, string]] : []),
+    ...(params.doctorAddress ? [["Location / Address", params.doctorAddress] as [string, string]] : []),
+    ["Date & Time", `${params.date} (${params.scheduleTime})`],
+    ["Service / Doctor Fees", params.fees],
+    ["Fees & Charges", params.charge],
+    ["Payable Total", `<strong>${params.payable}</strong>`],
+    ["Payment Method", params.paymentMethod],
+    ["Status", params.status],
+  ];
   return renderBrandedEmailHtml({
     siteName: params.siteName,
     greeting: `Hello <strong>${params.patientName}</strong>,`,
     title: "Booking Confirmation",
     bodyHtml: `<p>Your appointment booking has been recorded. Here is your summary:</p>`,
-    details: [
-      ["Booking ID", params.trxId],
-      ["Doctor / Service", params.doctorName],
-      ["Date & Time", `${params.date} (${params.scheduleTime})`],
-      ["Service / Doctor Fees", params.fees],
-      ["Fees & Charges", params.charge],
-      ["Payable Total", `<strong>${params.payable}</strong>`],
-      ["Payment Method", params.paymentMethod],
-      ["Status", params.status],
-    ],
+    details,
+    footerNote: params.supportEmail
+      ? `Need assistance? Contact our support team at ${params.supportEmail}.`
+      : undefined,
   });
 }

@@ -330,7 +330,7 @@ export async function POST(
   }
 
   if (action === "mail-verify") {
-    const user = await getAuthenticatedUser(req);
+    const user = await getAuthenticatedUser(req, { allowUnverified2FA: true });
     if (!user) return apiError("Unauthenticated", null, 401);
     const token = String(body.token || "");
     const code = Number(String(body.code || "").replace(/\s+/g, ""));
@@ -338,8 +338,7 @@ export async function POST(
     if (!rec) return apiError("Invalid authorization token.", null, 400);
     const expMs = (settings.otp_exp_seconds || GlobalConst.DEFAULT_TOKEN_EXP_SEC) * 1000;
     if (Date.now() - new Date(rec.createdAt).getTime() > expMs) {
-      await UserAuthorization.deleteMany({ user_id: user._id });
-      return apiError("Verification code expired. Please request a new code.", null, 400);
+      return apiError("Verification code expired. Please click Resend Code.", null, 400);
     }
     if (rec.code !== code) return apiError("Invalid verification code.", null, 400);
     user.email_verified = true;
@@ -358,24 +357,36 @@ export async function POST(
         verified: true,
       }),
     });
-    return apiSuccess("Email verified successfully!", { redirect: "/user/dashboard" });
+    const nextRedirect = user.two_factor_status && !user.two_factor_verified
+      ? "/authorize/google-2fa"
+      : "/user/dashboard";
+    return apiSuccess("Email verified successfully!", { redirect: nextRedirect });
   }
 
   if (action === "mail-resend") {
-    const user = await getAuthenticatedUser(req);
+    const user = await getAuthenticatedUser(req, { allowUnverified2FA: true });
     if (!user) return apiError("Unauthenticated", null, 401);
     const token = String(body.token || "");
-    const rec = await UserAuthorization.findOne({ token, user_id: user._id });
-    if (!rec) return apiError("Invalid authorization token.", null, 400);
-    const cooldownMs = GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60_000;
-    const elapsed = Date.now() - new Date(rec.createdAt).getTime();
-    if (elapsed < cooldownMs) {
-      const waitSec = Math.ceil((cooldownMs - elapsed) / 1000);
-      return apiError(`You can resend verification code after ${waitSec} seconds.`, null, 429);
+    let rec = await UserAuthorization.findOne({ token, user_id: user._id });
+    if (rec) {
+      const cooldownMs = GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60_000;
+      const elapsed = Date.now() - new Date(rec.createdAt).getTime();
+      if (elapsed < cooldownMs) {
+        const waitSec = Math.ceil((cooldownMs - elapsed) / 1000);
+        return apiError(`You can resend verification code after ${waitSec} seconds.`, null, 429);
+      }
+      rec.code = generateOtpCode(6);
+      rec.createdAt = new Date();
+      await rec.save();
+    } else if (token) {
+      rec = await UserAuthorization.create({
+        user_id: user._id,
+        code: generateOtpCode(6),
+        token,
+      });
+    } else {
+      return apiError("Invalid authorization token.", null, 400);
     }
-    rec.code = generateOtpCode(6);
-    rec.createdAt = new Date();
-    await rec.save();
     await sendEmail({
       to: user.email,
       subject: `Account Authorization - ${settings.site_name}`,

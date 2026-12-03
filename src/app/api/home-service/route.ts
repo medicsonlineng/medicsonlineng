@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { v4 as uuidv4 } from "uuid";
 import slugify from "slugify";
-import { connectDB } from "@/lib/db/mongoose";
+import { connectDB, withTransaction } from "@/lib/db/mongoose";
 import {
   BookingTempData,
   Hospital,
@@ -48,6 +48,10 @@ export async function POST(req: NextRequest) {
   if (!user) return apiError("Please log in to book a home service.", null, 401);
 
   await connectDB();
+  const basicSettings = await getBasicSettings();
+  if (basicSettings.email_verification && !user.email_verified) {
+    return apiError("Please verify your email address before booking a home service.", null, 403);
+  }
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const hospitalId = String(body.hospital_id || "");
   const name = String(body.name || "").trim();
@@ -55,7 +59,7 @@ export async function POST(req: NextRequest) {
   const age = String(body.age || "").trim();
   const ageType = String(body.age_type || "year").trim();
   const number = String(body.number || "").trim();
-  const email = String(body.email || user.email).trim();
+  const email = user.email;
   const address = String(body.address || "").trim();
   const date = String(body.date || "").trim();
   const time = String(body.time || "").trim();
@@ -65,12 +69,24 @@ export async function POST(req: NextRequest) {
     ? body.investigations.map(String)
     : [];
 
-  if (!hospitalId || !name || !gender || !age || !number || !date || !time || investigationIds.length === 0) {
+  if (!hospitalId || !name || !gender || !age || !number || !address || !date || !time || investigationIds.length === 0) {
     return apiError("Please complete all required fields and select at least one home service.", null, 422);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return apiError("Invalid service date format (YYYY-MM-DD required).", null, 422);
+  }
+  const todayStr = new Date().toISOString().slice(0, 10);
+  if (date < todayStr) {
+    return apiError("Service date cannot be in the past.", null, 422);
+  }
+  if (!/^[+\d][\d\s\-()]{5,20}$/.test(number)) {
+    return apiError("Please enter a valid phone number.", null, 422);
   }
 
   const hospital = await Hospital.findById(hospitalId);
-  if (!hospital || !hospital.status) return apiError("Hospital not found.", null, 404);
+  if (!hospital || !hospital.status || hospital.deleted_at) {
+    return apiError("Hospital not found.", null, 404);
+  }
 
   // Duplicate time slot conflict check (fixed for both web & API)
   const conflict = await ServiceBooking.countDocuments({
@@ -83,19 +99,25 @@ export async function POST(req: NextRequest) {
     return apiError("This home service time slot is already booked. Please choose another time.", null, 400);
   }
 
+  const homeCat = await InvestigationCategory.findOne({
+    numeric_id: GlobalConst.HOME_SERVICE_CATEGORY_ID,
+  }).lean();
   const selectedInvs = await Investigation.find({
     _id: { $in: investigationIds },
     hospital_id: hospital._id,
     status: true,
+    ...(homeCat ? { category_ids: homeCat._id } : {}),
   }).lean();
   if (selectedInvs.length === 0) {
     return apiError("No valid home service investigations found.", null, 422);
   }
 
-  const price = selectedInvs.reduce(
-    (sum, inv) => sum + Number(inv.offer_price ?? inv.regular_price ?? 0),
-    0
-  );
+  const resolveInvPrice = (inv: { offer_price?: number | null; regular_price?: number }) =>
+    inv.offer_price != null && Number(inv.offer_price) > 0
+      ? Number(inv.offer_price)
+      : Number(inv.regular_price || 0);
+
+  const price = selectedInvs.reduce((sum, inv) => sum + resolveInvPrice(inv), 0);
 
   const tempUuid = uuidv4();
   const slug = slugify(name, { lower: true, strict: true }) || "home-service";
@@ -115,7 +137,7 @@ export async function POST(req: NextRequest) {
     investigations: selectedInvs.map((inv) => ({
       id: inv._id.toString(),
       name: inv.name,
-      price: Number(inv.offer_price ?? inv.regular_price ?? 0),
+      price: resolveInvPrice(inv),
     })),
     message,
     price,
@@ -155,26 +177,48 @@ export async function PUT(req: NextRequest) {
   }
 
   const data = temp.data as Record<string, unknown>;
-  const trxId = generateTrxId("PB", 8);
-  const booking = await ServiceBooking.create({
-    user_id: user._id,
-    hospital_id: String(data.hospital_id || ""),
-    booking_data: { data },
-    trx_id: trxId,
-    date: String(data.date || ""),
-    payment_method: GlobalConst.CASH_PAYMENT,
-    slug: temp.slug,
-    uuid: uuidv4(),
-    price: Number(data.price || 0),
-    total_charge: 0,
-    payable_price: Number(data.price || 0),
-    message: String(data.message || ""),
-    type: GlobalConst.CASH_PAYMENT,
-    remark: GlobalConst.CASH_PAYMENT,
-    status: PaymentGatewayConst.STATUS_PENDING,
-  });
+  let booking;
+  try {
+    booking = await withTransaction(async (session) => {
+      const conflict = await ServiceBooking.countDocuments({
+        hospital_id: String(data.hospital_id || ""),
+        date: String(data.date || ""),
+        "booking_data.data.time": String(data.time || ""),
+        status: { $ne: PaymentGatewayConst.STATUS_REJECTED },
+      }).session(session || null);
+      if (conflict > 0) {
+        throw new Error("This home service time slot was just booked. Please select another time.");
+      }
 
-  await BookingTempData.deleteOne({ _id: temp._id });
+      const trxId = generateTrxId("PB", 8);
+      const [created] = await ServiceBooking.create(
+        [
+          {
+            user_id: user._id,
+            hospital_id: String(data.hospital_id || ""),
+            booking_data: { data },
+            trx_id: trxId,
+            date: String(data.date || ""),
+            payment_method: GlobalConst.CASH_PAYMENT,
+            slug: temp.slug,
+            uuid: uuidv4(),
+            price: Number(data.price || 0),
+            total_charge: 0,
+            payable_price: Number(data.price || 0),
+            message: String(data.message || ""),
+            type: GlobalConst.CASH_PAYMENT,
+            remark: GlobalConst.CASH_PAYMENT,
+            status: PaymentGatewayConst.STATUS_PENDING,
+          },
+        ],
+        { session }
+      );
+      await BookingTempData.deleteOne({ _id: temp._id }).session(session || null);
+      return created;
+    });
+  } catch (err) {
+    return apiError(err instanceof Error ? err.message : "Home service confirmation failed.", null, 400);
+  }
 
   await UserNotification.create({
     user_id: user._id,

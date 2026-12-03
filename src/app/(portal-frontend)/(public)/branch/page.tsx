@@ -1,9 +1,14 @@
+import Link from "next/link";
 import { connectDB } from "@/lib/db/mongoose";
-import { Branch } from "@/lib/models";
+import { Branch, Hospital } from "@/lib/models";
 import { DEFAULT_BRANCHES } from "@/lib/data/defaults";
 import { getTranslator } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 export default async function BranchPage({
   searchParams,
@@ -11,18 +16,81 @@ export default async function BranchPage({
   searchParams: Promise<{ name?: string }>;
 }) {
   const [{ name }, { t }] = await Promise.all([searchParams, getTranslator()]);
-  let branches: Array<{ _id: string; name: string }> = [];
+  let branches: Array<{
+    _id: string;
+    name: string;
+    hospitalId?: string;
+    hospitalName?: string;
+    location?: string;
+    departments?: string[];
+  }> = [];
+  let hasDbRecords = false;
+
   try {
     await connectDB();
-    const filter: Record<string, unknown> = { status: true };
-    if (name) filter.name = { $regex: name.trim(), $options: "i" };
-    const docs = await Branch.find(filter).sort({ createdAt: -1 }).lean();
-    branches = docs.map((b) => ({ _id: b._id.toString(), name: b.name }));
+    const activeHospitals = await Hospital.find({ status: true, deleted_at: null })
+      .select("_id hospital_name address")
+      .lean();
+    const activeHospitalIds = activeHospitals.map((h) => h._id);
+    const totalCount = await Branch.countDocuments({
+      status: true,
+      ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
+    });
+
+    if (totalCount > 0) {
+      hasDbRecords = true;
+      const filter: Record<string, unknown> = {
+        status: true,
+        ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
+      };
+      const docs = await Branch.find(filter)
+        .populate("hospital_id", "hospital_name address")
+        .populate({ path: "department_ids", match: { status: true }, select: "name" })
+        .sort({ createdAt: -1 })
+        .lean();
+
+      const q = (name || "").trim().toLowerCase();
+      branches = docs
+        .map((b) => {
+          const hosp = b.hospital_id as {
+            _id?: { toString: () => string };
+            hospital_name?: string;
+            address?: { city?: string; state?: string; country?: string; address?: string };
+          } | null;
+          const locParts = [
+            hosp?.address?.address,
+            hosp?.address?.city,
+            hosp?.address?.state,
+            hosp?.address?.country,
+          ].filter(Boolean);
+          const depts = (
+            (b.department_ids || []) as unknown as Array<{ name?: string } | null>
+          )
+            .filter((d): d is { name: string } => Boolean(d?.name))
+            .map((d) => d.name);
+          return {
+            _id: b._id.toString(),
+            name: b.name,
+            hospitalId: hosp?._id?.toString(),
+            hospitalName: hosp?.hospital_name,
+            location: locParts.join(", "),
+            departments: depts,
+          };
+        })
+        .filter((b) => {
+          if (!q) return true;
+          const hay = [b.name, b.hospitalName, b.location, ...(b.departments || [])]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          return hay.includes(q);
+        });
+    }
   } catch {
     // Fallback below
   }
 
-  if (branches.length === 0) {
+  if (!hasDbRecords) {
     const q = (name || "").trim().toLowerCase();
     branches = DEFAULT_BRANCHES.filter((b) => !q || b.name.toLowerCase().includes(q));
   }
@@ -43,7 +111,7 @@ export default async function BranchPage({
                           name="name"
                           defaultValue={name || ""}
                           className="form--control"
-                          placeholder={`${t("Search")}...`}
+                          placeholder={t("Search branch, hospital, or city...")}
                         />
                       </div>
                     </div>
@@ -70,14 +138,37 @@ export default async function BranchPage({
             <div className="row mb-20-none justify-content-center">
               {branches.map((br) => (
                 <div key={br._id} className="col-xl-4 col-lg-4 col-md-6 col-sm-6 mb-50">
-                  <div className="branch-item">
-                    <div className="icon-wrapper">
-                      <div className="icon-area">
-                        <i className="las la-hospital" />
+                  <Link
+                    href={
+                      br.hospitalId
+                        ? `/find-doctor?hospital=${br.hospitalId}&branch=${br._id}`
+                        : "/find-doctor"
+                    }
+                    className="d-block text-decoration-none h-100"
+                  >
+                    <div className="branch-item h-100">
+                      <div className="icon-wrapper">
+                        <div className="icon-area">
+                          <i className="las la-hospital" />
+                        </div>
                       </div>
+                      <h4>{br.name}</h4>
+                      {br.hospitalName && (
+                        <p className="small text-muted mb-1">{br.hospitalName}</p>
+                      )}
+                      {br.location && (
+                        <p className="small text-muted mb-1">
+                          <i className="las la-map-marker me-1" />
+                          {br.location}
+                        </p>
+                      )}
+                      {br.departments && br.departments.length > 0 && (
+                        <p className="small text--base mb-0">
+                          {br.departments.slice(0, 3).join(" · ")}
+                        </p>
+                      )}
                     </div>
-                    <h4>{br.name}</h4>
-                  </div>
+                  </Link>
                 </div>
               ))}
             </div>

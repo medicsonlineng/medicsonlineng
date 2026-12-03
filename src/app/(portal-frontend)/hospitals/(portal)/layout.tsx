@@ -5,7 +5,7 @@ import {
   getAuthenticatedHospital,
 } from "@/lib/auth/helpers";
 import { getSession } from "@/lib/auth/session";
-import { getBasicSettings } from "@/lib/data/site-data";
+import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { DoctorBooking, HospitalAuthorization } from "@/lib/models";
 import { renderOtpEmailHtml, sendEmail } from "@/lib/mail/mailer";
@@ -40,8 +40,9 @@ export default async function HospitalPortalLayout({
     redirect("/hospitals/authorize/google-2fa");
   }
 
-  const [settings, recentBookings] = await Promise.all([
+  const [settings, defCur, recentBookings] = await Promise.all([
     getBasicSettings(),
+    getDefaultCurrency(),
     DoctorBooking.find({ hospital_id: hospital._id })
       .sort({ createdAt: -1 })
       .limit(8)
@@ -105,12 +106,25 @@ export default async function HospitalPortalLayout({
         supportHref="/hospitals/support-ticket"
         supportHeading="Help Center?"
         navItems={HOSPITAL_NAV}
-        notifications={recentBookings.map((b) => ({
-          _id: b._id.toString(),
-          title: "Booking Request",
-          subtitle: `${b.trx_id} - ${b.date}`,
-          time: new Date(b.createdAt).toLocaleDateString(),
-        }))}
+        notifications={recentBookings.map((b) => {
+          const bData = (b.booking_data as { data?: { name?: string } } | null)?.data;
+          const secs = Math.max(1, Math.floor((Date.now() - new Date(b.createdAt).getTime()) / 1000));
+          const relTime =
+            secs < 60
+              ? `${secs}s ago`
+              : secs < 3600
+              ? `${Math.floor(secs / 60)}m ago`
+              : secs < 86400
+              ? `${Math.floor(secs / 3600)}h ago`
+              : `${Math.floor(secs / 86400)}d ago`;
+          return {
+            _id: b._id.toString(),
+            title: bData?.name || "Booking Request",
+            subtitle: `${b.date} · Total: ${Number(b.payable_price || b.price || 0).toFixed(2)} ${defCur.code} · ${b.trx_id}`,
+            time: relTime,
+            href: "/hospitals/booking-request",
+          };
+        })}
       >
         {children}
       </PortalDashboardShell>

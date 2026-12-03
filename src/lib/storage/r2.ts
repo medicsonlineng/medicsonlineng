@@ -26,7 +26,8 @@ export type StorageCategory =
   | "kyc-files"
   | "transaction"
   | "support-attachment"
-  | "language-file";
+  | "language-file"
+  | "prescription";
 
 interface CategoryConfig {
   prefix: string;
@@ -152,6 +153,13 @@ export const STORAGE_CATEGORIES: Record<StorageCategory, CategoryConfig> = {
     localFallbackDir: "private-uploads/languages",
     convertToWebp: false,
     maxBytes: 25 * 1024 * 1024,
+  },
+  prescription: {
+    prefix: "private/prescriptions",
+    visibility: "private",
+    localFallbackDir: "private-uploads/prescriptions",
+    convertToWebp: false,
+    maxBytes: 15 * 1024 * 1024,
   },
 };
 

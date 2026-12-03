@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { useI18n } from "@/components/shared/I18nContext";
 
 export default function HomeServicePreviewClient({
   uuid,
@@ -12,6 +13,7 @@ export default function HomeServicePreviewClient({
   rows: Array<[string, string]>;
 }) {
   const router = useRouter();
+  const { t } = useI18n();
   const [submitting, setSubmitting] = useState(false);
 
   const confirm = async () => {
@@ -24,10 +26,10 @@ export default function HomeServicePreviewClient({
       });
       const json = await res.json();
       if (!res.ok) {
-        toast.error(json?.message?.error?.[0] || "Could not confirm booking.");
+        toast.error(json?.message?.error?.[0] || t("Could not confirm booking."));
         return;
       }
-      toast.success("Home service confirmed!");
+      toast.success(t("Home service confirmed!"));
       router.push(json?.data?.redirect || "/user/service-booking");
     } finally {
       setSubmitting(false);
@@ -42,7 +44,7 @@ export default function HomeServicePreviewClient({
             <div className="booking-area">
               <div className="content pt-0">
                 <h3 className="title">
-                  <i className="fas fa-info-circle text--base mb-20" /> Appointment Preview
+                  <i className="fas fa-info-circle text--base mb-20" /> {t("Appointment Preview")}
                 </h3>
                 <div className="list-wrapper">
                   {rows.map(([label, val]) => (
@@ -63,7 +65,7 @@ export default function HomeServicePreviewClient({
                     disabled={submitting}
                     onClick={confirm}
                   >
-                    {submitting ? "Confirming..." : "Confirm Appointment"}{" "}
+                    {submitting ? t("Confirming...") : t("Confirm Appointment")}{" "}
                     <i className="fas fa-check-circle ms-1" />
                   </button>
                 </div>

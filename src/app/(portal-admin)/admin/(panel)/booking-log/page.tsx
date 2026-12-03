@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { getBookingStatusInfo, PaymentGatewayConst } from "@/lib/constants";
+import AdminModal from "@/components/admin/AdminModal";
 
 interface BookingLog {
   _id: string;
@@ -13,11 +14,38 @@ interface BookingLog {
   total_charge: number;
   payable_price: number;
   payment_method: string;
+  type?: string;
+  remark?: string;
+  message?: string;
   status: number;
-  doctor_id?: { name?: string; specialty?: string };
+  createdAt?: string;
+  prescription_url?: string | null;
+  prescription?: {
+    file?: string | null;
+    original_name?: string | null;
+    notes?: string | null;
+    uploaded_by?: string | null;
+    uploaded_at?: string | null;
+  } | null;
+  doctor_id?: { name?: string; specialty?: string; contact?: string; address?: string };
+  schedule_id?: { from_time?: string; to_time?: string; day?: number };
+  hospital_id?: { hospital_name?: string; email?: string };
   user_id?: { firstname?: string; lastname?: string; email?: string };
-  booking_data?: { data?: { name?: string; email?: string; number?: string } };
+  booking_data?: {
+    data?: {
+      name?: string;
+      email?: string;
+      number?: string;
+      gender?: string;
+      age?: string | number;
+      age_type?: string;
+      visit_type?: string;
+      message?: string;
+    };
+  };
 }
+
+const PAGE_SIZE = 20;
 
 function AdminBookingLogInner() {
   const searchParams = useSearchParams();
@@ -29,62 +57,156 @@ function AdminBookingLogInner() {
       : "all";
   const [tab, setTab] = useState<"all" | "pending" | "complete" | "canceled">(initialTab);
   const [logs, setLogs] = useState<BookingLog[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<BookingLog | null>(null);
   const [curSymbol, setCurSymbol] = useState("₦");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [updating, setUpdating] = useState(false);
+
+  // Prescription state
+  const [rxNotes, setRxNotes] = useState("");
+  const [rxFile, setRxFile] = useState<File | null>(null);
+  const [sendingRx, setSendingRx] = useState(false);
 
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
 
-  const load = (t = tab) => {
-    const qs = t === "all" ? "" : `?status=${t}`;
-    fetch(`/api/admin/booking-logs${qs}`)
-      .then((r) => r.json())
-      .then((j) => {
-        const list: BookingLog[] = j?.data?.logs || [];
-        setLogs(list);
-        if (j?.data?.currency?.symbol) setCurSymbol(j.data.currency.symbol);
-        if (trxParam) {
-          const hit = list.find((item) => item.trx_id === trxParam);
-          if (hit) setSelected(hit);
+  const load = async (t = tab) => {
+    setLoading(true);
+    try {
+      const qs = t === "all" ? "" : `?status=${t}`;
+      const r = await fetch(`/api/admin/booking-logs${qs}`);
+      const j = await r.json();
+      const list: BookingLog[] = j?.data?.logs || [];
+      setLogs(list);
+      if (j?.data?.currency?.symbol) setCurSymbol(j.data.currency.symbol);
+      setSelected((prev) => (prev ? list.find((item) => item.trx_id === prev.trx_id) || prev : null));
+      if (trxParam) {
+        const hit = list.find((item) => item.trx_id === trxParam);
+        if (hit) {
+          setSelected(hit);
+          setRxNotes(hit.prescription?.notes || "");
         }
-      });
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
     load(tab);
+    setPage(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
-  const updateStatus = async (trxId: string, status: number) => {
-    const res = await fetch("/api/admin/booking-logs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ trx_id: trxId, status }),
-    });
-    if (res.ok) {
-      toast.success("Booking status updated & patient notified!");
-      setSelected((prev) => (prev ? { ...prev, status } : null));
-      load(tab);
-    } else toast.error("Failed to update status.");
+  const openDetails = (l: BookingLog) => {
+    setSelected(l);
+    setRxNotes(l.prescription?.notes || "");
+    setRxFile(null);
   };
+
+  const updateStatus = async (trxId: string, status: number) => {
+    setUpdating(true);
+    try {
+      const res = await fetch("/api/admin/booking-logs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ trx_id: trxId, status }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success("Booking status updated & patient notified!");
+        setSelected((prev) => (prev ? { ...prev, status } : null));
+        load(tab);
+      } else {
+        toast.error(json?.message?.error?.[0] || "Failed to update status.");
+      }
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  const handleSharePrescription = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected) return;
+    if (!rxNotes.trim() && !rxFile) {
+      toast.error("Please attach a prescription file or enter prescription notes.");
+      return;
+    }
+    setSendingRx(true);
+    try {
+      const fd = new FormData();
+      fd.append("trx_id", selected.trx_id);
+      fd.append("notes", rxNotes.trim());
+      if (rxFile) fd.append("prescription", rxFile);
+      const res = await fetch("/api/admin/booking-logs", { method: "POST", body: fd });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json?.message?.error?.[0] || "Failed to share prescription.");
+        return;
+      }
+      toast.success(json?.message?.success?.[0] || "Prescription shared!");
+      setRxFile(null);
+      await load(tab);
+    } finally {
+      setSendingRx(false);
+    }
+  };
+
+  const filtered = logs.filter((l) => {
+    if (!search.trim()) return true;
+    const q = search.trim().toLowerCase();
+    const hay = [
+      l.trx_id,
+      l.doctor_id?.name,
+      l.hospital_id?.hospital_name,
+      l.booking_data?.data?.name,
+      l.booking_data?.data?.email,
+      l.booking_data?.data?.number,
+      l.user_id?.email,
+      l.date,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return hay.includes(q);
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
     <div>
       <div className="table-area">
         <div className="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
           <h5 className="title mb-0">Doctor Booking Logs</h5>
-          <div className="btn-group">
-            {(["all", "pending", "complete", "canceled"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                className={`btn btn-sm ${tab === t ? "btn--base text-white" : "btn-outline-secondary"}`}
-                onClick={() => setTab(t)}
-              >
-                {t.toUpperCase()}
-              </button>
-            ))}
+          <div className="d-flex flex-wrap align-items-center gap-2">
+            <input
+              type="text"
+              className="form--control"
+              style={{ maxWidth: "240px", height: "34px" }}
+              placeholder="Search ID, patient, doctor..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+            <div className="btn-group">
+              {(["all", "pending", "complete", "canceled"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className={`btn btn-sm ${tab === t ? "btn--base text-white" : "btn-outline-secondary"}`}
+                  onClick={() => setTab(t)}
+                >
+                  {t.toUpperCase()}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -95,33 +217,61 @@ function AdminBookingLogInner() {
                 <th>Booking ID</th>
                 <th>Doctor</th>
                 <th>Patient</th>
+                <th>Email</th>
+                <th>Phone</th>
                 <th>Date</th>
                 <th>Payable</th>
                 <th>Method</th>
                 <th>Status</th>
+                <th>Created Time</th>
                 <th>Action</th>
               </tr>
             </thead>
             <tbody>
-              {logs.length === 0 ? (
-                <tr><td colSpan={8} className="text-center py-4">No booking logs found.</td></tr>
+              {loading ? (
+                <tr>
+                  <td colSpan={11} className="text-center py-4 text-muted">
+                    Loading booking logs...
+                  </td>
+                </tr>
+              ) : pageItems.length === 0 ? (
+                <tr>
+                  <td colSpan={11} className="text-center py-4">
+                    No booking logs found.
+                  </td>
+                </tr>
               ) : (
-                logs.map((l) => {
+                pageItems.map((l) => {
                   const badge = getBookingStatusInfo(l.status);
                   return (
                     <tr key={l._id}>
                       <td>{l.trx_id}</td>
                       <td>{l.doctor_id?.name || "N/A"}</td>
                       <td>{l.booking_data?.data?.name || l.user_id?.firstname || "N/A"}</td>
+                      <td>{l.booking_data?.data?.email || l.user_id?.email || "N/A"}</td>
+                      <td>{l.booking_data?.data?.number || "N/A"}</td>
                       <td>{l.date}</td>
-                      <td>{curSymbol}{Number(l.payable_price).toFixed(2)}</td>
+                      <td>
+                        {curSymbol}
+                        {Number(l.payable_price).toFixed(2)}
+                      </td>
                       <td className="text-capitalize">{l.payment_method}</td>
-                      <td><span className={badge.class}>{badge.value}</span></td>
+                      <td>
+                        <span className={badge.class}>{badge.value}</span>
+                        {l.prescription && (
+                          <span className="badge bg-info text-dark ms-1" title="Prescription shared">
+                            Rx
+                          </span>
+                        )}
+                      </td>
+                      <td>
+                        {l.createdAt ? new Date(l.createdAt).toLocaleString() : "-"}
+                      </td>
                       <td>
                         <button
                           type="button"
                           className="btn btn-sm btn--base"
-                          onClick={() => setSelected(l)}
+                          onClick={() => openDetails(l)}
                         >
                           <i className="las la-info-circle" />
                         </button>
@@ -133,47 +283,180 @@ function AdminBookingLogInner() {
             </tbody>
           </table>
         </div>
+
+        {totalPages > 1 && (
+          <div className="d-flex justify-content-between align-items-center mt-3">
+            <span className="small text-muted">
+              Page {safePage} / {totalPages} ({filtered.length} records)
+            </span>
+            <div className="d-flex gap-2">
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-secondary"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn--base"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {selected && (
-        <div className="booking-details-log mt-4 p-4 bg-white rounded">
-          <div className="d-flex justify-content-between align-items-center mb-3">
-            <h5 className="mb-0">Booking Details — {selected.trx_id}</h5>
-            <button type="button" className="btn btn-sm btn--secondary" onClick={() => setSelected(null)}>Close</button>
-          </div>
-          <div className="row g-3">
-            <div className="col-md-4 transaction-area p-3 rounded">
-              <h6>Patient Information</h6>
-              <p className="mb-1 small">Name: {selected.booking_data?.data?.name}</p>
-              <p className="mb-1 small">Email: {selected.booking_data?.data?.email}</p>
-              <p className="mb-0 small">Mobile: {selected.booking_data?.data?.number}</p>
+      <AdminModal
+        open={Boolean(selected)}
+        onClose={() => setSelected(null)}
+        title={selected ? `Booking Details — ${selected.trx_id}` : ""}
+        size="xl"
+      >
+        {selected && (
+          <div>
+            <div className="row g-3 mb-3">
+              <div className="col-md-4 transaction-area p-3 rounded border">
+                <h6 className="fw-bold mb-2">Patient Information</h6>
+                <p className="mb-1 small">Name: {selected.booking_data?.data?.name || "N/A"}</p>
+                <p className="mb-1 small">
+                  Email: {selected.booking_data?.data?.email || selected.user_id?.email || "N/A"}
+                </p>
+                <p className="mb-1 small">Mobile: {selected.booking_data?.data?.number || "N/A"}</p>
+                <p className="mb-1 small">
+                  Age / Gender: {selected.booking_data?.data?.age || "N/A"}{" "}
+                  {selected.booking_data?.data?.age_type || ""} /{" "}
+                  {selected.booking_data?.data?.gender || "N/A"}
+                </p>
+                <p className="mb-0 small">
+                  Visit Type: {selected.booking_data?.data?.visit_type || "New"}
+                </p>
+              </div>
+              <div className="col-md-4 transaction-area p-3 rounded border">
+                <h6 className="fw-bold mb-2">Hospital, Doctor & Schedule</h6>
+                <p className="mb-1 small">
+                  Hospital: {selected.hospital_id?.hospital_name || "N/A"}
+                </p>
+                <p className="mb-1 small">Doctor: {selected.doctor_id?.name || "N/A"}</p>
+                <p className="mb-1 small">Contact: {selected.doctor_id?.contact || "N/A"}</p>
+                <p className="mb-1 small">Address: {selected.doctor_id?.address || "N/A"}</p>
+                <p className="mb-1 small">Date: {selected.date}</p>
+                <p className="mb-0 small">
+                  Time:{" "}
+                  {selected.schedule_id?.from_time
+                    ? `${selected.schedule_id.from_time} - ${selected.schedule_id.to_time}`
+                    : "N/A"}
+                </p>
+              </div>
+              <div className="col-md-4 transaction-area p-3 rounded border">
+                <h6 className="fw-bold mb-2">Payment & Status</h6>
+                <p className="mb-1 small">
+                  Doctor Fee: {curSymbol}
+                  {Number(selected.price).toFixed(2)}
+                </p>
+                <p className="mb-1 small">
+                  Charge: {curSymbol}
+                  {Number(selected.total_charge).toFixed(2)}
+                </p>
+                <p className="mb-1 small fw-bold">
+                  Total Payable: {curSymbol}
+                  {Number(selected.payable_price).toFixed(2)}
+                </p>
+                <p className="mb-1 small text-capitalize">
+                  Method: {selected.payment_method} ({selected.type || "cash"})
+                </p>
+                <p className="mb-1 small">Remark: {selected.remark || "-"}</p>
+                <p className="mb-0 small">
+                  Message: {selected.booking_data?.data?.message || selected.message || "-"}
+                </p>
+              </div>
             </div>
-            <div className="col-md-4 transaction-area p-3 rounded">
-              <h6>Doctor & Schedule</h6>
-              <p className="mb-1 small">Doctor: {selected.doctor_id?.name}</p>
-              <p className="mb-1 small">Date: {selected.date}</p>
-              <p className="mb-0 small">Method: {selected.payment_method}</p>
+
+            <div className="d-flex flex-wrap gap-2 mb-4">
+              <button
+                type="button"
+                className="btn btn-sm btn--success"
+                disabled={updating}
+                onClick={() => updateStatus(selected.trx_id, PaymentGatewayConst.STATUS_SUCCESS)}
+              >
+                Mark Complete
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn--warning"
+                disabled={updating}
+                onClick={() => updateStatus(selected.trx_id, PaymentGatewayConst.STATUS_PENDING)}
+              >
+                Mark Pending
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn--danger"
+                disabled={updating}
+                onClick={() => updateStatus(selected.trx_id, PaymentGatewayConst.STATUS_REJECTED)}
+              >
+                Mark Canceled
+              </button>
             </div>
-            <div className="col-md-4 transaction-area p-3 rounded">
-              <h6>Payment Breakdown</h6>
-              <p className="mb-1 small">Doctor Fee: {curSymbol}{Number(selected.price).toFixed(2)}</p>
-              <p className="mb-1 small">Charge: {curSymbol}{Number(selected.total_charge).toFixed(2)}</p>
-              <p className="mb-0 small fw-bold">Total Payable: {curSymbol}{Number(selected.payable_price).toFixed(2)}</p>
+
+            <div className="border-top pt-3">
+              <h6 className="fw-bold mb-2">
+                <i className="las la-file-prescription me-1" />
+                Share Prescription / Send Update to Patient
+              </h6>
+              {selected.prescription_url && (
+                <div className="alert alert-info d-flex justify-content-between align-items-center py-2 mb-3">
+                  <span>
+                    <i className="las la-paperclip me-1" />
+                    {selected.prescription?.original_name || "Current Prescription Document"}
+                    {selected.prescription?.uploaded_by
+                      ? ` (by ${selected.prescription.uploaded_by})`
+                      : ""}
+                  </span>
+                  <a
+                    href={selected.prescription_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-sm btn--base"
+                  >
+                    View / Download
+                  </a>
+                </div>
+              )}
+              <form onSubmit={handleSharePrescription}>
+                <div className="mb-3">
+                  <label className="form-label fw-semibold">Prescription / Update Notes</label>
+                  <textarea
+                    className="form--control"
+                    rows={3}
+                    placeholder="Write prescription instructions or appointment update..."
+                    value={rxNotes}
+                    onChange={(e) => setRxNotes(e.target.value)}
+                  />
+                </div>
+                <div className="mb-3">
+                  <label className="form-label fw-semibold">
+                    Attach Prescription File (PDF / Image)
+                  </label>
+                  <input
+                    type="file"
+                    accept=".pdf,image/png,image/jpeg,image/webp"
+                    className="form--control"
+                    onChange={(e) => setRxFile(e.target.files?.[0] || null)}
+                  />
+                </div>
+                <button type="submit" className="btn btn--base btn-sm" disabled={sendingRx}>
+                  {sendingRx ? "Sharing..." : "Share Prescription & Notify Patient"}
+                </button>
+              </form>
             </div>
           </div>
-          <div className="mt-3 d-flex gap-2">
-            <button type="button" className="btn btn-sm btn--success" onClick={() => updateStatus(selected.trx_id, PaymentGatewayConst.STATUS_SUCCESS)}>
-              Mark Complete
-            </button>
-            <button type="button" className="btn btn-sm btn--warning" onClick={() => updateStatus(selected.trx_id, PaymentGatewayConst.STATUS_PENDING)}>
-              Mark Pending
-            </button>
-            <button type="button" className="btn btn-sm btn--danger" onClick={() => updateStatus(selected.trx_id, PaymentGatewayConst.STATUS_REJECTED)}>
-              Mark Canceled
-            </button>
-          </div>
-        </div>
-      )}
+        )}
+      </AdminModal>
     </div>
   );
 }

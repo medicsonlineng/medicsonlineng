@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { getBookingStatusInfo, PaymentGatewayConst } from "@/lib/constants";
+import ConfirmModal from "@/components/shared/ConfirmModal";
+import AdminModal from "@/components/admin/AdminModal";
+import { useI18n } from "@/components/shared/I18nContext";
 
 interface ServiceReqRow {
   _id: string;
@@ -10,29 +13,61 @@ interface ServiceReqRow {
   trx_id: string;
   date: string;
   price: number;
+  payment_method?: string;
   status: number;
+  message?: string;
+  hospital_id?: { hospital_name?: string };
   booking_data?: {
     data?: {
       name?: string;
       number?: string;
       email?: string;
+      gender?: string;
+      age?: string | number;
+      age_type?: string;
       shift?: string;
       time?: string;
       address?: string;
+      hospital_name?: string;
+      message?: string;
       investigations?: Array<{ name: string; price: number }>;
     };
   };
 }
 
+const PAGE_SIZE = 10;
+
 export default function HospitalHomeServiceRequestPage() {
+  const { t } = useI18n();
   const [bookings, setBookings] = useState<ServiceReqRow[]>([]);
+  const [loading, setLoading] = useState(true);
   const [curCode, setCurCode] = useState("NGN");
   const [selected, setSelected] = useState<ServiceReqRow | null>(null);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [updating, setUpdating] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{
+    status: number;
+    title: string;
+    description: string;
+  } | null>(null);
 
-  const load = () => {
-    fetch("/api/hospitals/service-requests")
-      .then((r) => r.json())
-      .then((j) => setBookings(j?.data?.bookings || []));
+  const load = async () => {
+    setLoading(true);
+    try {
+      const r = await fetch("/api/hospitals/service-requests");
+      const j = await r.json();
+      if (!r.ok) {
+        toast.error(j?.message?.error?.[0] || t("Failed to load home service requests."));
+        return;
+      }
+      setBookings(j?.data?.bookings || []);
+    } catch {
+      toast.error(t("Network error while loading home service requests."));
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -43,54 +78,138 @@ export default function HospitalHomeServiceRequestPage() {
   }, []);
 
   const updateStatus = async (uuid: string, status: number) => {
-    const res = await fetch("/api/hospitals/service-requests", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ uuid, status }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      toast.error(json?.message?.error?.[0] || "Update failed.");
-      return;
+    setUpdating(true);
+    try {
+      const res = await fetch("/api/hospitals/service-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uuid, status }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json?.message?.error?.[0] || t("Update failed."));
+        return;
+      }
+      toast.success(json?.message?.success?.[0] || t("Home service status updated!"));
+      setConfirmAction(null);
+      setSelected((prev) => (prev ? { ...prev, status } : null));
+      load();
+    } finally {
+      setUpdating(false);
     }
-    toast.success("Home service status updated!");
-    setSelected((prev) => (prev ? { ...prev, status } : null));
-    load();
   };
+
+  const filtered = bookings.filter((b) => {
+    if (statusFilter === "pending" && b.status !== PaymentGatewayConst.STATUS_PENDING) return false;
+    if (statusFilter === "completed" && b.status !== PaymentGatewayConst.STATUS_SUCCESS) return false;
+    if (statusFilter === "canceled" && b.status !== PaymentGatewayConst.STATUS_REJECTED) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      const hay = [
+        b.trx_id,
+        b.booking_data?.data?.name,
+        b.booking_data?.data?.email,
+        b.booking_data?.data?.number,
+        b.booking_data?.data?.address,
+        b.date,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
     <div className="mt-10">
       <div className="table-wrapper">
-        <h4 className="title mb-3">Home Service Requests</h4>
+        <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+          <h4 className="title mb-0">{t("Home Service Requests")}</h4>
+          <div className="d-flex flex-wrap align-items-center gap-2">
+            <div className="btn-group btn-group-sm" role="group">
+              {[
+                ["all", "All"],
+                ["pending", "Pending"],
+                ["completed", "Completed"],
+                ["canceled", "Canceled"],
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={statusFilter === key ? "btn--base" : "btn-cancel"}
+                  style={{ padding: "6px 12px", fontSize: "12px" }}
+                  onClick={() => {
+                    setStatusFilter(key);
+                    setPage(1);
+                  }}
+                >
+                  {t(label)}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              className="form--control"
+              style={{ maxWidth: "240px", height: "36px" }}
+              placeholder={t("Search patient, ID, address...")}
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+        </div>
+
         <div className="table-responsive">
           <table className="custom-table">
             <thead>
               <tr>
-                <th>Patient Name</th>
-                <th>Mobile</th>
-                <th>Email</th>
-                <th>Shift</th>
-                <th>Schedule Date</th>
-                <th>Status</th>
-                <th>Action</th>
+                <th>{t("Patient Name")}</th>
+                <th>{t("Mobile")}</th>
+                <th>{t("Email")}</th>
+                <th>{t("Shift")}</th>
+                <th>{t("Schedule Date")}</th>
+                <th>{t("Status")}</th>
+                <th>{t("Action")}</th>
               </tr>
             </thead>
             <tbody>
-              {bookings.length === 0 ? (
+              {loading ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-4">No home service requests yet.</td>
+                  <td colSpan={7} className="text-center py-4 text-muted">
+                    {t("Loading...")}
+                  </td>
+                </tr>
+              ) : pageItems.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="text-center py-4">
+                    <div className="alert alert-primary mb-0">{t("No Record Found!")}</div>
+                  </td>
                 </tr>
               ) : (
-                bookings.map((b) => {
+                pageItems.map((b) => {
                   const badge = getBookingStatusInfo(b.status);
                   return (
                     <tr key={b._id}>
-                      <td>{b.booking_data?.data?.name || "N/A"}</td>
+                      <td>
+                        <div className="fw-semibold">{b.booking_data?.data?.name || "N/A"}</div>
+                        <small className="text-muted">{b.trx_id}</small>
+                      </td>
                       <td>{b.booking_data?.data?.number || "N/A"}</td>
                       <td>{b.booking_data?.data?.email || "N/A"}</td>
                       <td className="text-capitalize">{b.booking_data?.data?.shift || "N/A"}</td>
-                      <td>{b.date} ({b.booking_data?.data?.time || ""})</td>
-                      <td><span className={badge.class}>{badge.value}</span></td>
+                      <td>
+                        {b.date} {b.booking_data?.data?.time ? `(${b.booking_data.data.time})` : ""}
+                      </td>
+                      <td>
+                        <span className={badge.class}>{badge.value}</span>
+                      </td>
                       <td>
                         <button
                           type="button"
@@ -108,53 +227,130 @@ export default function HospitalHomeServiceRequestPage() {
             </tbody>
           </table>
         </div>
-      </div>
 
-      {selected && (
-        <div className="booking-request-details mt-4">
-          <div className="d-flex justify-content-between align-items-center mb-3">
-            <h5 className="mb-0">Home Service Details ({selected.trx_id})</h5>
-            <button type="button" className="btn btn--info btn-sm text-white" onClick={() => setSelected(null)}>
-              Close
-            </button>
-          </div>
-          <div className="preview-list-wrapper mb-4">
-            {[
-              ["Patient Name", selected.booking_data?.data?.name || "N/A"],
-              ["Email", selected.booking_data?.data?.email || "N/A"],
-              ["Mobile", selected.booking_data?.data?.number || "N/A"],
-              ["Address", selected.booking_data?.data?.address || "N/A"],
-              ["Shift / Time", `${selected.booking_data?.data?.shift || ""} (${selected.booking_data?.data?.time || ""})`],
-              ["Services", (selected.booking_data?.data?.investigations || []).map((i) => i.name).join(", ")],
-              ["Total Price", `${Number(selected.price).toFixed(2)} ${curCode}`],
-              ["Status", getBookingStatusInfo(selected.status).value],
-            ].map(([k, v]) => (
-              <div key={k} className="preview-list-item d-flex justify-content-between py-2 border-bottom">
-                <span className="fw-semibold">{k}</span>
-                <span>{v}</span>
-              </div>
-            ))}
-          </div>
-          {selected.status === PaymentGatewayConst.STATUS_PENDING && (
-            <div className="d-flex gap-3">
+        {totalPages > 1 && (
+          <div className="d-flex justify-content-between align-items-center mt-3">
+            <span className="small text-muted">
+              {t("Page")} {safePage} / {totalPages}
+            </span>
+            <div className="d-flex gap-2">
               <button
                 type="button"
-                className="btn-accept btn text-white px-4 py-2 border-0 rounded"
-                onClick={() => updateStatus(selected.uuid, PaymentGatewayConst.STATUS_SUCCESS)}
+                className="btn-cancel"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
               >
-                Complete
+                {t("Previous")}
               </button>
               <button
                 type="button"
-                className="btn-cancel btn text-white px-4 py-2 border-0 rounded"
-                onClick={() => updateStatus(selected.uuid, PaymentGatewayConst.STATUS_REJECTED)}
+                className="btn--base"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               >
-                Cancel
+                {t("Next")}
               </button>
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
+
+      <AdminModal
+        open={Boolean(selected)}
+        onClose={() => setSelected(null)}
+        title={selected ? `${t("Home Service Details")} (${selected.trx_id})` : ""}
+        size="lg"
+      >
+        {selected && (
+          <div>
+            <div className="preview-list-wrapper mb-4">
+              {[
+                [
+                  t("Hospital Name"),
+                  selected.booking_data?.data?.hospital_name ||
+                    selected.hospital_id?.hospital_name ||
+                    "N/A",
+                ],
+                [t("Patient Name"), selected.booking_data?.data?.name || "N/A"],
+                [t("Email"), selected.booking_data?.data?.email || "N/A"],
+                [t("Mobile"), selected.booking_data?.data?.number || "N/A"],
+                [
+                  t("Age / Gender"),
+                  `${selected.booking_data?.data?.age || "N/A"} ${selected.booking_data?.data?.age_type || ""} / ${selected.booking_data?.data?.gender || "N/A"}`.trim(),
+                ],
+                [t("Address"), selected.booking_data?.data?.address || "N/A"],
+                [t("Schedule Date"), selected.date],
+                [
+                  t("Shift / Time"),
+                  `${selected.booking_data?.data?.shift || ""} (${selected.booking_data?.data?.time || ""})`,
+                ],
+                [
+                  t("Services"),
+                  (selected.booking_data?.data?.investigations || [])
+                    .map((i) => `${i.name} (${Number(i.price || 0).toFixed(2)} ${curCode})`)
+                    .join(", ") || "N/A",
+                ],
+                [t("Patient Message"), selected.booking_data?.data?.message || selected.message || "-"],
+                [t("Payment Method"), selected.payment_method || "Cash on Visit"],
+                [t("Total Price"), `${Number(selected.price || 0).toFixed(2)} ${curCode}`],
+                [t("Status"), getBookingStatusInfo(selected.status).value],
+              ].map(([k, v]) => (
+                <div key={String(k)} className="preview-list-item d-flex justify-content-between py-2 border-bottom">
+                  <span className="fw-semibold">{k}</span>
+                  <span className="text-end">{v}</span>
+                </div>
+              ))}
+            </div>
+            {selected.status === PaymentGatewayConst.STATUS_PENDING && (
+              <div className="d-flex gap-3">
+                <button
+                  type="button"
+                  className="btn-accept btn text-white px-4 py-2 border-0 rounded"
+                  disabled={updating}
+                  onClick={() =>
+                    setConfirmAction({
+                      status: PaymentGatewayConst.STATUS_SUCCESS,
+                      title: t("Complete Home Service?"),
+                      description: t("Mark this home service request as completed and notify the patient?"),
+                    })
+                  }
+                >
+                  {t("Complete")}
+                </button>
+                <button
+                  type="button"
+                  className="btn-cancel btn text-white px-4 py-2 border-0 rounded"
+                  disabled={updating}
+                  onClick={() =>
+                    setConfirmAction({
+                      status: PaymentGatewayConst.STATUS_REJECTED,
+                      title: t("Cancel Home Service?"),
+                      description: t("Are you sure you want to cancel this home service request?"),
+                    })
+                  }
+                >
+                  {t("Cancel")}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </AdminModal>
+
+      <ConfirmModal
+        open={Boolean(confirmAction)}
+        onOpenChange={(o) => !o && setConfirmAction(null)}
+        title={confirmAction?.title || ""}
+        description={confirmAction?.description || ""}
+        confirmLabel={t("Confirm")}
+        danger={confirmAction?.status === PaymentGatewayConst.STATUS_REJECTED}
+        loading={updating}
+        onConfirm={() => {
+          if (selected && confirmAction) {
+            return updateStatus(selected.uuid, confirmAction.status);
+          }
+        }}
+      />
     </div>
   );
 }

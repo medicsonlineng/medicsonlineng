@@ -79,28 +79,51 @@ export async function GET(
     const q = (req.nextUrl.searchParams.get("q") || "").trim();
     const filter: Record<string, unknown> = { user_id: user._id };
     if (q) {
+      const safeQ = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       filter.$or = [
-        { trx_id: { $regex: q, $options: "i" } },
-        { payment_method: { $regex: q, $options: "i" } },
+        { trx_id: { $regex: safeQ, $options: "i" } },
+        { payment_method: { $regex: safeQ, $options: "i" } },
+        { "booking_data.data.name": { $regex: safeQ, $options: "i" } },
       ];
     }
-    const [bookings, defCur] = await Promise.all([
+    const [rawBookings, defCur] = await Promise.all([
       DoctorBooking.find(filter)
-        .populate("doctor_id", "name image specialty fees")
+        .populate("doctor_id", "name image specialty fees contact address")
         .populate("schedule_id", "from_time to_time day")
+        .populate("hospital_id", "hospital_name")
         .sort({ createdAt: -1 })
         .lean(),
       getDefaultCurrency(),
     ]);
+    const bookings = rawBookings.map((b) => ({
+      ...b,
+      prescription_url: b.prescription?.file
+        ? `/api/files/signed?key=${encodeURIComponent(b.prescription.file)}`
+        : null,
+    }));
     return apiSuccess("Bookings loaded", { bookings, currency: defCur });
   }
 
   if (resource === "service-bookings") {
-    const bookings = await ServiceBooking.find({ user_id: user._id })
-      .populate("hospital_id", "hospital_name")
-      .sort({ createdAt: -1 })
-      .lean();
-    return apiSuccess("Service bookings loaded", { bookings });
+    const q = (req.nextUrl.searchParams.get("q") || "").trim();
+    const filter: Record<string, unknown> = { user_id: user._id };
+    if (q) {
+      const safeQ = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      filter.$or = [
+        { trx_id: { $regex: safeQ, $options: "i" } },
+        { "booking_data.data.name": { $regex: safeQ, $options: "i" } },
+        { "booking_data.data.hospital_name": { $regex: safeQ, $options: "i" } },
+        { "booking_data.data.address": { $regex: safeQ, $options: "i" } },
+      ];
+    }
+    const [bookings, defCur] = await Promise.all([
+      ServiceBooking.find(filter)
+        .populate("hospital_id", "hospital_name")
+        .sort({ createdAt: -1 })
+        .lean(),
+      getDefaultCurrency(),
+    ]);
+    return apiSuccess("Service bookings loaded", { bookings, currency: defCur });
   }
 
   if (resource === "notifications") {
@@ -143,59 +166,92 @@ export async function POST(
     const demoErr = checkDemoAppMode();
     if (demoErr) return demoErr;
     const ct = req.headers.get("content-type") || "";
+    const normCode = (raw: string) => {
+      const cleaned = raw.trim().replace(/^\++/, "");
+      return cleaned ? `+${cleaned}` : "";
+    };
+
+    let firstname = user.firstname;
+    let lastname = user.lastname || "";
+    let phoneCode = user.mobile_code || "";
+    let phone = user.mobile || "";
+    let country = user.address?.country || "";
+    let state = user.address?.state || "";
+    let city = user.address?.city || "";
+    let zip = user.address?.zip || "";
+    let addr = user.address?.address || "";
+    let file: FormDataEntryValue | null = null;
+
     if (ct.includes("multipart/form-data")) {
       const fd = await req.formData();
-      user.firstname = String(fd.get("firstname") || user.firstname).trim();
-      user.lastname = String(fd.get("lastname") || "").trim();
-      user.mobile_code = String(fd.get("phone_code") || user.mobile_code || "").trim() || undefined;
-      user.mobile = String(fd.get("phone") || user.mobile || "").trim() || undefined;
-      if (user.mobile) {
-        user.full_mobile = `${user.mobile_code || ""}${user.mobile}`;
-      }
-      user.address = {
-        country: String(fd.get("country") || ""),
-        state: String(fd.get("state") || ""),
-        city: String(fd.get("city") || ""),
-        zip: String(fd.get("zip_code") || ""),
-        address: String(fd.get("address") || ""),
-      };
-      const file = fd.get("image");
-      if (file instanceof File && file.size > 0) {
-        try {
-          const up = await uploadFileToStorage({
-            buffer: Buffer.from(await file.arrayBuffer()),
-            originalName: file.name,
-            mimeType: file.type,
-            category: "user-profile",
-            oldKey: user.image,
-          });
-          user.image = up.key;
-        } catch (err) {
-          return apiError(
-            err instanceof Error ? err.message : "Invalid profile image.",
-            null,
-            422
-          );
-        }
-      }
-      await user.save();
-      return apiSuccess("Profile updated successfully!", {
-        user,
-        image_url: getPublicAssetUrl(user.image, "user-profile"),
-      });
+      if (fd.has("firstname")) firstname = String(fd.get("firstname") || "").trim();
+      if (fd.has("lastname")) lastname = String(fd.get("lastname") || "").trim();
+      if (fd.has("phone_code")) phoneCode = normCode(String(fd.get("phone_code") || ""));
+      if (fd.has("phone")) phone = String(fd.get("phone") || "").trim();
+      if (fd.has("country")) country = String(fd.get("country") || "").trim();
+      if (fd.has("state")) state = String(fd.get("state") || "").trim();
+      if (fd.has("city")) city = String(fd.get("city") || "").trim();
+      if (fd.has("zip_code")) zip = String(fd.get("zip_code") || "").trim();
+      if (fd.has("address")) addr = String(fd.get("address") || "").trim();
+      file = fd.get("image");
+    } else {
+      const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+      if ("firstname" in body) firstname = String(body.firstname || "").trim();
+      if ("lastname" in body) lastname = String(body.lastname || "").trim();
+      if ("phone_code" in body) phoneCode = normCode(String(body.phone_code || ""));
+      if ("phone" in body) phone = String(body.phone || "").trim();
+      if ("country" in body) country = String(body.country || "").trim();
+      if ("state" in body) state = String(body.state || "").trim();
+      if ("city" in body) city = String(body.city || "").trim();
+      if ("zip_code" in body) zip = String(body.zip_code || "").trim();
+      if ("address" in body) addr = String(body.address || "").trim();
     }
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    user.firstname = String(body.firstname || user.firstname).trim();
-    user.lastname = String(body.lastname || "").trim();
+
+    if (!firstname || firstname.length > 60) {
+      return apiError("First name is required (max 60 characters).", null, 422);
+    }
+    if (!lastname || lastname.length > 60) {
+      return apiError("Last name is required (max 60 characters).", null, 422);
+    }
+    if (zip && !/^\d{1,20}$/.test(zip)) {
+      return apiError("Zip code must be numeric.", null, 422);
+    }
+
+    user.firstname = firstname;
+    user.lastname = lastname;
+    user.mobile_code = phoneCode || undefined;
+    user.mobile = phone || undefined;
+    user.full_mobile = phone ? `${phoneCode}${phone}` : undefined;
     user.address = {
-      country: String(body.country || ""),
-      state: String(body.state || ""),
-      city: String(body.city || ""),
-      zip: String(body.zip_code || ""),
-      address: String(body.address || ""),
+      country: country.slice(0, 50),
+      state: state.slice(0, 50),
+      city: city.slice(0, 50),
+      zip: zip.slice(0, 20),
+      address: addr.slice(0, 250),
     };
+    if (file instanceof File && file.size > 0) {
+      try {
+        const up = await uploadFileToStorage({
+          buffer: Buffer.from(await file.arrayBuffer()),
+          originalName: file.name,
+          mimeType: file.type,
+          category: "user-profile",
+          oldKey: user.image,
+        });
+        user.image = up.key;
+      } catch (err) {
+        return apiError(
+          err instanceof Error ? err.message : "Invalid profile image.",
+          null,
+          422
+        );
+      }
+    }
     await user.save();
-    return apiSuccess("Profile updated successfully!", { user });
+    return apiSuccess("Profile updated successfully!", {
+      user,
+      image_url: getPublicAssetUrl(user.image, "user-profile"),
+    });
   }
 
   if (resource === "password") {
@@ -205,6 +261,9 @@ export async function POST(
     const current = String(body.current_password || "");
     const nextPass = String(body.password || "");
     const confirm = String(body.password_confirmation || "");
+    if (!current) {
+      return apiError("Current password is required.", null, 422);
+    }
     if (nextPass !== confirm) {
       return apiError("Password confirmation does not match.", null, 422);
     }

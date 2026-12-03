@@ -114,6 +114,7 @@ const PLAN_ITEMS = [
 ];
 
 export function PlanSlider() {
+  const { t } = useI18n();
   return (
     <section className="project-plan pt-80">
       <div className="container">
@@ -144,7 +145,7 @@ export function PlanSlider() {
                       <div className="plan-item">
                         <i className={item.icon} />
                       </div>
-                      <p>{item.label}</p>
+                      <p>{t(item.label)}</p>
                     </Link>
                   </SwiperSlide>
                 ))}

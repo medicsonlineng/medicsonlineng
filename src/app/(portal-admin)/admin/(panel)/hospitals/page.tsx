@@ -377,34 +377,96 @@ function AdminHospitalsInner() {
 
           <div className="row g-4 mb-4">
             <div className="col-lg-6">
-              <h6>KYC Documents & Review</h6>
+              <div className="d-flex justify-content-between align-items-center mb-2">
+                <h6 className="mb-0">KYC Documents & Review</h6>
+                <span className={getKycStatusInfo(selected.kyc_verified).class}>
+                  {getKycStatusInfo(selected.kyc_verified).value}
+                </span>
+              </div>
+              {selected.kyc_data?.reject_reason && (
+                <div className="alert alert-danger py-2 small mb-2">
+                  <strong>Last Reject Reason:</strong> {selected.kyc_data.reject_reason}
+                </div>
+              )}
               <div className="p-3 bg-light rounded mb-3">
                 {(selected.kyc_data?.data || []).length === 0 ? (
                   <p className="small text-muted mb-0">No KYC documents submitted yet.</p>
                 ) : (
-                  (selected.kyc_data?.data || []).map((f, idx) => (
-                    <div key={idx} className="mb-2 small">
-                      <strong>{f.label}:</strong>{" "}
-                      {f.type === "file" && f.value ? (
-                        <a href={`/api/files/signed?key=${encodeURIComponent(f.value)}`} target="_blank" rel="noreferrer" className="btn btn-sm btn-outline-primary ms-2">
-                          View Secure KYC File
-                        </a>
-                      ) : (
-                        f.value
-                      )}
-                    </div>
-                  ))
+                  (selected.kyc_data?.data || []).map((f, idx) => {
+                    const fileUrl = f.value
+                      ? `/api/files/signed?key=${encodeURIComponent(f.value)}`
+                      : "";
+                    const isImg = /\.(png|jpe?g|webp|gif|svg)(\?|$)/i.test(String(f.value || ""));
+                    return (
+                      <div key={idx} className="mb-3 small">
+                        <strong className="d-block mb-1">{f.label}:</strong>
+                        {f.type === "file" && f.value ? (
+                          <div>
+                            {isImg && (
+                              <a href={fileUrl} target="_blank" rel="noreferrer" className="d-block mb-1">
+                                <img
+                                  src={fileUrl}
+                                  alt={f.label}
+                                  style={{
+                                    maxWidth: "160px",
+                                    maxHeight: "100px",
+                                    objectFit: "cover",
+                                    borderRadius: "6px",
+                                    border: "1px solid #ddd",
+                                  }}
+                                />
+                              </a>
+                            )}
+                            <a
+                              href={fileUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn btn-sm btn-outline-primary"
+                            >
+                              View Secure KYC File
+                            </a>
+                          </div>
+                        ) : (
+                          <span>{f.value || "N/A"}</span>
+                        )}
+                      </div>
+                    );
+                  })
                 )}
               </div>
-              <div className="d-flex flex-wrap gap-2">
-                <button type="button" className="btn btn-sm btn--success" onClick={() => kycAction("kyc-approve")}>
-                  Approve KYC
-                </button>
-                <input className="form--control" style={{ maxWidth: "220px" }} placeholder="Reject reason..." value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
-                <button type="button" className="btn btn-sm btn--danger" onClick={() => kycAction("kyc-reject")}>
-                  Reject KYC
-                </button>
-              </div>
+              {(selected.kyc_data?.data || []).length > 0 && selected.kyc_verified !== 1 && (
+                <div className="d-flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn--success"
+                    onClick={() => {
+                      if (window.confirm(`Approve KYC for ${selected.hospital_name}?`)) {
+                        kycAction("kyc-approve");
+                      }
+                    }}
+                  >
+                    Approve KYC
+                  </button>
+                  {selected.kyc_verified !== 3 && (
+                    <>
+                      <input
+                        className="form--control"
+                        style={{ maxWidth: "220px" }}
+                        placeholder="Reject reason..."
+                        value={rejectReason}
+                        onChange={(e) => setRejectReason(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-sm btn--danger"
+                        onClick={() => kycAction("kyc-reject")}
+                      >
+                        Reject KYC
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="col-lg-6">

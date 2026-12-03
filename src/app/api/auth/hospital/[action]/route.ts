@@ -97,9 +97,15 @@ export async function POST(
   if (action === "kyc-submit") {
     const hospital = await getAuthenticatedHospital(req);
     if (!hospital) return apiError("Unauthenticated", null, 401);
+    if (hospital.kyc_verified === GlobalConst.APPROVED) {
+      return apiError("Your hospital KYC is already verified.", null, 400);
+    }
+    if (hospital.kyc_verified === GlobalConst.PENDING) {
+      return apiError("Your KYC submission is currently pending admin review.", null, 400);
+    }
     const setupKyc = await SetupKyc.findOne({ slug: "hospital" }).lean();
-    if (!setupKyc || !setupKyc.fields?.length) {
-      return apiError("KYC form is not configured.", null, 400);
+    if (!setupKyc || setupKyc.status === false || !setupKyc.fields?.length) {
+      return apiError("KYC verification form is currently unavailable.", null, 400);
     }
     const formData = await req.formData();
     const { data, errors } = await processDynamicFormSubmission({
@@ -400,7 +406,7 @@ export async function POST(
   }
 
   if (action === "mail-verify") {
-    const hospital = await getAuthenticatedHospital(req);
+    const hospital = await getAuthenticatedHospital(req, { allowUnverified2FA: true });
     if (!hospital) return apiError("Unauthenticated", null, 401);
     const token = String(body.token || "");
     const code = Number(String(body.code || "").replace(/\s+/g, ""));
@@ -411,8 +417,7 @@ export async function POST(
     if (!rec) return apiError("Invalid authorization token.", null, 400);
     const expMs = (settings.otp_exp_seconds || GlobalConst.DEFAULT_TOKEN_EXP_SEC) * 1000;
     if (Date.now() - new Date(rec.createdAt).getTime() > expMs) {
-      await HospitalAuthorization.deleteMany({ hospital_id: hospital._id });
-      return apiError("Verification code expired. Please request a new code.", null, 400);
+      return apiError("Verification code expired. Please click Resend Code.", null, 400);
     }
     if (rec.code !== code) return apiError("Invalid verification code.", null, 400);
     hospital.email_verified = true;
@@ -431,27 +436,39 @@ export async function POST(
         verified: true,
       }),
     });
-    return apiSuccess("Email verified!", { redirect: "/hospitals/dashboard" });
+    const nextRedirect = hospital.two_factor_status && !hospital.two_factor_verified
+      ? "/hospitals/authorize/google-2fa"
+      : "/hospitals/dashboard";
+    return apiSuccess("Email verified!", { redirect: nextRedirect });
   }
 
   if (action === "mail-resend") {
-    const hospital = await getAuthenticatedHospital(req);
+    const hospital = await getAuthenticatedHospital(req, { allowUnverified2FA: true });
     if (!hospital) return apiError("Unauthenticated", null, 401);
     const token = String(body.token || "");
-    const rec = await HospitalAuthorization.findOne({
+    let rec = await HospitalAuthorization.findOne({
       token,
       hospital_id: hospital._id,
     });
-    if (!rec) return apiError("Invalid token.", null, 400);
-    const cooldownMs = GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60_000;
-    const elapsed = Date.now() - new Date(rec.createdAt).getTime();
-    if (elapsed < cooldownMs) {
-      const waitSec = Math.ceil((cooldownMs - elapsed) / 1000);
-      return apiError(`You can resend verification code after ${waitSec} seconds.`, null, 429);
+    if (rec) {
+      const cooldownMs = GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60_000;
+      const elapsed = Date.now() - new Date(rec.createdAt).getTime();
+      if (elapsed < cooldownMs) {
+        const waitSec = Math.ceil((cooldownMs - elapsed) / 1000);
+        return apiError(`You can resend verification code after ${waitSec} seconds.`, null, 429);
+      }
+      rec.code = generateOtpCode(6);
+      rec.createdAt = new Date();
+      await rec.save();
+    } else if (token) {
+      rec = await HospitalAuthorization.create({
+        hospital_id: hospital._id,
+        code: generateOtpCode(6),
+        token,
+      });
+    } else {
+      return apiError("Invalid token.", null, 400);
     }
-    rec.code = generateOtpCode(6);
-    rec.createdAt = new Date();
-    await rec.save();
     await sendEmail({
       to: hospital.email,
       subject: `Account Authorization - ${settings.hospital_site_name}`,

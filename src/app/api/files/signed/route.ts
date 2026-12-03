@@ -33,6 +33,10 @@ export async function GET(req: NextRequest) {
       if (!user && !hospital) {
         return apiError("Unauthorized attachment access.", null, 403);
       }
+    } else if (key.startsWith("private/prescriptions/")) {
+      if (!user && !hospital) {
+        return apiError("Unauthorized prescription access.", null, 403);
+      }
     } else {
       return apiError("Unauthorized access.", null, 403);
     }

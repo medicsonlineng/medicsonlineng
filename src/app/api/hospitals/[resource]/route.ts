@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { Types } from "mongoose";
 import { v4 as uuidv4 } from "uuid";
 import slugify from "slugify";
 import { connectDB, withTransaction } from "@/lib/db/mongoose";
@@ -15,11 +16,14 @@ import {
   HospitalWallet,
   Investigation,
   InvestigationCategory,
+  Language,
   PaymentGateway,
   PaymentGatewayCurrency,
   ServiceBooking,
   TemporaryData,
   Transaction,
+  User,
+  UserNotification,
   UserSupportChat,
   UserSupportTicket,
 } from "@/lib/models";
@@ -42,10 +46,23 @@ import {
 } from "@/lib/constants";
 import { calculateMoneyOutCharges } from "@/lib/payments";
 import { processDynamicFormSubmission } from "@/lib/validators/dynamic-fields";
-import { getPublicAssetUrl, uploadFileToStorage } from "@/lib/storage/r2";
+import {
+  deleteFileFromStorage,
+  getPublicAssetUrl,
+  uploadFileToStorage,
+} from "@/lib/storage/r2";
 import { broadcastSupportMessage } from "@/lib/realtime/pusher";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { renderBrandedEmailHtml, sendEmail } from "@/lib/mail/mailer";
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function normalizePhoneCode(raw: string): string {
+  const cleaned = raw.trim().replace(/^\++/, "");
+  return cleaned ? `+${cleaned}` : "";
+}
 
 export async function GET(
   req: NextRequest,
@@ -69,6 +86,10 @@ export async function GET(
     "withdraw-instruction",
   ];
   if (kycProtectedGet.includes(resource)) {
+    const settings = await getBasicSettings();
+    if (settings.hospital_email_verification && !hospital.email_verified) {
+      return apiError("Please verify your email address before continuing.", { code: "EMAIL_UNVERIFIED" }, 403);
+    }
     const kycErr = await requireHospitalKyc(hospital);
     if (kycErr) return kycErr;
   }
@@ -121,40 +142,60 @@ export async function GET(
   }
 
   if (resource === "departments") {
-    const departments = await Department.find({ hospital_id: hospital._id })
-      .sort({ createdAt: -1 })
-      .lean();
+    const activeOnly = req.nextUrl.searchParams.get("active") === "1";
+    const filter: Record<string, unknown> = { hospital_id: hospital._id };
+    if (activeOnly) filter.status = true;
+    const departments = await Department.find(filter).sort({ createdAt: -1 }).lean();
     return apiSuccess("Departments loaded", { departments });
   }
 
   if (resource === "branches") {
-    const branches = await Branch.find({ hospital_id: hospital._id })
-      .populate("department_ids", "name uuid")
+    const activeOnly = req.nextUrl.searchParams.get("active") === "1";
+    const filter: Record<string, unknown> = { hospital_id: hospital._id };
+    if (activeOnly) filter.status = true;
+    const branches = await Branch.find(filter)
+      .populate("department_ids", "name uuid status")
       .sort({ createdAt: -1 })
       .lean();
     return apiSuccess("Branches loaded", { branches });
   }
 
   if (resource === "doctors") {
-    const doctors = await Doctor.find({ hospital_id: hospital._id })
-      .populate("branch_id", "name")
-      .populate("department_id", "name")
-      .sort({ createdAt: -1 })
-      .lean();
+    const [rawDoctors, languages] = await Promise.all([
+      Doctor.find({ hospital_id: hospital._id })
+        .populate("branch_id", "name")
+        .populate("department_id", "name")
+        .sort({ createdAt: -1 })
+        .lean(),
+      Language.find({ status: true }).select("name code").sort({ name: 1 }).lean(),
+    ]);
+    const doctors = rawDoctors.map((d) => ({
+      ...d,
+      image_url: getPublicAssetUrl(d.image, "doctor"),
+    }));
     const schedules = await DoctorSchedule.find({
       doctor_id: { $in: doctors.map((d) => d._id) },
     }).lean();
-    return apiSuccess("Doctors loaded", { doctors, schedules });
+    return apiSuccess("Doctors loaded", { doctors, schedules, languages });
   }
 
   if (resource === "investigations") {
-    const [investigations, categories] = await Promise.all([
-      Investigation.find({ hospital_id: hospital._id })
-        .populate("category_ids", "name numeric_id")
-        .sort({ createdAt: -1 })
-        .lean(),
-      InvestigationCategory.find({ status: true }).lean(),
-    ]);
+    let categories = await InvestigationCategory.find({ status: true })
+      .sort({ numeric_id: 1 })
+      .lean();
+    if (categories.length === 0) {
+      await InvestigationCategory.insertMany([
+        { numeric_id: 1, name: "Home Service", slug: "home-service", status: true },
+        { numeric_id: 2, name: "Investigation", slug: "investigation", status: true },
+      ]).catch(() => {});
+      categories = await InvestigationCategory.find({ status: true })
+        .sort({ numeric_id: 1 })
+        .lean();
+    }
+    const investigations = await Investigation.find({ hospital_id: hospital._id })
+      .populate("category_ids", "name numeric_id")
+      .sort({ createdAt: -1 })
+      .lean();
     return apiSuccess("Investigations loaded", { investigations, categories });
   }
 
@@ -169,28 +210,44 @@ export async function GET(
     const uuid = req.nextUrl.searchParams.get("uuid");
     if (uuid) {
       const booking = await DoctorBooking.findOne({ uuid, hospital_id: hospital._id })
-        .populate("doctor_id", "name specialty fees")
+        .populate("doctor_id", "name specialty fees contact address")
         .populate("schedule_id", "from_time to_time day")
+        .populate("user_id", "firstname lastname email")
         .lean();
       if (!booking) return apiError("Booking not found.", null, 404);
-      return apiSuccess("Booking details loaded", { booking });
+      const prescription_url = booking.prescription?.file
+        ? `/api/files/signed?key=${encodeURIComponent(booking.prescription.file)}`
+        : null;
+      return apiSuccess("Booking details loaded", { booking: { ...booking, prescription_url } });
     }
-    const bookings = await DoctorBooking.find({ hospital_id: hospital._id })
-      .populate("doctor_id", "name specialty fees")
+    const rawBookings = await DoctorBooking.find({ hospital_id: hospital._id })
+      .populate("doctor_id", "name specialty fees contact address")
       .populate("schedule_id", "from_time to_time day")
+      .populate("user_id", "firstname lastname email")
       .sort({ createdAt: -1 })
       .lean();
+    const bookings = rawBookings.map((b) => ({
+      ...b,
+      prescription_url: b.prescription?.file
+        ? `/api/files/signed?key=${encodeURIComponent(b.prescription.file)}`
+        : null,
+    }));
     return apiSuccess("Booking requests loaded", { bookings });
   }
 
   if (resource === "service-requests") {
     const uuid = req.nextUrl.searchParams.get("uuid");
     if (uuid) {
-      const booking = await ServiceBooking.findOne({ uuid, hospital_id: hospital._id }).lean();
+      const booking = await ServiceBooking.findOne({ uuid, hospital_id: hospital._id })
+        .populate("hospital_id", "hospital_name")
+        .populate("user_id", "firstname lastname email")
+        .lean();
       if (!booking) return apiError("Service request not found.", null, 404);
       return apiSuccess("Service request details loaded", { booking });
     }
     const bookings = await ServiceBooking.find({ hospital_id: hospital._id })
+      .populate("hospital_id", "hospital_name")
+      .populate("user_id", "firstname lastname email")
       .sort({ createdAt: -1 })
       .lean();
     return apiSuccess("Home service requests loaded", { bookings });
@@ -256,22 +313,6 @@ export async function POST(
   const { resource } = await context.params;
   await connectDB();
 
-  const kycProtectedGet = [
-    "departments",
-    "branches",
-    "doctors",
-    "investigations",
-    "health-packages",
-    "booking-requests",
-    "service-requests",
-    "withdraw",
-    "withdraw-instruction",
-  ];
-  if (kycProtectedGet.includes(resource)) {
-    const kycErr = await requireHospitalKyc(hospital);
-    if (kycErr) return kycErr;
-  }
-
   const kycProtected = [
     "departments",
     "branches",
@@ -284,6 +325,10 @@ export async function POST(
     "withdraw-instruction",
   ];
   if (kycProtected.includes(resource)) {
+    const settings = await getBasicSettings();
+    if (settings.hospital_email_verification && !hospital.email_verified) {
+      return apiError("Please verify your email address before continuing.", { code: "EMAIL_UNVERIFIED" }, 403);
+    }
     const kycErr = await requireHospitalKyc(hospital);
     if (kycErr) return kycErr;
   }
@@ -302,7 +347,8 @@ export async function POST(
     if (op === "delete") {
       const demoErr = checkDemoAppMode();
       if (demoErr) return demoErr;
-      await Department.deleteOne({ uuid: body.uuid, hospital_id: hospital._id });
+      const deleted = await Department.findOneAndDelete({ uuid: body.uuid, hospital_id: hospital._id });
+      if (!deleted) return apiError("Department not found.", null, 404);
       return apiSuccess("Department deleted.");
     }
     const name = String(body.name || "").trim();
@@ -310,13 +356,27 @@ export async function POST(
     if (!name) return apiError("Department name is required.", null, 422);
     const slug = slugify(name, { lower: true, strict: true }) || "department";
     if (op === "update" && body.uuid) {
+      const demoErr = checkDemoAppMode();
+      if (demoErr) return demoErr;
+      const dup = await Department.findOne({
+        hospital_id: hospital._id,
+        uuid: { $ne: body.uuid },
+        name: { $regex: `^${escapeRegExp(name)}$`, $options: "i" },
+      });
+      if (dup) return apiError("Department already exists.", null, 422);
       const dept = await Department.findOneAndUpdate(
         { uuid: body.uuid, hospital_id: hospital._id },
         { name, description, slug },
         { new: true }
       );
+      if (!dept) return apiError("Department not found.", null, 404);
       return apiSuccess("Department updated!", { department: dept });
     }
+    const dup = await Department.findOne({
+      hospital_id: hospital._id,
+      name: { $regex: `^${escapeRegExp(name)}$`, $options: "i" },
+    });
+    if (dup) return apiError("Department already exists.", null, 422);
     const dept = await Department.create({
       hospital_id: hospital._id,
       name,
@@ -342,23 +402,51 @@ export async function POST(
     if (op === "delete") {
       const demoErr = checkDemoAppMode();
       if (demoErr) return demoErr;
-      await Branch.deleteOne({ uuid: body.uuid, hospital_id: hospital._id });
+      const deleted = await Branch.findOneAndDelete({ uuid: body.uuid, hospital_id: hospital._id });
+      if (!deleted) return apiError("Branch not found.", null, 404);
       return apiSuccess("Branch deleted.");
     }
     const name = String(body.name || "").trim();
-    const departmentIds = Array.isArray(body.department_ids) ? body.department_ids : [];
-    if (!name || departmentIds.length === 0) {
+    const rawDeptIds = Array.isArray(body.department_ids) ? body.department_ids : [];
+    const validDeptIds = rawDeptIds
+      .map((id) => String(id))
+      .filter((id) => Types.ObjectId.isValid(id));
+    if (!name || validDeptIds.length === 0) {
       return apiError("Branch name and at least one department are required.", null, 422);
     }
+    const ownedDepts = await Department.find({
+      _id: { $in: validDeptIds },
+      hospital_id: hospital._id,
+    })
+      .select("_id")
+      .lean();
+    if (ownedDepts.length === 0) {
+      return apiError("Selected departments are invalid.", null, 422);
+    }
+    const departmentIds = ownedDepts.map((d) => d._id);
     const slug = slugify(name, { lower: true, strict: true }) || "branch";
     if (op === "update" && body.uuid) {
+      const demoErr = checkDemoAppMode();
+      if (demoErr) return demoErr;
+      const dup = await Branch.findOne({
+        hospital_id: hospital._id,
+        uuid: { $ne: body.uuid },
+        name: { $regex: `^${escapeRegExp(name)}$`, $options: "i" },
+      });
+      if (dup) return apiError("Branch already exists.", null, 422);
       const br = await Branch.findOneAndUpdate(
         { uuid: body.uuid, hospital_id: hospital._id },
         { name, slug, department_ids: departmentIds },
         { new: true }
       );
+      if (!br) return apiError("Branch not found.", null, 404);
       return apiSuccess("Branch updated!", { branch: br });
     }
+    const dup = await Branch.findOne({
+      hospital_id: hospital._id,
+      name: { $regex: `^${escapeRegExp(name)}$`, $options: "i" },
+    });
+    if (dup) return apiError("Branch already exists.", null, 422);
     const br = await Branch.create({
       hospital_id: hospital._id,
       name,
@@ -386,7 +474,9 @@ export async function POST(
         const demoErr = checkDemoAppMode();
         if (demoErr) return demoErr;
         const dr = await Doctor.findOneAndDelete({ slug: body.slug, hospital_id: hospital._id });
-        if (dr) await DoctorSchedule.deleteMany({ doctor_id: dr._id });
+        if (!dr) return apiError("Doctor not found.", null, 404);
+        await DoctorSchedule.deleteMany({ doctor_id: dr._id });
+        if (dr.image) await deleteFileFromStorage(dr.image, "public").catch(() => {});
         return apiSuccess("Doctor deleted.");
       }
     }
@@ -394,6 +484,10 @@ export async function POST(
     const fd = await req.formData();
     const op = String(fd.get("op") || "create");
     const slugParam = String(fd.get("slug") || "");
+    if (op === "update") {
+      const demoErr = checkDemoAppMode();
+      if (demoErr) return demoErr;
+    }
     const name = String(fd.get("name") || "").trim();
     const branchId = String(fd.get("branch_id") || "");
     const departmentId = String(fd.get("department_id") || "");
@@ -413,24 +507,75 @@ export async function POST(
     if (!name || !branchId || !departmentId || !title || !qualification || !specialty) {
       return apiError("Please complete all required doctor profile fields.", null, 422);
     }
+    if (!Number.isFinite(fees) || fees < 0) {
+      return apiError("Consultation fee must be a valid non-negative number.", null, 422);
+    }
+
+    let schedules: Array<{ day: number; from_time: string; to_time: string; max_client: number }> = [];
+    try {
+      const parsed = JSON.parse(schedulesRaw);
+      schedules = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      schedules = [];
+    }
+    if (schedules.length === 0) {
+      return apiError("Please configure at least one doctor schedule slot.", null, 422);
+    }
+    const offDaySet = new Set(
+      offDays
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+    const seenDays = new Set<number>();
+    for (const s of schedules) {
+      const dayNum = Number(s.day);
+      if (Number.isNaN(dayNum) || dayNum < 0 || dayNum > 6) {
+        return apiError("Invalid schedule day selected.", null, 422);
+      }
+      if (offDaySet.has(String(dayNum))) {
+        return apiError("Schedule day cannot conflict with a selected off-day.", null, 422);
+      }
+      if (seenDays.has(dayNum)) {
+        return apiError("Duplicate schedule days are not allowed.", null, 422);
+      }
+      seenDays.add(dayNum);
+      const fromT = String(s.from_time || "");
+      const toT = String(s.to_time || "");
+      if (!fromT || !toT || toT <= fromT) {
+        return apiError("Schedule end time must be after start time.", null, 422);
+      }
+      if (!Number.isFinite(Number(s.max_client)) || Number(s.max_client) < 1) {
+        return apiError("Max patients per shift must be at least 1.", null, 422);
+      }
+    }
+
+    let existingForUpdate = null;
+    if (op === "update" && slugParam) {
+      existingForUpdate = await Doctor.findOne({ slug: slugParam, hospital_id: hospital._id });
+      if (!existingForUpdate) return apiError("Doctor not found.", null, 404);
+    }
 
     let imageKey: string | undefined;
     const file = fd.get("image");
     if (file instanceof File && file.size > 0) {
-      const up = await uploadFileToStorage({
-        buffer: Buffer.from(await file.arrayBuffer()),
-        originalName: file.name,
-        mimeType: file.type,
-        category: "doctor",
-      });
-      imageKey = up.key;
+      try {
+        const up = await uploadFileToStorage({
+          buffer: Buffer.from(await file.arrayBuffer()),
+          originalName: file.name,
+          mimeType: file.type,
+          category: "doctor",
+          oldKey: existingForUpdate?.image || undefined,
+        });
+        imageKey = up.key;
+      } catch (err) {
+        return apiError(err instanceof Error ? err.message : "Invalid doctor image.", null, 422);
+      }
     }
 
     let doctor;
-    if (op === "update" && slugParam) {
-      const existing = await Doctor.findOne({ slug: slugParam, hospital_id: hospital._id });
-      if (!existing) return apiError("Doctor not found.", null, 404);
-      Object.assign(existing, {
+    if (existingForUpdate) {
+      Object.assign(existingForUpdate, {
         name,
         branch_id: branchId,
         department_id: departmentId,
@@ -447,7 +592,7 @@ export async function POST(
         fees,
         ...(imageKey ? { image: imageKey } : {}),
       });
-      doctor = await existing.save();
+      doctor = await existingForUpdate.save();
     } else {
       doctor = await Doctor.create({
         hospital_id: hospital._id,
@@ -471,38 +616,29 @@ export async function POST(
       });
     }
 
-    // Sync schedules
-    let schedules: Array<{ day: number; from_time: string; to_time: string; max_client: number }> = [];
-    try {
-      schedules = JSON.parse(schedulesRaw);
-    } catch {
-      schedules = [];
-    }
-    if (Array.isArray(schedules) && schedules.length > 0) {
-      const keepDays = schedules.map((s) => Number(s.day));
-      await DoctorSchedule.deleteMany({
-        doctor_id: doctor._id,
-        day: { $nin: keepDays },
-      });
-      for (const s of schedules) {
-        await DoctorSchedule.findOneAndUpdate(
-          { doctor_id: doctor._id, day: Number(s.day) },
-          {
-            doctor_id: doctor._id,
-            day: Number(s.day),
-            from_time: String(s.from_time || "09:00"),
-            to_time: String(s.to_time || "17:00"),
-            max_client: Number(s.max_client || 10),
-            status: true,
-          },
-          { upsert: true }
-        );
-      }
+    const keepDays = schedules.map((s) => Number(s.day));
+    await DoctorSchedule.deleteMany({
+      doctor_id: doctor._id,
+      day: { $nin: keepDays },
+    });
+    for (const s of schedules) {
+      await DoctorSchedule.findOneAndUpdate(
+        { doctor_id: doctor._id, day: Number(s.day) },
+        {
+          doctor_id: doctor._id,
+          day: Number(s.day),
+          from_time: String(s.from_time || "09:00"),
+          to_time: String(s.to_time || "17:00"),
+          max_client: Number(s.max_client || 10),
+          status: true,
+        },
+        { upsert: true }
+      );
     }
 
     return apiSuccess(
       op === "update" ? "Doctor updated successfully!" : "Doctor created successfully!",
-      { doctor }
+      { doctor, image_url: getPublicAssetUrl(doctor.image, "doctor") }
     );
   }
 
@@ -520,29 +656,51 @@ export async function POST(
     if (op === "delete") {
       const demoErr = checkDemoAppMode();
       if (demoErr) return demoErr;
-      await Investigation.deleteOne({ uuid: body.uuid, hospital_id: hospital._id });
+      const deleted = await Investigation.findOneAndDelete({ uuid: body.uuid, hospital_id: hospital._id });
+      if (!deleted) return apiError("Investigation not found.", null, 404);
       return apiSuccess("Investigation deleted.");
     }
     const name = String(body.name || "").trim();
-    const regularPrice = Number(body.regular_price || 0);
+    const regularPrice = Number(body.regular_price);
     const offerPrice =
       body.offer_price !== "" && body.offer_price !== null && body.offer_price !== undefined
         ? Number(body.offer_price)
         : null;
-    const categoryIds = Array.isArray(body.category_ids) ? body.category_ids : [];
-    if (!name || regularPrice < 0) return apiError("Valid name and price required.", null, 422);
-    if (offerPrice !== null && offerPrice > regularPrice) {
-      return apiError("Offer price cannot exceed regular price.", null, 422);
+    const categoryIds = Array.isArray(body.category_ids)
+      ? body.category_ids.map((c) => String(c)).filter((c) => Types.ObjectId.isValid(c))
+      : [];
+    if (!name || !Number.isFinite(regularPrice) || regularPrice < 0) {
+      return apiError("Valid name and non-negative regular price are required.", null, 422);
+    }
+    if (categoryIds.length === 0) {
+      return apiError("Please select at least one investigation category.", null, 422);
+    }
+    if (offerPrice !== null && (!Number.isFinite(offerPrice) || offerPrice < 0 || offerPrice > regularPrice)) {
+      return apiError("Offer price must be between 0 and the regular price.", null, 422);
     }
     const slug = slugify(name, { lower: true, strict: true }) || "investigation";
     if (op === "update" && body.uuid) {
+      const demoErr = checkDemoAppMode();
+      if (demoErr) return demoErr;
+      const dup = await Investigation.findOne({
+        hospital_id: hospital._id,
+        uuid: { $ne: body.uuid },
+        name: { $regex: `^${escapeRegExp(name)}$`, $options: "i" },
+      });
+      if (dup) return apiError("Investigation already exists.", null, 422);
       const inv = await Investigation.findOneAndUpdate(
         { uuid: body.uuid, hospital_id: hospital._id },
         { name, slug, regular_price: regularPrice, offer_price: offerPrice, category_ids: categoryIds },
         { new: true }
       );
+      if (!inv) return apiError("Investigation not found.", null, 404);
       return apiSuccess("Investigation updated!", { investigation: inv });
     }
+    const dup = await Investigation.findOne({
+      hospital_id: hospital._id,
+      name: { $regex: `^${escapeRegExp(name)}$`, $options: "i" },
+    });
+    if (dup) return apiError("Investigation already exists.", null, 422);
     const inv = await Investigation.create({
       hospital_id: hospital._id,
       name,
@@ -570,30 +728,50 @@ export async function POST(
     if (op === "delete") {
       const demoErr = checkDemoAppMode();
       if (demoErr) return demoErr;
-      await HealthPackage.deleteOne({ uuid: body.uuid, hospital_id: hospital._id });
+      const deleted = await HealthPackage.findOneAndDelete({ uuid: body.uuid, hospital_id: hospital._id });
+      if (!deleted) return apiError("Package not found.", null, 404);
       return apiSuccess("Health package deleted.");
     }
     const name = String(body.name || "").trim();
     const title = String(body.title || "").trim();
     const description = String(body.description || "").trim();
-    const regularPrice = Number(body.regular_price || 0);
+    const regularPrice = Number(body.regular_price);
     const offerPrice =
       body.offer_price !== "" && body.offer_price !== null && body.offer_price !== undefined
         ? Number(body.offer_price)
         : null;
-    if (!name || !title) return apiError("Name and title are required.", null, 422);
-    if (offerPrice !== null && offerPrice > regularPrice) {
-      return apiError("Offer price cannot exceed regular price.", null, 422);
+    if (!name || !title || !description) {
+      return apiError("Name, title, and description are required.", null, 422);
+    }
+    if (!Number.isFinite(regularPrice) || regularPrice < 0) {
+      return apiError("Regular price must be a valid non-negative number.", null, 422);
+    }
+    if (offerPrice !== null && (!Number.isFinite(offerPrice) || offerPrice < 0 || offerPrice > regularPrice)) {
+      return apiError("Offer price must be between 0 and the regular price.", null, 422);
     }
     const slug = slugify(name, { lower: true, strict: true }) || "package";
     if (op === "update" && body.uuid) {
+      const demoErr = checkDemoAppMode();
+      if (demoErr) return demoErr;
+      const dup = await HealthPackage.findOne({
+        hospital_id: hospital._id,
+        uuid: { $ne: body.uuid },
+        name: { $regex: `^${escapeRegExp(name)}$`, $options: "i" },
+      });
+      if (dup) return apiError("Health package already exists.", null, 422);
       const pkg = await HealthPackage.findOneAndUpdate(
         { uuid: body.uuid, hospital_id: hospital._id },
         { name, title, description, regular_price: regularPrice, offer_price: offerPrice, slug },
         { new: true }
       );
+      if (!pkg) return apiError("Health package not found.", null, 404);
       return apiSuccess("Health package updated!", { package: pkg });
     }
+    const dup = await HealthPackage.findOne({
+      hospital_id: hospital._id,
+      name: { $regex: `^${escapeRegExp(name)}$`, $options: "i" },
+    });
+    if (dup) return apiError("Health package already exists.", null, 422);
     const pkg = await HealthPackage.create({
       hospital_id: hospital._id,
       name,
@@ -608,8 +786,100 @@ export async function POST(
     return apiSuccess("Health package created!", { package: pkg });
   }
 
-  // --- Booking Request Complete / Cancel (Fixed ownership + offline wallet only on cash COMPLETE!) ---
+  // --- Booking Request Complete / Cancel / Share Prescription ---
   if (resource === "booking-requests") {
+    const ct = req.headers.get("content-type") || "";
+    if (ct.includes("multipart/form-data")) {
+      const fd = await req.formData();
+      const uuid = String(fd.get("uuid") || "");
+      const notes = String(fd.get("notes") || "").trim();
+      const file = fd.get("prescription");
+      if (!uuid) return apiError("Booking UUID is required.", null, 422);
+      if (!notes && !(file instanceof File && file.size > 0)) {
+        return apiError("Please attach a prescription file or enter prescription notes.", null, 422);
+      }
+      const booking = await DoctorBooking.findOne({ uuid, hospital_id: hospital._id })
+        .populate("doctor_id", "name specialty")
+        .populate("schedule_id", "from_time to_time")
+        .populate("user_id", "email firstname lastname");
+      if (!booking) return apiError("Booking request not found.", null, 404);
+
+      let fileKey = booking.prescription?.file || null;
+      let originalName = booking.prescription?.original_name || null;
+      if (file instanceof File && file.size > 0) {
+        try {
+          const up = await uploadFileToStorage({
+            buffer: Buffer.from(await file.arrayBuffer()),
+            originalName: file.name,
+            mimeType: file.type,
+            category: "prescription",
+            subFolder: booking.trx_id,
+            oldKey: fileKey || undefined,
+          });
+          fileKey = up.key;
+          originalName = up.originalName;
+        } catch (err) {
+          return apiError(err instanceof Error ? err.message : "Invalid prescription file.", null, 422);
+        }
+      }
+
+      booking.prescription = {
+        file: fileKey,
+        original_name: originalName,
+        notes: notes || booking.prescription?.notes || "",
+        uploaded_by: hospital.hospital_name,
+        uploaded_at: new Date(),
+      };
+      booking.markModified("prescription");
+      await booking.save();
+
+      const drObj = booking.doctor_id as unknown as { name?: string } | null;
+      const bData = (booking.booking_data as { data?: { email?: string; name?: string } })?.data;
+      const uObj = booking.user_id as unknown as { _id?: Types.ObjectId; email?: string; firstname?: string } | null;
+      const recipientEmail = bData?.email || uObj?.email || "";
+
+      if (booking.user_id) {
+        await UserNotification.create({
+          user_id: uObj?._id || booking.user_id,
+          message: {
+            title: `Prescription shared for booking ${booking.trx_id}`,
+            doctor: drObj?.name || "",
+            date: booking.date,
+            success: "Prescription Available",
+          },
+        }).catch(() => {});
+      }
+
+      if (recipientEmail) {
+        const settings = await getBasicSettings();
+        if (settings.email_notification) {
+          await sendEmail({
+            to: recipientEmail,
+            subject: `Prescription & Appointment Update - ${booking.trx_id}`,
+            html: renderBrandedEmailHtml({
+              siteName: settings.site_name,
+              greeting: `Hello <strong>${bData?.name || uObj?.firstname || "Patient"}</strong>,`,
+              title: "Prescription Shared",
+              bodyHtml: `<p>${hospital.hospital_name} has shared a prescription / medical update for your appointment <strong>${booking.trx_id}</strong>.</p>${
+                notes ? `<p><strong>Doctor / Hospital Notes:</strong><br/>${notes.replace(/\n/g, "<br/>")}</p>` : ""
+              }${fileKey ? `<p>Log in to your patient dashboard under <strong>My Bookings</strong> to view or download the attached prescription document.</p>` : ""}`,
+              details: [
+                ["Booking ID", booking.trx_id],
+                ["Hospital", hospital.hospital_name],
+                ...(drObj?.name ? [["Doctor", drObj.name] as [string, string]] : []),
+                ["Date", booking.date],
+              ],
+            }),
+          }).catch(() => {});
+        }
+      }
+
+      return apiSuccess("Prescription shared with patient!", {
+        booking,
+        prescription_url: fileKey ? `/api/files/signed?key=${encodeURIComponent(fileKey)}` : null,
+      });
+    }
+
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const uuid = String(body.uuid || "");
     const nextStatus = Number(body.status);
@@ -619,52 +889,96 @@ export async function POST(
     ) {
       return apiError("Invalid status transition.", null, 422);
     }
-    const updated = await withTransaction(async (session) => {
-      const booking = await DoctorBooking.findOne({
-        uuid,
-        hospital_id: hospital._id,
-      }).session(session || null);
-      if (!booking) throw new Error("Booking request not found.");
-      const prevStatus = booking.status;
-      booking.status = nextStatus;
-      await booking.save({ session });
+    let updated;
+    try {
+      updated = await withTransaction(async (session) => {
+        const booking = await DoctorBooking.findOne({
+          uuid,
+          hospital_id: hospital._id,
+        }).session(session || null);
+        if (!booking) throw new Error("NOT_FOUND");
+        const prevStatus = booking.status;
+        if (prevStatus !== PaymentGatewayConst.STATUS_PENDING) {
+          throw new Error("ALREADY_PROCESSED");
+        }
+        booking.status = nextStatus;
+        if (nextStatus === PaymentGatewayConst.STATUS_REJECTED && body.reject_reason) {
+          booking.reject_reason = String(body.reject_reason).trim();
+        }
+        await booking.save({ session });
 
-      if (
-        prevStatus === PaymentGatewayConst.STATUS_PENDING &&
-        nextStatus === PaymentGatewayConst.STATUS_SUCCESS &&
-        booking.payment_method === GlobalConst.CASH_PAYMENT
-      ) {
-        await HospitalOfflineWallet.findOneAndUpdate(
-          { hospital_id: hospital._id },
-          { $inc: { balance: booking.price } },
-          { upsert: true, session }
-        );
+        if (
+          nextStatus === PaymentGatewayConst.STATUS_SUCCESS &&
+          booking.payment_method === GlobalConst.CASH_PAYMENT
+        ) {
+          await HospitalOfflineWallet.findOneAndUpdate(
+            { hospital_id: hospital._id },
+            { $inc: { balance: booking.price } },
+            { upsert: true, session }
+          );
+        }
+        return booking;
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg === "NOT_FOUND") return apiError("Booking request not found.", null, 404);
+      if (msg === "ALREADY_PROCESSED") {
+        return apiError("This booking has already been processed.", null, 400);
       }
-      return booking;
-    });
+      return apiError("Failed to update booking status.", null, 500);
+    }
+
+    const [populated, settings, defCur] = await Promise.all([
+      DoctorBooking.findById(updated._id)
+        .populate("doctor_id", "name")
+        .populate("schedule_id", "from_time to_time")
+        .populate("user_id", "email firstname")
+        .lean(),
+      getBasicSettings(),
+      getDefaultCurrency(),
+    ]);
+    const drName = (populated?.doctor_id as { name?: string } | null)?.name || "";
+    const schedObj = populated?.schedule_id as { from_time?: string; to_time?: string } | null;
+    const schedTime = schedObj?.from_time && schedObj?.to_time ? `${schedObj.from_time} - ${schedObj.to_time}` : "";
+    const statusLabel = nextStatus === PaymentGatewayConst.STATUS_SUCCESS ? "Completed" : "Canceled";
     const bEmail = (updated.booking_data as { data?: { email?: string; name?: string } })?.data;
-    if (bEmail?.email) {
-      const [settings, defCur] = await Promise.all([getBasicSettings(), getDefaultCurrency()]);
-      if (settings.email_notification) {
-        const statusLabel = nextStatus === PaymentGatewayConst.STATUS_SUCCESS ? "Completed" : "Canceled";
-        await sendEmail({
-          to: bEmail.email,
-          subject: `Appointment ${statusLabel} - ${updated.trx_id}`,
-          html: renderBrandedEmailHtml({
-            siteName: settings.site_name,
-            greeting: `Hello <strong>${bEmail.name || "Patient"}</strong>,`,
-            title: `Booking Status: ${statusLabel}`,
-            bodyHtml: `<p>Your doctor appointment <strong>${updated.trx_id}</strong> with ${hospital.hospital_name} has been updated to <strong>${statusLabel}</strong>.</p>`,
-            details: [
-              ["Booking ID", updated.trx_id],
-              ["Hospital", hospital.hospital_name],
-              ["Date", updated.date],
-              ["Amount", `${Number(updated.payable_price || updated.price || 0).toFixed(2)} ${defCur.code}`],
-              ["Status", statusLabel],
-            ],
-          }),
-        });
-      }
+    const uObj = populated?.user_id as { _id?: Types.ObjectId; email?: string; firstname?: string } | null;
+    const targetEmail = bEmail?.email || uObj?.email || "";
+
+    if (updated.user_id) {
+      await UserNotification.create({
+        user_id: updated.user_id,
+        message: {
+          title: `Appointment ${updated.trx_id} ${statusLabel}`,
+          doctor: drName,
+          date: updated.date,
+          from_time: schedObj?.from_time || "",
+          to_time: schedObj?.to_time || "",
+          success: statusLabel,
+        },
+      }).catch(() => {});
+    }
+
+    if (targetEmail && settings.email_notification) {
+      await sendEmail({
+        to: targetEmail,
+        subject: `Appointment ${statusLabel} - ${updated.trx_id}`,
+        html: renderBrandedEmailHtml({
+          siteName: settings.site_name,
+          greeting: `Hello <strong>${bEmail?.name || uObj?.firstname || "Patient"}</strong>,`,
+          title: `Booking Status: ${statusLabel}`,
+          bodyHtml: `<p>Your doctor appointment <strong>${updated.trx_id}</strong> with ${hospital.hospital_name} has been updated to <strong>${statusLabel}</strong>.</p>`,
+          details: [
+            ["Booking ID", updated.trx_id],
+            ["Hospital", hospital.hospital_name],
+            ...(drName ? [["Doctor", drName] as [string, string]] : []),
+            ["Date", updated.date],
+            ...(schedTime ? [["Time", schedTime] as [string, string]] : []),
+            ["Amount", `${Number(updated.payable_price || updated.price || 0).toFixed(2)} ${defCur.code}`],
+            ["Status", statusLabel],
+          ],
+        }),
+      }).catch(() => {});
     }
     return apiSuccess("Booking status updated!", { booking: updated });
   }
@@ -680,52 +994,98 @@ export async function POST(
     ) {
       return apiError("Invalid status transition.", null, 422);
     }
-    const updated = await withTransaction(async (session) => {
-      const booking = await ServiceBooking.findOne({
-        uuid,
-        hospital_id: hospital._id,
-      }).session(session || null);
-      if (!booking) throw new Error("Home service request not found.");
-      const prevStatus = booking.status;
-      booking.status = nextStatus;
-      await booking.save({ session });
+    let updated;
+    try {
+      updated = await withTransaction(async (session) => {
+        const booking = await ServiceBooking.findOne({
+          uuid,
+          hospital_id: hospital._id,
+        }).session(session || null);
+        if (!booking) throw new Error("NOT_FOUND");
+        const prevStatus = booking.status;
+        if (prevStatus !== PaymentGatewayConst.STATUS_PENDING) {
+          throw new Error("ALREADY_PROCESSED");
+        }
+        booking.status = nextStatus;
+        await booking.save({ session });
 
-      if (
-        prevStatus === PaymentGatewayConst.STATUS_PENDING &&
-        nextStatus === PaymentGatewayConst.STATUS_SUCCESS &&
-        booking.payment_method === GlobalConst.CASH_PAYMENT
-      ) {
-        await HospitalOfflineWallet.findOneAndUpdate(
-          { hospital_id: hospital._id },
-          { $inc: { balance: booking.price } },
-          { upsert: true, session }
-        );
+        if (
+          nextStatus === PaymentGatewayConst.STATUS_SUCCESS &&
+          booking.payment_method === GlobalConst.CASH_PAYMENT
+        ) {
+          await HospitalOfflineWallet.findOneAndUpdate(
+            { hospital_id: hospital._id },
+            { $inc: { balance: booking.price } },
+            { upsert: true, session }
+          );
+        }
+        return booking;
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg === "NOT_FOUND") return apiError("Home service request not found.", null, 404);
+      if (msg === "ALREADY_PROCESSED") {
+        return apiError("This home service request has already been processed.", null, 400);
       }
-      return booking;
-    });
-    const sEmail = (updated.booking_data as { data?: { email?: string; name?: string } })?.data;
-    if (sEmail?.email) {
-      const [settings, defCur] = await Promise.all([getBasicSettings(), getDefaultCurrency()]);
-      if (settings.email_notification) {
-        const statusLabel = nextStatus === PaymentGatewayConst.STATUS_SUCCESS ? "Completed" : "Canceled";
-        await sendEmail({
-          to: sEmail.email,
-          subject: `Home Service ${statusLabel} - ${updated.trx_id}`,
-          html: renderBrandedEmailHtml({
-            siteName: settings.site_name,
-            greeting: `Hello <strong>${sEmail.name || "Patient"}</strong>,`,
-            title: `Home Service Status: ${statusLabel}`,
-            bodyHtml: `<p>Your home service request <strong>${updated.trx_id}</strong> with ${hospital.hospital_name} has been marked as <strong>${statusLabel}</strong>.</p>`,
-            details: [
-              ["Booking ID", updated.trx_id],
-              ["Hospital", hospital.hospital_name],
-              ["Date", updated.date],
-              ["Amount", `${Number(updated.payable_price || updated.price || 0).toFixed(2)} ${defCur.code}`],
-              ["Status", statusLabel],
-            ],
-          }),
-        });
-      }
+      return apiError("Failed to update home service status.", null, 500);
+    }
+
+    const [uDoc, settings, defCur] = await Promise.all([
+      updated.user_id ? User.findById(updated.user_id).select("email firstname").lean() : null,
+      getBasicSettings(),
+      getDefaultCurrency(),
+    ]);
+    const statusLabel = nextStatus === PaymentGatewayConst.STATUS_SUCCESS ? "Completed" : "Canceled";
+    const sData = (updated.booking_data as {
+      data?: {
+        email?: string;
+        name?: string;
+        shift?: string;
+        time?: string;
+        address?: string;
+        investigations?: Array<{ name?: string }>;
+      };
+    })?.data;
+    const targetEmail = sData?.email || uDoc?.email || "";
+    const invNames = (sData?.investigations || [])
+      .map((i) => i.name)
+      .filter(Boolean)
+      .join(", ");
+
+    if (updated.user_id) {
+      await UserNotification.create({
+        user_id: updated.user_id,
+        message: {
+          title: `Home Service ${updated.trx_id} ${statusLabel}`,
+          date: updated.date,
+          success: statusLabel,
+        },
+      }).catch(() => {});
+    }
+
+    if (targetEmail && settings.email_notification) {
+      await sendEmail({
+        to: targetEmail,
+        subject: `Home Service ${statusLabel} - ${updated.trx_id}`,
+        html: renderBrandedEmailHtml({
+          siteName: settings.site_name,
+          greeting: `Hello <strong>${sData?.name || uDoc?.firstname || "Patient"}</strong>,`,
+          title: `Home Service Status: ${statusLabel}`,
+          bodyHtml: `<p>Your home service request <strong>${updated.trx_id}</strong> with ${hospital.hospital_name} has been marked as <strong>${statusLabel}</strong>.</p>`,
+          details: [
+            ["Booking ID", updated.trx_id],
+            ["Hospital", hospital.hospital_name],
+            ["Date", updated.date],
+            ...(sData?.shift || sData?.time
+              ? [["Shift / Time", `${sData?.shift || ""} ${sData?.time || ""}`.trim()] as [string, string]]
+              : []),
+            ...(sData?.address ? [["Address", sData.address] as [string, string]] : []),
+            ...(invNames ? [["Services", invNames] as [string, string]] : []),
+            ["Amount", `${Number(updated.payable_price || updated.price || 0).toFixed(2)} ${defCur.code}`],
+            ["Status", statusLabel],
+          ],
+        }),
+      }).catch(() => {});
     }
     return apiSuccess("Home service status updated!", { booking: updated });
   }
@@ -858,19 +1218,58 @@ export async function POST(
   if (resource === "profile") {
     const demoErr = checkDemoAppMode();
     if (demoErr) return demoErr;
-    const fd = await req.formData();
-    hospital.hospital_name = String(fd.get("hospital_name") || hospital.hospital_name).trim();
-    hospital.mobile_code = String(fd.get("phone_code") || hospital.mobile_code || "").trim() || null;
-    hospital.mobile = String(fd.get("phone") || hospital.mobile || "").trim() || null;
-    if (hospital.mobile) hospital.full_mobile = `${hospital.mobile_code || ""}${hospital.mobile}`;
+    const ct = req.headers.get("content-type") || "";
+    let hospitalName = hospital.hospital_name;
+    let phoneCode = hospital.mobile_code || "";
+    let phone = hospital.mobile || "";
+    let country = hospital.address?.country || "";
+    let state = hospital.address?.state || "";
+    let city = hospital.address?.city || "";
+    let zip = hospital.address?.zip || "";
+    let addr = hospital.address?.address || "";
+    let file: FormDataEntryValue | null = null;
+
+    if (ct.includes("multipart/form-data")) {
+      const fd = await req.formData();
+      if (fd.has("hospital_name")) hospitalName = String(fd.get("hospital_name") || "").trim();
+      if (fd.has("phone_code")) phoneCode = normalizePhoneCode(String(fd.get("phone_code") || ""));
+      if (fd.has("phone")) phone = String(fd.get("phone") || "").trim();
+      if (fd.has("country")) country = String(fd.get("country") || "").trim();
+      if (fd.has("state")) state = String(fd.get("state") || "").trim();
+      if (fd.has("city")) city = String(fd.get("city") || "").trim();
+      if (fd.has("zip_code")) zip = String(fd.get("zip_code") || "").trim();
+      if (fd.has("address")) addr = String(fd.get("address") || "").trim();
+      file = fd.get("image");
+    } else {
+      const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+      if ("hospital_name" in body) hospitalName = String(body.hospital_name || "").trim();
+      if ("phone_code" in body) phoneCode = normalizePhoneCode(String(body.phone_code || ""));
+      if ("phone" in body) phone = String(body.phone || "").trim();
+      if ("country" in body) country = String(body.country || "").trim();
+      if ("state" in body) state = String(body.state || "").trim();
+      if ("city" in body) city = String(body.city || "").trim();
+      if ("zip_code" in body) zip = String(body.zip_code || "").trim();
+      if ("address" in body) addr = String(body.address || "").trim();
+    }
+
+    if (!hospitalName || hospitalName.length > 60) {
+      return apiError("Hospital name is required (max 60 characters).", null, 422);
+    }
+    if (zip && !/^\d{1,20}$/.test(zip)) {
+      return apiError("Zip code must be numeric.", null, 422);
+    }
+
+    hospital.hospital_name = hospitalName;
+    hospital.mobile_code = phoneCode || null;
+    hospital.mobile = phone || null;
+    hospital.full_mobile = phone ? `${phoneCode}${phone}` : null;
     hospital.address = {
-      country: String(fd.get("country") || ""),
-      state: String(fd.get("state") || ""),
-      city: String(fd.get("city") || ""),
-      zip: String(fd.get("zip_code") || ""),
-      address: String(fd.get("address") || ""),
+      country: country.slice(0, 50),
+      state: state.slice(0, 50),
+      city: city.slice(0, 50),
+      zip: zip.slice(0, 20),
+      address: addr.slice(0, 250),
     };
-    const file = fd.get("image");
     if (file instanceof File && file.size > 0) {
       try {
         const up = await uploadFileToStorage({
@@ -903,6 +1302,9 @@ export async function POST(
     const current = String(body.current_password || "");
     const nextPass = String(body.password || "");
     const confirm = String(body.password_confirmation || "");
+    if (!current) {
+      return apiError("Current password is required.", null, 422);
+    }
     if (nextPass !== confirm) {
       return apiError("Password confirmation does not match.", null, 422);
     }

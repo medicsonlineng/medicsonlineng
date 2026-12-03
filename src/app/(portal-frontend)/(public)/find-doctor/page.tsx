@@ -1,6 +1,8 @@
+import { Types } from "mongoose";
 import { connectDB } from "@/lib/db/mongoose";
 import { Branch, Doctor, Hospital } from "@/lib/models";
 import { DEFAULT_DOCTORS, DEFAULT_SEARCH_HOSPITALS } from "@/lib/data/defaults";
+import { getDefaultCurrency } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import DoctorSearchClient, {
   DoctorCardItem,
@@ -8,6 +10,10 @@ import DoctorSearchClient, {
 } from "@/components/frontend/DoctorSearchClient";
 
 export const dynamic = "force-dynamic";
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 function filterFallbackDoctors(sp: {
   hospital?: string;
@@ -20,7 +26,13 @@ function filterFallbackDoctors(sp: {
     if (sp.hospital && d.hospital_id !== sp.hospital) return false;
     if (sp.branch && d.branch_id !== sp.branch) return false;
     if (sp.department && d.department_id !== sp.department) return false;
-    if (q && !d.name.toLowerCase().includes(q)) return false;
+    if (
+      q &&
+      !d.name.toLowerCase().includes(q) &&
+      !d.specialty.toLowerCase().includes(q)
+    ) {
+      return false;
+    }
     return true;
   }).map((d) => ({
     _id: d._id,
@@ -42,9 +54,11 @@ export default async function FindDoctorPage({
     branch?: string;
     department?: string;
     name?: string;
+    payment?: string;
+    msg?: string;
   }>;
 }) {
-  const sp = await searchParams;
+  const [sp, cur] = await Promise.all([searchParams, getDefaultCurrency()]);
   let hospitalsData: SearchHospital[] = [];
   let doctorsData: DoctorCardItem[] = [];
   let hasDbRecords = false;
@@ -53,12 +67,19 @@ export default async function FindDoctorPage({
     await connectDB();
     const [hospitals, branches, totalActiveDoctors] = await Promise.all([
       Hospital.find({ status: true, deleted_at: null }).select("hospital_name").lean(),
-      Branch.find({ status: true }).populate("department_ids", "name").lean(),
+      Branch.find({ status: true })
+        .populate({ path: "department_ids", match: { status: true }, select: "name" })
+        .lean(),
       Doctor.countDocuments({ status: 1 }),
     ]);
 
     if (hospitals.length > 0 || totalActiveDoctors > 0) {
       hasDbRecords = true;
+      const activeHospitalIds = hospitals.map((h) => h._id);
+      const activeBranchIds = branches
+        .filter((b) => activeHospitalIds.some((hid) => hid.toString() === b.hospital_id.toString()))
+        .map((b) => b._id);
+
       hospitalsData = hospitals.map((h) => ({
         _id: h._id.toString(),
         hospital_name: h.hospital_name,
@@ -71,19 +92,40 @@ export default async function FindDoctorPage({
               (b.department_ids || []) as unknown as Array<{
                 _id: { toString: () => string };
                 name: string;
-              }>
-            ).map((d) => ({ _id: d._id.toString(), name: d.name })),
+              } | null>
+            )
+              .filter((d): d is { _id: { toString: () => string }; name: string } => Boolean(d))
+              .map((d) => ({ _id: d._id.toString(), name: d.name })),
           })),
       }));
 
-      // Fixed Laravel search bug: each filter works independently + always enforces status: 1
-      const filter: Record<string, unknown> = { status: 1 };
-      if (sp.hospital) filter.hospital_id = sp.hospital;
-      if (sp.branch) filter.branch_id = sp.branch;
-      if (sp.department) filter.department_id = sp.department;
-      if (sp.name) filter.name = { $regex: sp.name.trim(), $options: "i" };
+      const filter: Record<string, unknown> = {
+        status: 1,
+        ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
+        ...(activeBranchIds.length > 0 ? { branch_id: { $in: activeBranchIds } } : {}),
+      };
+      if (sp.hospital) {
+        if (Types.ObjectId.isValid(sp.hospital)) filter.hospital_id = sp.hospital;
+        else filter._id = null;
+      }
+      if (sp.branch) {
+        if (Types.ObjectId.isValid(sp.branch)) filter.branch_id = sp.branch;
+        else filter._id = null;
+      }
+      if (sp.department) {
+        if (Types.ObjectId.isValid(sp.department)) filter.department_id = sp.department;
+        else filter._id = null;
+      }
+      if (sp.name?.trim()) {
+        const rx = { $regex: escapeRegExp(sp.name.trim()), $options: "i" };
+        filter.$or = [{ name: rx }, { specialty: rx }, { title: rx }];
+      }
 
-      const docs = await Doctor.find(filter).sort({ createdAt: -1 }).lean();
+      const docs = await Doctor.find(filter)
+        .populate("hospital_id", "hospital_name")
+        .populate("branch_id", "name")
+        .sort({ createdAt: -1 })
+        .lean();
       doctorsData = docs.map((d) => ({
         _id: d._id.toString(),
         slug: d.slug,
@@ -93,6 +135,8 @@ export default async function FindDoctorPage({
         specialty: d.specialty,
         fees: Number(d.fees || 0),
         imageUrl: getPublicAssetUrl(d.image, "doctor"),
+        hospitalName: (d.hospital_id as { hospital_name?: string } | null)?.hospital_name,
+        branchName: (d.branch_id as { name?: string } | null)?.name,
       }));
     }
   } catch {
@@ -109,6 +153,7 @@ export default async function FindDoctorPage({
       hospitals={hospitalsData}
       doctors={doctorsData}
       initialFilters={sp}
+      curCode={cur.code}
     />
   );
 }

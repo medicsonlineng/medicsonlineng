@@ -4,25 +4,35 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { getKycStatusInfo, GlobalConst } from "@/lib/constants";
 import type { IDynamicFieldSubmission, IDynamicInputField } from "@/lib/models";
+import { useI18n } from "@/components/shared/I18nContext";
+
+function isImagePath(val: string): boolean {
+  return /\.(png|jpe?g|webp|gif|svg)(\?|$)/i.test(val);
+}
 
 export default function HospitalKycPage() {
+  const { t } = useI18n();
   const [status, setStatus] = useState<number>(0);
   const [fields, setFields] = useState<IDynamicInputField[]>([]);
   const [submitted, setSubmitted] = useState<{
     data?: IDynamicFieldSubmission[];
     reject_reason?: string | null;
   } | null>(null);
+  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  const load = () => {
-    fetch("/api/auth/hospital/kyc-info")
-      .then((r) => r.json())
-      .then((j) => {
-        if (!j?.data) return;
-        setStatus(Number(j.data.kyc_verified ?? 0));
-        setFields(j.data.fields || []);
-        setSubmitted(j.data.kyc_data || null);
-      });
+  const load = async () => {
+    setLoading(true);
+    try {
+      const r = await fetch("/api/auth/hospital/kyc-info");
+      const j = await r.json();
+      if (!j?.data) return;
+      setStatus(Number(j.data.kyc_verified ?? 0));
+      setFields(j.data.fields || []);
+      setSubmitted(j.data.kyc_data || null);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -40,10 +50,10 @@ export default function HospitalKycPage() {
       });
       const json = await res.json();
       if (!res.ok) {
-        toast.error(json?.message?.error?.[0] || "KYC submission failed.");
+        toast.error(json?.message?.error?.[0] || t("KYC submission failed."));
         return;
       }
-      toast.success("KYC documents submitted for review!");
+      toast.success(t("KYC documents submitted for review!"));
       load();
     } finally {
       setSubmitting(false);
@@ -56,73 +66,164 @@ export default function HospitalKycPage() {
   return (
     <div className="custom-card p-4 bg-white rounded shadow-sm mt-10">
       <div className="d-flex justify-content-between align-items-center mb-4">
-        <h4 className="title mb-0">Hospital KYC Verification</h4>
+        <h4 className="title mb-0">{t("Hospital KYC Verification")}</h4>
         <span className={badge.class}>{badge.value}</span>
       </div>
 
-      {status === GlobalConst.REJECTED && submitted?.reject_reason && (
-        <div className="alert alert-danger mb-4">
-          <strong>Rejection Reason:</strong> {submitted.reject_reason}
-        </div>
-      )}
-
-      {submitted?.data && submitted.data.length > 0 && (
-        <div className="kyc-preview mb-4 p-3 rounded" style={{ background: "#fcfcfc", border: "1px solid #eee" }}>
-          <h5 className="mb-3">Submitted KYC Information</h5>
-          <div className="row g-3">
-            {submitted.data.map((item) => (
-              <div key={item.name} className="col-md-6">
-                <strong className="d-block small text-muted">{item.label}</strong>
-                {item.type === "file" && item.value ? (
-                  <a
-                    href={`/api/files/signed?key=${encodeURIComponent(String(item.value))}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn btn-sm btn-outline-primary mt-1"
-                  >
-                    <i className="las la-file-image me-1" /> View Secure Document
-                  </a>
-                ) : (
-                  <span>{String(item.value || "N/A")}</span>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {showForm && (
-        <form onSubmit={handleSubmit}>
-          <div className="row">
-            {fields.map((f) => (
-              <div key={f.name} className="col-md-6 mb-3">
-                <label className="form-label fw-semibold">
-                  {f.label} {f.required && "*"}
-                </label>
-                {f.type === "select" ? (
-                  <select name={f.name} className="form--control" required={f.required}>
-                    {(f.validation?.options || []).map((opt) => (
-                      <option key={opt} value={opt.trim()}>
-                        {opt.trim()}
-                      </option>
-                    ))}
-                  </select>
-                ) : f.type === "textarea" ? (
-                  <textarea name={f.name} className="form--control" required={f.required} />
-                ) : f.type === "file" ? (
-                  <input type="file" name={f.name} className="form--control" required={f.required} />
-                ) : (
-                  <input type="text" name={f.name} className="form--control" required={f.required} />
-                )}
-              </div>
-            ))}
-            <div className="col-12 mt-2">
-              <button type="submit" className="btn--base w-100" disabled={submitting}>
-                {submitting ? "Submitting..." : status === GlobalConst.REJECTED ? "Resubmit KYC" : "Verify"}
-              </button>
+      {loading ? (
+        <div className="py-4 text-center text-muted">{t("Loading KYC information...")}</div>
+      ) : (
+        <>
+          {status === GlobalConst.PENDING && (
+            <div className="alert alert-warning mb-4">
+              <i className="las la-clock me-1" />
+              {t(
+                "Your KYC documents have been submitted and are currently pending administrator review. You will be notified once verified."
+              )}
             </div>
-          </div>
-        </form>
+          )}
+
+          {status === GlobalConst.APPROVED && (
+            <div className="alert alert-success mb-4">
+              <i className="las la-check-circle me-1" />
+              {t("Your hospital KYC verification is approved. All hospital features are unlocked.")}
+            </div>
+          )}
+
+          {status === GlobalConst.REJECTED && submitted?.reject_reason && (
+            <div className="alert alert-danger mb-4">
+              <strong>{t("Rejection Reason")}:</strong> {submitted.reject_reason}
+            </div>
+          )}
+
+          {submitted?.data && submitted.data.length > 0 && (
+            <div
+              className="kyc-preview mb-4 p-3 rounded"
+              style={{ background: "#fcfcfc", border: "1px solid #eee" }}
+            >
+              <h5 className="mb-3">{t("Submitted KYC Information")}</h5>
+              <div className="row g-3">
+                {submitted.data.map((item) => {
+                  const valStr = String(item.value || "");
+                  const signedHref = `/api/files/signed?key=${encodeURIComponent(valStr)}`;
+                  return (
+                    <div key={item.name} className="col-md-6">
+                      <strong className="d-block small text-muted mb-1">{item.label}</strong>
+                      {item.type === "file" && valStr ? (
+                        <div>
+                          {isImagePath(valStr) && (
+                            <a href={signedHref} target="_blank" rel="noreferrer" className="d-block mb-2">
+                              <img
+                                src={signedHref}
+                                alt={item.label}
+                                style={{
+                                  maxWidth: "180px",
+                                  maxHeight: "120px",
+                                  objectFit: "cover",
+                                  borderRadius: "8px",
+                                  border: "1px solid #ddd",
+                                }}
+                              />
+                            </a>
+                          )}
+                          <a
+                            href={signedHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn btn-sm btn-outline-primary"
+                          >
+                            <i className="las la-file-alt me-1" />
+                            {t("View Secure Document")}
+                          </a>
+                        </div>
+                      ) : (
+                        <span>{valStr || "N/A"}</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {showForm && (
+            <form onSubmit={handleSubmit}>
+              <div className="row">
+                {fields.map((f) => {
+                  const mimes = Array.isArray(f.validation?.mimes) ? f.validation.mimes : [];
+                  const acceptAttr =
+                    mimes.length > 0
+                      ? mimes.map((m) => `.${m.replace(/^\./, "")}`).join(",")
+                      : ".png,.jpg,.jpeg,.webp,.pdf";
+                  return (
+                    <div key={f.name} className="col-md-6 mb-3">
+                      <label className="form-label fw-semibold">
+                        {f.label} {f.required && <span className="text-danger">*</span>}
+                      </label>
+                      {f.type === "select" ? (
+                        <select
+                          name={f.name}
+                          className="form--control"
+                          required={f.required}
+                          defaultValue=""
+                        >
+                          <option value="" disabled>
+                            {t("Choose One")}
+                          </option>
+                          {(f.validation?.options || []).map((opt) => (
+                            <option key={opt} value={opt.trim()}>
+                              {opt.trim()}
+                            </option>
+                          ))}
+                        </select>
+                      ) : f.type === "textarea" ? (
+                        <textarea
+                          name={f.name}
+                          className="form--control"
+                          required={f.required}
+                          minLength={f.validation?.min != null && f.validation.min !== "" ? Number(f.validation.min) : undefined}
+                          maxLength={f.validation?.max != null && f.validation.max !== "" ? Number(f.validation.max) : undefined}
+                        />
+                      ) : f.type === "file" ? (
+                        <>
+                          <input
+                            type="file"
+                            name={f.name}
+                            accept={acceptAttr}
+                            className="form--control"
+                            required={f.required}
+                          />
+                          <small className="text-muted">
+                            {t("Allowed")}: {mimes.length > 0 ? mimes.join(", ") : "png, jpg, jpeg, webp, pdf"}
+                            {f.validation?.max ? ` · Max ${f.validation.max}MB` : ""}
+                          </small>
+                        </>
+                      ) : (
+                        <input
+                          type="text"
+                          name={f.name}
+                          className="form--control"
+                          required={f.required}
+                          minLength={f.validation?.min != null && f.validation.min !== "" ? Number(f.validation.min) : undefined}
+                          maxLength={f.validation?.max != null && f.validation.max !== "" ? Number(f.validation.max) : undefined}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+                <div className="col-12 mt-2">
+                  <button type="submit" className="btn--base w-100" disabled={submitting}>
+                    {submitting
+                      ? t("Submitting...")
+                      : status === GlobalConst.REJECTED
+                      ? t("Resubmit KYC")
+                      : t("Verify")}
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+        </>
       )}
     </div>
   );

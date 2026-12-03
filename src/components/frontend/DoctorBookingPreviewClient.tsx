@@ -52,7 +52,7 @@ export default function DoctorBookingPreviewClient({
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (paymentMethod === "online" && !selectedCurrencyAlias) {
-      toast.error("Please select an online payment gateway and currency.");
+      toast.error(t("Please select an online payment gateway and currency."));
       return;
     }
     setSubmitting(true);
@@ -68,14 +68,14 @@ export default function DoctorBookingPreviewClient({
       });
       const json = await res.json();
       if (!res.ok) {
-        toast.error(json?.message?.error?.[0] || "Could not confirm booking.");
+        toast.error(json?.message?.error?.[0] || t("Could not confirm booking."));
         return;
       }
       if (paymentMethod === "online" && json?.data?.redirectUrl) {
         window.location.href = json.data.redirectUrl;
         return;
       }
-      toast.success("Appointment confirmed!");
+      toast.success(t("Appointment confirmed!"));
       router.push(json?.data?.redirect || "/user/my-booking");
     } finally {
       setSubmitting(false);
@@ -155,31 +155,37 @@ export default function DoctorBookingPreviewClient({
 
                 {paymentMethod === "online" && (
                   <div className="payment-page-section">
-                    <div className="payment-type pt-20">
-                      <div className="select-payment-area">
-                        <div className="radio-wrapper pt-2">
-                          {gateways.map((gw) => (
-                            <div key={gw._id} className="radio-item">
-                              <input
-                                type="radio"
-                                id={`level-${gw._id}`}
-                                className="hide-input"
-                                name="radio-group"
-                                checked={selectedGatewayId === gw._id}
-                                onChange={() => {
-                                  setSelectedGatewayId(gw._id);
-                                  setSelectedCurrencyAlias(gw.currencies[0]?.alias || "");
-                                }}
-                              />
-                              <label htmlFor={`level-${gw._id}`}>
-                                <img src={gw.imageUrl} alt={gw.name} />
-                                {gw.name}
-                              </label>
-                            </div>
-                          ))}
+                    {gateways.length === 0 ? (
+                      <div className="alert alert-warning mt-3 mb-0">
+                        {t("No online payment gateways are currently active. Please use Cash Payment.")}
+                      </div>
+                    ) : (
+                      <div className="payment-type pt-20">
+                        <div className="select-payment-area">
+                          <div className="radio-wrapper pt-2">
+                            {gateways.map((gw) => (
+                              <div key={gw._id} className="radio-item">
+                                <input
+                                  type="radio"
+                                  id={`level-${gw._id}`}
+                                  className="hide-input"
+                                  name="radio-group"
+                                  checked={selectedGatewayId === gw._id}
+                                  onChange={() => {
+                                    setSelectedGatewayId(gw._id);
+                                    setSelectedCurrencyAlias(gw.currencies[0]?.alias || "");
+                                  }}
+                                />
+                                <label htmlFor={`level-${gw._id}`}>
+                                  <img src={gw.imageUrl} alt={gw.name} />
+                                  {gw.name}
+                                </label>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       </div>
-                    </div>
+                    )}
 
                     {activeGateway && (
                       <div id="currency-section" className="pt-4">

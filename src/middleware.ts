@@ -31,10 +31,31 @@ async function getCookieSessionState(
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  // Backwards-compatible alias for Laravel's /user/prefix typo -> /user/support-ticket
+  // Backwards-compatible aliases for Laravel routes
   if (pathname === "/user/prefix" || pathname.startsWith("/user/prefix/")) {
     const url = req.nextUrl.clone();
     url.pathname = pathname.replace("/user/prefix", "/user/support-ticket");
+    return NextResponse.redirect(url);
+  }
+  if (pathname === "/user/find/doctor") {
+    const url = req.nextUrl.clone();
+    url.pathname = "/user/find-doctor";
+    return NextResponse.redirect(url);
+  }
+  if (pathname === "/hospitals/booking-request/home/service") {
+    const url = req.nextUrl.clone();
+    url.pathname = "/hospitals/home-service-request";
+    return NextResponse.redirect(url);
+  }
+  const searchAliasMap: Record<string, string> = {
+    "/search/doctor": "/find-doctor",
+    "/search/package": "/health-package",
+    "/search/investigation": "/investigation",
+    "/search/branch": "/branch",
+  };
+  if (searchAliasMap[pathname]) {
+    const url = req.nextUrl.clone();
+    url.pathname = searchAliasMap[pathname];
     return NextResponse.redirect(url);
   }
 
@@ -136,5 +157,6 @@ export const config = {
     "/preview/:path*",
     "/home-service",
     "/service/preview/:path*",
+    "/search/:path*",
   ],
 };

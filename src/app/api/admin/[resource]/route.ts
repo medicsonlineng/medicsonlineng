@@ -24,6 +24,7 @@ import {
   Hospital,
   HospitalLoginLog,
   HospitalMailLog,
+  HospitalOfflineWallet,
   HospitalWallet,
   Language,
   PaymentGateway,
@@ -42,6 +43,7 @@ import {
   User,
   UserLoginLog,
   UserMailLog,
+  UserNotification,
   UserSupportChat,
   UserSupportTicket,
 } from "@/lib/models";
@@ -258,26 +260,37 @@ export async function GET(
     const trxId = req.nextUrl.searchParams.get("trx_id");
     if (trxId) {
       const booking = await DoctorBooking.findOne({ trx_id: trxId })
-        .populate("doctor_id", "name specialty fees")
+        .populate("doctor_id", "name specialty fees contact address")
         .populate("schedule_id", "from_time to_time day")
         .populate("user_id", "firstname lastname email username")
         .populate("hospital_id", "hospital_name email")
         .lean();
       if (!booking) return apiError("Booking log not found.", null, 404);
-      return apiSuccess("Booking log details", { booking });
+      const prescription_url = booking.prescription?.file
+        ? `/api/files/signed?key=${encodeURIComponent(booking.prescription.file)}`
+        : null;
+      return apiSuccess("Booking log details", { booking: { ...booking, prescription_url } });
     }
     const filter: Record<string, unknown> = {};
     if (statusParam === "pending") filter.status = PaymentGatewayConst.STATUS_PENDING;
     if (statusParam === "complete") filter.status = PaymentGatewayConst.STATUS_SUCCESS;
-    if (statusParam === "canceled") filter.status = PaymentGatewayConst.STATUS_REJECTED; // Fixed unified status=4
-    const [logs, defCur] = await Promise.all([
+    if (statusParam === "canceled") filter.status = PaymentGatewayConst.STATUS_REJECTED;
+    const [rawLogs, defCur] = await Promise.all([
       DoctorBooking.find(filter)
-        .populate("doctor_id", "name specialty")
+        .populate("doctor_id", "name specialty fees contact address")
+        .populate("schedule_id", "from_time to_time day")
         .populate("user_id", "firstname lastname email")
+        .populate("hospital_id", "hospital_name email")
         .sort({ createdAt: -1 })
         .lean(),
       getDefaultCurrency(),
     ]);
+    const logs = rawLogs.map((l) => ({
+      ...l,
+      prescription_url: l.prescription?.file
+        ? `/api/files/signed?key=${encodeURIComponent(l.prescription.file)}`
+        : null,
+    }));
     return apiSuccess("Booking logs loaded", { logs, currency: defCur });
   }
 
@@ -656,6 +669,94 @@ async function handleAdminPost(
   if (ct.includes("multipart/form-data")) {
     const fd = await req.formData();
 
+    if (resource === "booking-logs") {
+      const trxId = String(fd.get("trx_id") || "");
+      const notes = String(fd.get("notes") || "").trim();
+      const file = fd.get("prescription");
+      if (!trxId) return apiError("Booking ID is required.", null, 422);
+      if (!notes && !(file instanceof File && file.size > 0)) {
+        return apiError("Please attach a prescription file or enter prescription notes.", null, 422);
+      }
+      const booking = await DoctorBooking.findOne({ trx_id: trxId })
+        .populate("doctor_id", "name specialty")
+        .populate("user_id", "firstname lastname email");
+      if (!booking) return apiError("Booking not found.", null, 404);
+
+      let fileKey = booking.prescription?.file || null;
+      let originalName = booking.prescription?.original_name || null;
+      if (file instanceof File && file.size > 0) {
+        try {
+          const up = await uploadFileToStorage({
+            buffer: Buffer.from(await file.arrayBuffer()),
+            originalName: file.name,
+            mimeType: file.type,
+            category: "prescription",
+            subFolder: booking.trx_id,
+            oldKey: fileKey || undefined,
+          });
+          fileKey = up.key;
+          originalName = up.originalName;
+        } catch (err) {
+          return apiError(err instanceof Error ? err.message : "Invalid prescription file.", null, 422);
+        }
+      }
+
+      booking.prescription = {
+        file: fileKey,
+        original_name: originalName,
+        notes: notes || booking.prescription?.notes || "",
+        uploaded_by: admin.firstname ? `${admin.firstname} (Admin)` : "Administrator",
+        uploaded_at: new Date(),
+      };
+      booking.markModified("prescription");
+      await booking.save();
+
+      const bData = (booking.booking_data as { data?: { email?: string; name?: string } })?.data;
+      const uObj = booking.user_id as unknown as { _id?: unknown; email?: string; firstname?: string } | null;
+      const docName = (booking.doctor_id as unknown as { name?: string } | null)?.name || "Doctor";
+      const targetEmail = bData?.email || uObj?.email || "";
+
+      if (booking.user_id) {
+        await UserNotification.create({
+          user_id: booking.user_id,
+          message: {
+            title: `Prescription shared for booking ${booking.trx_id}`,
+            doctor: docName,
+            date: booking.date,
+            success: "Prescription Available",
+          },
+        }).catch(() => {});
+      }
+
+      if (targetEmail) {
+        const basic = await BasicSettings.findOne().lean();
+        if (basic?.email_notification) {
+          await sendEmail({
+            to: targetEmail,
+            subject: `Prescription & Update - ${booking.trx_id}`,
+            html: renderBrandedEmailHtml({
+              siteName: basic?.site_name || "MedicsOnline",
+              greeting: `Hello <strong>${bData?.name || uObj?.firstname || "Patient"}</strong>,`,
+              title: "Prescription Shared",
+              bodyHtml: `<p>An administrator has shared a prescription / update for your appointment <strong>${booking.trx_id}</strong>.</p>${
+                notes ? `<p><strong>Notes:</strong><br/>${notes.replace(/\n/g, "<br/>")}</p>` : ""
+              }${fileKey ? `<p>Sign in to your account under <strong>My Bookings</strong> to view or download the prescription file.</p>` : ""}`,
+              details: [
+                ["Booking ID", booking.trx_id],
+                ["Doctor", docName],
+                ["Date", booking.date],
+              ],
+            }),
+          }).catch(() => {});
+        }
+      }
+
+      return apiSuccess("Prescription shared & patient notified!", {
+        booking,
+        prescription_url: fileKey ? `/api/files/signed?key=${encodeURIComponent(fileKey)}` : null,
+      });
+    }
+
     if (resource === "image-assets") {
       const fields = [
         "site_logo",
@@ -962,45 +1063,91 @@ async function handleAdminPost(
   if (resource === "booking-logs") {
     const trxId = String(body.trx_id || "");
     const status = Number(body.status);
-    const booking = await DoctorBooking.findOneAndUpdate(
-      { trx_id: trxId },
-      { status },
-      { new: true }
-    )
+    const allowedStatuses: number[] = [
+      PaymentGatewayConst.STATUS_SUCCESS,
+      PaymentGatewayConst.STATUS_PENDING,
+      PaymentGatewayConst.STATUS_REJECTED,
+    ];
+    if (!allowedStatuses.includes(status)) {
+      return apiError("Invalid booking status.", null, 422);
+    }
+
+    const existing = await DoctorBooking.findOne({ trx_id: trxId })
       .populate("doctor_id", "name")
-      .populate("schedule_id", "from_time to_time");
-    if (!booking) return apiError("Booking not found.", null, 404);
-    const bData = (booking.booking_data as { data?: { email?: string; name?: string } })?.data;
-    if (bData?.email) {
+      .populate("schedule_id", "from_time to_time")
+      .populate("user_id", "email firstname");
+    if (!existing) return apiError("Booking not found.", null, 404);
+    const prevStatus = existing.status;
+    existing.status = status;
+    if (status === PaymentGatewayConst.STATUS_REJECTED && body.reject_reason) {
+      existing.reject_reason = String(body.reject_reason).trim();
+    }
+    await existing.save();
+
+    if (
+      prevStatus === PaymentGatewayConst.STATUS_PENDING &&
+      status === PaymentGatewayConst.STATUS_SUCCESS &&
+      existing.payment_method === GlobalConst.CASH_PAYMENT &&
+      existing.hospital_id
+    ) {
+      await HospitalOfflineWallet.findOneAndUpdate(
+        { hospital_id: existing.hospital_id },
+        { $inc: { balance: existing.price } },
+        { upsert: true }
+      );
+    }
+
+    const bData = (existing.booking_data as { data?: { email?: string; name?: string } })?.data;
+    const uObj = existing.user_id as unknown as { email?: string; firstname?: string } | null;
+    const docName = (existing.doctor_id as unknown as { name?: string } | null)?.name || "Doctor";
+    const schedObj = existing.schedule_id as unknown as { from_time?: string; to_time?: string } | null;
+    const schedTime = schedObj?.from_time && schedObj?.to_time ? `${schedObj.from_time} - ${schedObj.to_time}` : "";
+    const statusLabel =
+      status === PaymentGatewayConst.STATUS_SUCCESS
+        ? "Completed"
+        : status === PaymentGatewayConst.STATUS_PENDING
+        ? "Pending"
+        : "Canceled";
+
+    if (existing.user_id) {
+      await UserNotification.create({
+        user_id: existing.user_id,
+        message: {
+          title: `Appointment ${existing.trx_id} ${statusLabel}`,
+          doctor: docName,
+          date: existing.date,
+          from_time: schedObj?.from_time || "",
+          to_time: schedObj?.to_time || "",
+          success: statusLabel,
+        },
+      }).catch(() => {});
+    }
+
+    const targetEmail = bData?.email || uObj?.email || "";
+    if (targetEmail) {
       const [basic, defCur] = await Promise.all([BasicSettings.findOne().lean(), getDefaultCurrency()]);
       if (basic?.email_notification) {
-        const docName = (booking.doctor_id as { name?: string } | null)?.name || "Doctor";
-        const statusLabel =
-          status === PaymentGatewayConst.STATUS_SUCCESS
-            ? "Completed"
-            : status === PaymentGatewayConst.STATUS_PENDING
-            ? "Pending"
-            : "Canceled";
         await sendEmail({
-          to: bData.email,
-          subject: `Doctor Booking ${statusLabel} - ${booking.trx_id}`,
+          to: targetEmail,
+          subject: `Doctor Booking ${statusLabel} - ${existing.trx_id}`,
           html: renderBrandedEmailHtml({
             siteName: basic?.site_name || "MedicsOnline",
-            greeting: `Hello <strong>${bData.name || "Patient"}</strong>,`,
+            greeting: `Hello <strong>${bData?.name || uObj?.firstname || "Patient"}</strong>,`,
             title: `Booking Status Updated: ${statusLabel}`,
             bodyHtml: `<p>Your doctor appointment booking status has been updated by an administrator.</p>`,
             details: [
-              ["Booking ID", booking.trx_id],
+              ["Booking ID", existing.trx_id],
               ["Doctor", docName],
-              ["Date", booking.date],
-              ["Total Payable", `${Number(booking.payable_price || 0).toFixed(2)} ${defCur.code}`],
+              ["Date", existing.date],
+              ...(schedTime ? [["Time", schedTime] as [string, string]] : []),
+              ["Total Payable", `${Number(existing.payable_price || 0).toFixed(2)} ${defCur.code}`],
               ["Status", statusLabel],
             ],
           }),
-        });
+        }).catch(() => {});
       }
     }
-    return apiSuccess("Booking status updated!", { booking });
+    return apiSuccess("Booking status updated!", { booking: existing });
   }
 
   if (resource === "money-out") {
@@ -1169,49 +1316,60 @@ async function handleAdminPost(
   if (resource === "hospitals") {
     const op = String(body.op || "update");
     if (op === "kyc-approve") {
-      const h = await Hospital.findOneAndUpdate(
-        { username: body.username },
-        { kyc_verified: GlobalConst.APPROVED, "kyc_data.reject_reason": null },
-        { new: true }
-      );
-      if (!h) return apiError("Hospital not found.", null, 404);
-      if (h.email) {
+      const existing = await Hospital.findOne({ username: body.username });
+      if (!existing) return apiError("Hospital not found.", null, 404);
+      if (!existing.kyc_data?.data || existing.kyc_data.data.length === 0) {
+        return apiError("Hospital has not submitted any KYC documents.", null, 400);
+      }
+      if (existing.kyc_verified === GlobalConst.APPROVED) {
+        return apiError("Hospital KYC is already approved.", null, 400);
+      }
+      existing.kyc_verified = GlobalConst.APPROVED;
+      existing.kyc_data = { ...existing.kyc_data, reject_reason: null };
+      existing.markModified("kyc_data");
+      await existing.save();
+      if (existing.email) {
+        const basic = await BasicSettings.findOne().lean();
         await sendEmail({
-          to: h.email,
+          to: existing.email,
           subject: "Hospital KYC Verification Approved",
           html: renderBrandedEmailHtml({
-            siteName: "MedicsOnline Hospital",
-            greeting: `Hello <strong>${h.hospital_name}</strong>!`,
+            siteName: basic?.hospital_site_name || basic?.site_name || "MedicsOnline Hospital",
+            greeting: `Hello <strong>${existing.hospital_name}</strong>!`,
             title: "KYC Verification Approved",
             bodyHtml: `<p>Your hospital KYC verification has been approved by our team. You now have full access to hospital services and payouts.</p>`,
           }),
-        });
+        }).catch(() => {});
       }
-      return apiSuccess("Hospital KYC approved!", { hospital: h });
+      return apiSuccess("Hospital KYC approved!", { hospital: existing });
     }
     if (op === "kyc-reject") {
       const reason = String(body.reason || "").trim();
       if (!reason) return apiError("Reject reason is required.", null, 422);
-      const h = await Hospital.findOneAndUpdate(
-        { username: body.username },
-        { kyc_verified: GlobalConst.REJECTED, "kyc_data.reject_reason": reason },
-        { new: true }
-      );
-      if (!h) return apiError("Hospital not found.", null, 404);
-      if (h.email) {
+      const existing = await Hospital.findOne({ username: body.username });
+      if (!existing) return apiError("Hospital not found.", null, 404);
+      if (!existing.kyc_data?.data || existing.kyc_data.data.length === 0) {
+        return apiError("Hospital has not submitted any KYC documents.", null, 400);
+      }
+      existing.kyc_verified = GlobalConst.REJECTED;
+      existing.kyc_data = { ...existing.kyc_data, reject_reason: reason };
+      existing.markModified("kyc_data");
+      await existing.save();
+      if (existing.email) {
+        const basic = await BasicSettings.findOne().lean();
         await sendEmail({
-          to: h.email,
+          to: existing.email,
           subject: "Hospital KYC Verification Rejected",
           html: renderBrandedEmailHtml({
-            siteName: "MedicsOnline Hospital",
-            greeting: `Hello <strong>${h.hospital_name}</strong>!`,
+            siteName: basic?.hospital_site_name || basic?.site_name || "MedicsOnline Hospital",
+            greeting: `Hello <strong>${existing.hospital_name}</strong>!`,
             title: "KYC Verification Rejected",
             bodyHtml: `<p>Your KYC submission was not approved. Please review the reason below and resubmit your documents.</p>`,
             details: [["Reject Reason", reason]],
           }),
-        });
+        }).catch(() => {});
       }
-      return apiSuccess("Hospital KYC rejected.", { hospital: h });
+      return apiSuccess("Hospital KYC rejected.", { hospital: existing });
     }
     if (op === "wallet-balance") {
       const amount = Number(body.amount || 0);
@@ -1879,12 +2037,15 @@ async function handleAdminPost(
   }
 
   if (resource === "setup-kyc") {
+    const updatePayload: Record<string, unknown> = { last_edit_by: admin._id };
+    if (Array.isArray(body.fields)) updatePayload.fields = body.fields;
+    if (typeof body.status === "boolean") updatePayload.status = body.status;
     await SetupKyc.findOneAndUpdate(
       { slug: "hospital" },
-      { fields: body.fields || [], last_edit_by: admin._id },
+      updatePayload,
       { upsert: true }
     );
-    return apiSuccess("Hospital KYC fields updated!");
+    return apiSuccess("Hospital KYC configuration updated!");
   }
 
   if (resource === "payment-gateways") {

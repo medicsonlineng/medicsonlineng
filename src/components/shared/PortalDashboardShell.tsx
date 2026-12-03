@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import ConfirmModal from "@/components/shared/ConfirmModal";
 import { useI18n } from "@/components/shared/I18nContext";
@@ -48,7 +48,7 @@ export default function PortalDashboardShell({
   supportHref: string;
   supportHeading: string;
   navItems: NavItem[];
-  notifications: Array<{ _id: string; title: string; subtitle: string; time: string }>;
+  notifications: Array<{ _id: string; title: string; subtitle: string; time: string; href?: string }>;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -58,22 +58,34 @@ export default function PortalDashboardShell({
   const [notifOpen, setNotifOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const notifRef = useRef<HTMLDivElement | null>(null);
+
+  const isKycBlocked =
+    portal === "hospital" &&
+    kycRequired &&
+    HOSPITAL_KYC_GATED_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
   useEffect(() => {
-    if (portal === "hospital" && kycRequired) {
-      const gated = HOSPITAL_KYC_GATED_PATHS.some(
-        (p) => pathname === p || pathname.startsWith(`${p}/`)
-      );
-      if (gated) {
-        toast.warning(
-          kycPending
-            ? t("Your KYC information is pending. Please wait for admin confirmation.")
-            : t("Please verify your KYC information before any action.")
-        );
-        router.replace("/hospitals/authorize/kyc");
+    if (!notifOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
       }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [notifOpen]);
+
+  useEffect(() => {
+    if (isKycBlocked) {
+      toast.warning(
+        kycPending
+          ? t("Your KYC information is pending. Please wait for admin confirmation.")
+          : t("Please verify your KYC information before any action.")
+      );
+      router.replace("/hospitals/authorize/kyc");
     }
-  }, [portal, kycRequired, kycPending, pathname, router, t]);
+  }, [isKycBlocked, kycPending, router, t]);
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -208,7 +220,7 @@ export default function PortalDashboardShell({
             </div>
 
             <div className="right">
-              <div className="header-notification-wrapper">
+              <div className="header-notification-wrapper" ref={notifRef}>
                 <button
                   type="button"
                   className="notification-icon"
@@ -226,7 +238,16 @@ export default function PortalDashboardShell({
                         <p className="text-center py-3 text-muted small mb-0">{t("No Notification Found!")}</p>
                       ) : (
                         notifications.map((n) => (
-                          <li key={n._id}>
+                          <li
+                            key={n._id}
+                            style={n.href ? { cursor: "pointer" } : undefined}
+                            onClick={() => {
+                              if (n.href) {
+                                setNotifOpen(false);
+                                router.push(n.href);
+                              }
+                            }}
+                          >
                             <div className="thumb">
                               <img src={avatarUrl} alt="user" />
                             </div>
@@ -257,7 +278,14 @@ export default function PortalDashboardShell({
         </nav>
 
         <div className={`body-wrapper ${collapsed ? "active" : ""}`}>
-          {children}
+          {isKycBlocked ? (
+            <div className="py-5 text-center text-muted">
+              <i className="las la-id-card la-2x d-block mb-2" />
+              {t("Redirecting to KYC verification...")}
+            </div>
+          ) : (
+            children
+          )}
         </div>
         </div>
       </div>

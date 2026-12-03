@@ -1,4 +1,4 @@
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { connectDB } from "@/lib/db/mongoose";
 import {
   BookingTempData,
@@ -10,7 +10,7 @@ import {
 import { getAuthenticatedUser } from "@/lib/auth/helpers";
 import { getDefaultCurrency } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
-import { PaymentGatewayConst } from "@/lib/constants";
+import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import DoctorBookingPreviewClient from "@/components/frontend/DoctorBookingPreviewClient";
 
 export const dynamic = "force-dynamic";
@@ -20,13 +20,18 @@ export default async function DoctorBookingPreviewPage({
 }: {
   params: Promise<{ uuid: string }>;
 }) {
-  const user = await getAuthenticatedUser();
-  if (!user) redirect("/login");
-
   const { uuid } = await params;
+  const user = await getAuthenticatedUser();
+  if (!user) redirect(`/login?redirect=${encodeURIComponent(`/preview/${uuid}`)}`);
+
   await connectDB();
   const temp = await BookingTempData.findOne({ uuid, user_id: user._id }).lean();
-  if (!temp) notFound();
+  if (
+    !temp ||
+    Date.now() - new Date(temp.createdAt).getTime() > GlobalConst.BOOKING_EXP_SEC * 1000
+  ) {
+    redirect("/find-doctor?payment=error&msg=Booking+session+not+found+or+expired");
+  }
 
   const [doctor, schedule, gateways, gwCurrencies, defaultCur] = await Promise.all([
     Doctor.findById(temp.doctor_id).lean(),
@@ -35,12 +40,13 @@ export default async function DoctorBookingPreviewPage({
       type: PaymentGatewayConst.AUTOMATIC,
       slug: PaymentGatewayConst.PAYMENTMETHOD,
       status: true,
+      alias: { $ne: PaymentGatewayConst.TATUM },
     }).lean(),
     PaymentGatewayCurrency.find().lean(),
     getDefaultCurrency(),
   ]);
 
-  if (!doctor) notFound();
+  if (!doctor) redirect("/find-doctor?payment=error&msg=Doctor+not+found");
   const d = temp.data as Record<string, unknown>;
 
   const formattedGateways = gateways.map((gw) => ({

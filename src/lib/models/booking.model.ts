@@ -55,6 +55,13 @@ export interface IDoctorBooking extends Document {
   status: number; // 1=Success, 2=Pending, 3=Hold, 4=Rejected/Canceled, 5=Waiting
   reject_reason?: string | null;
   callback_ref?: string | null;
+  prescription?: {
+    file?: string | null;
+    original_name?: string | null;
+    notes?: string | null;
+    uploaded_by?: string | null;
+    uploaded_at?: Date | null;
+  } | null;
   device?: {
     ip?: string;
     city?: string;
@@ -99,6 +106,7 @@ const DoctorBookingSchema = new Schema<IDoctorBooking>(
     status: { type: Number, default: 2, index: true },
     reject_reason: { type: String, default: null },
     callback_ref: { type: String, default: null, index: true },
+    prescription: { type: Schema.Types.Mixed, default: null },
     device: { type: Schema.Types.Mixed, default: null },
   },
   { timestamps: true }

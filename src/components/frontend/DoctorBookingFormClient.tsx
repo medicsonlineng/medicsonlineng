@@ -77,13 +77,17 @@ export default function DoctorBookingFormClient({
         }
         setScheduleId(matched._id);
         setScheduleWindow(`${matched.from_time} - ${matched.to_time}`);
-        const res = await fetch(
-          `/api/bookings?doctor_id=${doctor._id}&schedule_id=${matched._id}&date=${dateStr}`
-        );
-        const json = await res.json();
-        if (res.ok && json?.data) {
-          setAvailableSlots(json.data.available_slots);
-        } else {
+        try {
+          const res = await fetch(
+            `/api/bookings?doctor_id=${doctor._id}&schedule_id=${matched._id}&date=${dateStr}`
+          );
+          const json = await res.json();
+          if (res.ok && json?.data) {
+            setAvailableSlots(json.data.available_slots);
+          } else {
+            setAvailableSlots(matched.max_client);
+          }
+        } catch {
           setAvailableSlots(matched.max_client);
         }
       },
@@ -94,11 +98,11 @@ export default function DoctorBookingFormClient({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!scheduleId || !date) {
-      toast.error("Please select an available appointment date.");
+      toast.error(t("Please select an available appointment date."));
       return;
     }
     if (availableSlots !== null && availableSlots <= 0) {
-      toast.error("No slots available for this date.");
+      toast.error(t("No slots available for this date."));
       return;
     }
     setSubmitting(true);
@@ -122,7 +126,7 @@ export default function DoctorBookingFormClient({
       });
       const json = await res.json();
       if (!res.ok) {
-        toast.error(json?.message?.error?.[0] || "Failed to proceed.");
+        toast.error(json?.message?.error?.[0] || t("Failed to proceed."));
         return;
       }
       router.push(json.data.redirect);
@@ -145,7 +149,9 @@ export default function DoctorBookingFormClient({
                   <img src={doctor.imageUrl} alt={doctor.name} />
                 </div>
                 <div className="doctor-details">
-                  <h4 className="title">{doctor.name}</h4>
+                  <h4 className="title">
+                    <i className="las la-user" /> {doctor.name}
+                  </h4>
                   <p>
                     <strong>{doctor.title}</strong>
                   </p>

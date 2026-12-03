@@ -140,15 +140,25 @@ async function handlePaymentAction(
 
     if (gateway === PaymentGatewayConst.COIN_GATE && params.status === "paid" && token) {
       const existing = await DoctorBooking.findOne({ callback_ref: token });
-      if (existing && existing.status !== PaymentGatewayConst.STATUS_SUCCESS) {
-        existing.status = PaymentGatewayConst.STATUS_SUCCESS;
-        await existing.save();
-        if (existing.hospital_id) {
+      if (existing) {
+        const alreadyCredited = Boolean(
+          (existing.details as Record<string, unknown> | null)?.wallet_credited
+        );
+        if (!alreadyCredited && existing.hospital_id) {
           await HospitalWallet.findOneAndUpdate(
             { hospital_id: existing.hospital_id },
             { $inc: { balance: existing.price } }
           );
+          existing.details = { ...(existing.details || {}), wallet_credited: true, ipn: params };
+          existing.markModified("details");
+          await existing.save();
         }
+      } else if (resolvedTemp) {
+        await finalizeOnlineDoctorBooking({
+          token,
+          gatewayResponse: { ...params, wallet_credited: true },
+          creditWalletNow: true,
+        }).catch(() => {});
       }
       return apiSuccess("CoinGate IPN processed.");
     }
@@ -204,10 +214,69 @@ async function handlePaymentAction(
       if (!gwDoc) throw new Error("Payment gateway not found.");
 
       // Gateway-specific return validation
-      if (gateway === PaymentGatewayConst.FLUTTERWAVE && params.status === "cancelled") {
-        await TemporaryData.deleteOne({ _id: tempData._id });
-        if (isApp) return apiError("Payment cancelled.", null, 400);
-        return NextResponse.redirect(`${appUrl}/find-doctor?payment=canceled`);
+      if (gateway === PaymentGatewayConst.STRIPE) {
+        const secretKey = getCredentialValue(gwDoc, ["secret_key", "secret-key"]);
+        const sessionId =
+          params.session_id ||
+          String((tempData.data as Record<string, { id?: string }>)?.response?.id || "");
+        if (!secretKey || !sessionId) {
+          throw new Error("Stripe session verification failed.");
+        }
+        const stripeRes = await fetch(
+          `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
+          { headers: { Authorization: `Bearer ${secretKey}` } }
+        );
+        const stripeJson = (await stripeRes.json().catch(() => ({}))) as {
+          payment_status?: string;
+        };
+        if (!stripeRes.ok || stripeJson.payment_status !== "paid") {
+          throw new Error("Stripe payment has not been completed.");
+        }
+      }
+
+      if (gateway === PaymentGatewayConst.FLUTTERWAVE) {
+        if (params.status === "cancelled") {
+          await TemporaryData.deleteOne({ _id: tempData._id });
+          if (isApp) return apiError("Payment cancelled.", null, 400);
+          return NextResponse.redirect(`${appUrl}/find-doctor?payment=canceled`);
+        }
+        const secretKey = getCredentialValue(gwDoc, ["secret_key", "secret-key"]);
+        const txId = params.transaction_id || "";
+        if (!secretKey || !txId) {
+          throw new Error("Flutterwave transaction ID missing.");
+        }
+        const flwRes = await fetch(
+          `https://api.flutterwave.com/v3/transactions/${encodeURIComponent(txId)}/verify`,
+          { headers: { Authorization: `Bearer ${secretKey}` } }
+        );
+        const flwJson = (await flwRes.json().catch(() => ({}))) as {
+          status?: string;
+          data?: { status?: string; tx_ref?: string };
+        };
+        if (!flwRes.ok || flwJson.status !== "success" || flwJson.data?.status !== "successful") {
+          throw new Error("Flutterwave payment verification failed.");
+        }
+      }
+
+      if (gateway === PaymentGatewayConst.SSLCOMMERZ) {
+        if (params.status && params.status !== "VALID" && params.status !== "VALIDATED") {
+          throw new Error("SSLCommerz payment was not valid.");
+        }
+        const storeId = getCredentialValue(gwDoc, ["store_id", "store-id"]);
+        const storePass = getCredentialValue(gwDoc, ["store_password", "store-password", "secret_key"]);
+        if (params.val_id && storeId && storePass) {
+          const base =
+            gwDoc.env === PaymentGatewayConst.ENV_PRODUCTION
+              ? "https://securepay.sslcommerz.com"
+              : "https://sandbox.sslcommerz.com";
+          const valRes = await fetch(
+            `${base}/validator/api/validationserverAPI.php?val_id=${encodeURIComponent(params.val_id)}&store_id=${encodeURIComponent(storeId)}&store_passwd=${encodeURIComponent(storePass)}&format=json`
+          );
+          const valJson = (await valRes.json().catch(() => ({}))) as { status?: string };
+          if (!valRes.ok || (valJson.status !== "VALID" && valJson.status !== "VALIDATED")) {
+            throw new Error("SSLCommerz payment validation failed.");
+          }
+        }
       }
 
       if (gateway === PaymentGatewayConst.RAZORPAY) {
@@ -226,31 +295,37 @@ async function handlePaymentAction(
           params.token && params.PayerID
             ? String((tempData.data as Record<string, { order_id?: string }>)?.response?.order_id || "")
             : "";
-        if (orderId) {
-          const clientId = getCredentialValue(gwDoc, ["client_id", "client-id"]);
-          const clientSecret = getCredentialValue(gwDoc, ["client_secret", "secret_id", "secret-id"]);
-          const base =
-            gwDoc.env === PaymentGatewayConst.ENV_PRODUCTION
-              ? "https://api-m.paypal.com"
-              : "https://api-m.sandbox.paypal.com";
-          const authRes = await fetch(`${base}/v1/oauth2/token`, {
-            method: "POST",
-            headers: {
-              Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`,
-              "Content-Type": "application/x-www-form-urlencoded",
-            },
-            body: "grant_type=client_credentials",
-          });
-          const authJson = (await authRes.json()) as { access_token?: string };
-          if (authJson.access_token) {
-            await fetch(`${base}/v2/checkout/orders/${orderId}/capture`, {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${authJson.access_token}`,
-                "Content-Type": "application/json",
-              },
-            });
-          }
+        if (!orderId) {
+          throw new Error("PayPal order reference missing.");
+        }
+        const clientId = getCredentialValue(gwDoc, ["client_id", "client-id"]);
+        const clientSecret = getCredentialValue(gwDoc, ["client_secret", "secret_id", "secret-id"]);
+        const base =
+          gwDoc.env === PaymentGatewayConst.ENV_PRODUCTION
+            ? "https://api-m.paypal.com"
+            : "https://api-m.sandbox.paypal.com";
+        const authRes = await fetch(`${base}/v1/oauth2/token`, {
+          method: "POST",
+          headers: {
+            Authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`,
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: "grant_type=client_credentials",
+        });
+        const authJson = (await authRes.json().catch(() => ({}))) as { access_token?: string };
+        if (!authRes.ok || !authJson.access_token) {
+          throw new Error("PayPal authentication failed.");
+        }
+        const capRes = await fetch(`${base}/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${authJson.access_token}`,
+            "Content-Type": "application/json",
+          },
+        });
+        const capJson = (await capRes.json().catch(() => ({}))) as { status?: string };
+        if (!capRes.ok || capJson.status !== "COMPLETED") {
+          throw new Error("PayPal order capture failed.");
         }
       }
 

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { useI18n } from "@/components/shared/I18nContext";
 
 export interface SearchHospital {
@@ -24,17 +25,30 @@ export interface DoctorCardItem {
   specialty: string;
   fees: number;
   imageUrl: string;
+  hospitalName?: string;
+  branchName?: string;
 }
+
+const PAGE_SIZE = 10;
 
 export default function DoctorSearchClient({
   hospitals,
   doctors,
   initialFilters,
+  curCode = "NGN",
   basePath = "/find-doctor",
 }: {
   hospitals: SearchHospital[];
   doctors: DoctorCardItem[];
-  initialFilters: { hospital?: string; branch?: string; department?: string; name?: string };
+  initialFilters: {
+    hospital?: string;
+    branch?: string;
+    department?: string;
+    name?: string;
+    payment?: string;
+    msg?: string;
+  };
+  curCode?: string;
   basePath?: string;
 }) {
   const router = useRouter();
@@ -43,6 +57,32 @@ export default function DoctorSearchClient({
   const [branchId, setBranchId] = useState(initialFilters.branch || "");
   const [departmentId, setDepartmentId] = useState(initialFilters.department || "");
   const [name, setName] = useState(initialFilters.name || "");
+  const [page, setPage] = useState(1);
+  const toastedPaymentRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setHospitalId(initialFilters.hospital || "");
+    setBranchId(initialFilters.branch || "");
+    setDepartmentId(initialFilters.department || "");
+    setName(initialFilters.name || "");
+    setPage(1);
+  }, [
+    initialFilters.hospital,
+    initialFilters.branch,
+    initialFilters.department,
+    initialFilters.name,
+  ]);
+
+  useEffect(() => {
+    const key = `${initialFilters.payment || ""}:${initialFilters.msg || ""}`;
+    if (!initialFilters.payment || toastedPaymentRef.current === key) return;
+    toastedPaymentRef.current = key;
+    if (initialFilters.payment === "canceled") {
+      toast.warning(initialFilters.msg || t("Payment was canceled."));
+    } else if (initialFilters.payment === "failed" || initialFilters.payment === "error") {
+      toast.error(initialFilters.msg || t("Payment could not be completed. Please try again."));
+    }
+  }, [initialFilters.payment, initialFilters.msg, t]);
 
   const branches = useMemo(() => {
     const h = hospitals.find((item) => item._id === hospitalId);
@@ -63,6 +103,10 @@ export default function DoctorSearchClient({
     if (name.trim()) qs.set("name", name.trim());
     router.push(`${basePath}${qs.toString() ? `?${qs.toString()}` : ""}`);
   };
+
+  const totalPages = Math.max(1, Math.ceil(doctors.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageDoctors = doctors.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
     <>
@@ -137,7 +181,7 @@ export default function DoctorSearchClient({
                       name="name"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder={t("Doctor Name")}
+                      placeholder={t("Doctor Name or Specialty")}
                       spellCheck={false}
                     />
                     <i className="fas fa-user" />
@@ -157,18 +201,18 @@ export default function DoctorSearchClient({
       <section className="doctor-list-section pt-60 pb-80">
         <div className="container">
           <div className="row justify-content-center mb-20-none">
-            {doctors.length === 0 ? (
+            {pageDoctors.length === 0 ? (
               <div className="col-xl-8">
                 <div className="alert alert-primary alert-section-bg text-center">
                   {t("No Record Found!")}
                 </div>
               </div>
             ) : (
-              doctors.map((dr) => (
+              pageDoctors.map((dr) => (
                 <div key={dr._id} className="col-lg-6 col-md-10 mb-20">
                   <div className="doctor-card">
                     <div className="doctor-thumb">
-                      <img src={dr.imageUrl} alt="doctor-img" />
+                      <img src={dr.imageUrl} alt={dr.name} />
                     </div>
                     <div className="doctor-details">
                       <h4 className="title">
@@ -177,6 +221,13 @@ export default function DoctorSearchClient({
                       <p>{dr.title}</p>
                       <strong>{dr.qualification}</strong>
                       <p>{`{ ${dr.specialty} }`}</p>
+                      {(dr.hospitalName || dr.fees > 0) && (
+                        <p className="small text-muted mb-2">
+                          {dr.hospitalName ? `${dr.hospitalName}` : ""}
+                          {dr.branchName ? ` · ${dr.branchName}` : ""}
+                          {dr.fees > 0 ? ` · ${dr.fees.toFixed(2)} ${curCode}` : ""}
+                        </p>
+                      )}
                       <div className="booking-btn">
                         <Link href={`/get-service/${dr.slug}`} className="btn--base btn">
                           {t("Book Now")}
@@ -188,6 +239,30 @@ export default function DoctorSearchClient({
               ))
             )}
           </div>
+
+          {totalPages > 1 && (
+            <div className="d-flex justify-content-center align-items-center gap-3 mt-4">
+              <button
+                type="button"
+                className="btn-cancel"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                {t("Previous")}
+              </button>
+              <span className="small text-muted">
+                {t("Page")} {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                className="btn--base"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                {t("Next")}
+              </button>
+            </div>
+          )}
         </div>
       </section>
     </>

@@ -240,6 +240,12 @@ interface KycField {
   name: string;
   type: "text" | "textarea" | "file" | "select";
   required: boolean;
+  validation?: {
+    min?: number;
+    max?: number;
+    mimes?: string[];
+    options?: string[];
+  };
 }
 
 interface LangItem {
@@ -326,10 +332,16 @@ function AdminSetupSectionsInner() {
   const [deleteTarget, setDeleteTarget] = useState<{ title: string; message: string; onConfirm: () => Promise<void> } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // KYC new field
+  // KYC field builder state
+  const [kycStatus, setKycStatus] = useState(true);
+  const [editKycIdx, setEditKycIdx] = useState<number | null>(null);
   const [kycLabel, setKycLabel] = useState("");
   const [kycType, setKycType] = useState<KycField["type"]>("text");
   const [kycReq, setKycReq] = useState(true);
+  const [kycOptions, setKycOptions] = useState("");
+  const [kycMimes, setKycMimes] = useState("jpg,png,jpeg,webp,pdf");
+  const [kycMin, setKycMin] = useState("");
+  const [kycMax, setKycMax] = useState("");
 
   useEffect(() => {
     setTab(resolvedTab);
@@ -370,6 +382,7 @@ function AdminSetupSectionsInner() {
       setExtensions(e?.data?.extensions || []);
       const hospKyc = (k?.data?.kycs || []).find((x: { slug: string }) => x.slug === "hospital") || (k?.data?.kycs || [])[0];
       setKycFields(hospKyc?.fields || []);
+      setKycStatus(hospKyc?.status !== false);
       const langList: LangItem[] = l?.data?.languages || [];
       if (langList.length > 0) setLangs(langList);
     });
@@ -658,15 +671,21 @@ function AdminSetupSectionsInner() {
     }
   };
 
-  const saveKycFields = async (updatedFields: KycField[]) => {
+  const saveKycFields = async (updatedFields: KycField[], nextStatus?: boolean) => {
     const res = await fetch("/api/admin/setup-kyc", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fields: updatedFields }),
+      body: JSON.stringify({
+        fields: updatedFields,
+        ...(typeof nextStatus === "boolean" ? { status: nextStatus } : {}),
+      }),
     });
     if (res.ok) {
-      toast.success("Hospital KYC fields updated!");
+      toast.success("Hospital KYC configuration updated!");
       setKycFields(updatedFields);
+      if (typeof nextStatus === "boolean") setKycStatus(nextStatus);
+    } else {
+      toast.error("Failed to save KYC configuration.");
     }
   };
 
@@ -1863,15 +1882,36 @@ function AdminSetupSectionsInner() {
 
       {tab === "kyc" && (
         <div>
-          <h6 className="mb-3">Hospital Setup KYC Dynamic Fields</h6>
+          <div className="d-flex justify-content-between align-items-center mb-3">
+            <h6 className="mb-0">Hospital Setup KYC Dynamic Fields</h6>
+            <div className="d-flex align-items-center gap-2">
+              <span className="small fw-semibold">KYC Form Status:</span>
+              <SlidingSwitch
+                checked={kycStatus}
+                activeLabel="Active"
+                inactiveLabel="Deactive"
+                onChange={() => saveKycFields(kycFields, !kycStatus)}
+              />
+            </div>
+          </div>
+
           <div className="row g-2 p-3 mb-3 bg-light border rounded align-items-end">
             <div className="col-md-4">
-              <label className="small fw-semibold">Field Label</label>
-              <input className="form--control" placeholder="e.g. Medical License Document" value={kycLabel} onChange={(e) => setKycLabel(e.target.value)} />
+              <label className="small fw-semibold">Field Label *</label>
+              <input
+                className="form--control"
+                placeholder="e.g. Medical License Document"
+                value={kycLabel}
+                onChange={(e) => setKycLabel(e.target.value)}
+              />
             </div>
             <div className="col-md-3">
               <label className="small fw-semibold">Type</label>
-              <select className="form--control" value={kycType} onChange={(e) => setKycType(e.target.value as KycField["type"])}>
+              <select
+                className="form--control"
+                value={kycType}
+                onChange={(e) => setKycType(e.target.value as KycField["type"])}
+              >
                 <option value="text">Text Input</option>
                 <option value="textarea">Textarea</option>
                 <option value="file">File Upload</option>
@@ -1880,42 +1920,192 @@ function AdminSetupSectionsInner() {
             </div>
             <div className="col-md-2">
               <label className="small fw-semibold d-block">Required</label>
-              <input type="checkbox" checked={kycReq} onChange={(e) => setKycReq(e.target.checked)} style={{ width: "20px", height: "20px" }} />
+              <input
+                type="checkbox"
+                checked={kycReq}
+                onChange={(e) => setKycReq(e.target.checked)}
+                style={{ width: "20px", height: "20px" }}
+              />
             </div>
-            <div className="col-md-3">
+
+            {kycType === "select" && (
+              <div className="col-md-6">
+                <label className="small fw-semibold">Options (comma-separated) *</label>
+                <input
+                  className="form--control"
+                  placeholder="e.g. Private Hospital, Teaching Hospital, Clinic"
+                  value={kycOptions}
+                  onChange={(e) => setKycOptions(e.target.value)}
+                />
+              </div>
+            )}
+
+            {kycType === "file" && (
+              <>
+                <div className="col-md-4">
+                  <label className="small fw-semibold">Allowed Extensions (CSV)</label>
+                  <input
+                    className="form--control"
+                    placeholder="jpg,png,jpeg,webp,pdf"
+                    value={kycMimes}
+                    onChange={(e) => setKycMimes(e.target.value)}
+                  />
+                </div>
+                <div className="col-md-2">
+                  <label className="small fw-semibold">Max Size (MB)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    className="form--control"
+                    placeholder="10"
+                    value={kycMax}
+                    onChange={(e) => setKycMax(e.target.value)}
+                  />
+                </div>
+              </>
+            )}
+
+            {(kycType === "text" || kycType === "textarea") && (
+              <>
+                <div className="col-md-3">
+                  <label className="small fw-semibold">Min Chars</label>
+                  <input
+                    type="number"
+                    min={0}
+                    className="form--control"
+                    placeholder="0"
+                    value={kycMin}
+                    onChange={(e) => setKycMin(e.target.value)}
+                  />
+                </div>
+                <div className="col-md-3">
+                  <label className="small fw-semibold">Max Chars</label>
+                  <input
+                    type="number"
+                    min={1}
+                    className="form--control"
+                    placeholder="255"
+                    value={kycMax}
+                    onChange={(e) => setKycMax(e.target.value)}
+                  />
+                </div>
+              </>
+            )}
+
+            <div className="col-md-3 d-flex gap-2">
               <button
                 type="button"
                 className="btn--base w-100"
                 onClick={() => {
-                  if (!kycLabel.trim()) return;
-                  const next: KycField[] = [
-                    ...kycFields,
-                    {
-                      label: kycLabel.trim(),
-                      name: kycLabel.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_"),
-                      type: kycType,
-                      required: kycReq,
-                    },
-                  ];
+                  if (!kycLabel.trim()) {
+                    toast.error("Field label is required.");
+                    return;
+                  }
+                  const validation: KycField["validation"] = {};
+                  if (kycType === "select") {
+                    const opts = kycOptions
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    if (opts.length === 0) {
+                      toast.error("Please enter at least one select option.");
+                      return;
+                    }
+                    validation.options = opts;
+                  } else if (kycType === "file") {
+                    validation.mimes = kycMimes
+                      .split(",")
+                      .map((s) => s.trim().replace(/^\./, ""))
+                      .filter(Boolean);
+                    if (kycMax) validation.max = Number(kycMax);
+                  } else {
+                    if (kycMin) validation.min = Number(kycMin);
+                    if (kycMax) validation.max = Number(kycMax);
+                  }
+
+                  const built: KycField = {
+                    label: kycLabel.trim(),
+                    name: kycLabel.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_"),
+                    type: kycType,
+                    required: kycReq,
+                    validation,
+                  };
+                  const next =
+                    editKycIdx !== null
+                      ? kycFields.map((item, idx) => (idx === editKycIdx ? built : item))
+                      : [...kycFields, built];
+                  setEditKycIdx(null);
                   setKycLabel("");
+                  setKycOptions("");
+                  setKycMin("");
+                  setKycMax("");
                   saveKycFields(next);
                 }}
               >
-                + Add KYC Field
+                {editKycIdx !== null ? "Update Field" : "+ Add KYC Field"}
               </button>
+              {editKycIdx !== null && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary"
+                  onClick={() => {
+                    setEditKycIdx(null);
+                    setKycLabel("");
+                    setKycOptions("");
+                    setKycMin("");
+                    setKycMax("");
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
             </div>
           </div>
 
           <table className="custom-table">
-            <thead><tr><th>Label</th><th>Field Name</th><th>Type</th><th>Required</th><th>Action</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Label</th>
+                <th>Field Name</th>
+                <th>Type</th>
+                <th>Validation / Options</th>
+                <th>Required</th>
+                <th>Action</th>
+              </tr>
+            </thead>
             <tbody>
               {kycFields.map((f, idx) => (
                 <tr key={`${f.name}-${idx}`}>
                   <td>{f.label}</td>
                   <td>{f.name}</td>
                   <td className="text-uppercase">{f.type}</td>
+                  <td className="small text-muted">
+                    {f.type === "select"
+                      ? (f.validation?.options || []).join(", ") || "-"
+                      : f.type === "file"
+                      ? `${(f.validation?.mimes || []).join(",") || "any"}${f.validation?.max ? ` (max ${f.validation.max}MB)` : ""}`
+                      : f.validation?.min || f.validation?.max
+                      ? `min: ${f.validation?.min ?? 0}, max: ${f.validation?.max ?? "∞"}`
+                      : "-"}
+                  </td>
                   <td>{f.required ? "Yes" : "Optional"}</td>
                   <td>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn--base me-1"
+                      onClick={() => {
+                        setEditKycIdx(idx);
+                        setKycLabel(f.label);
+                        setKycType(f.type);
+                        setKycReq(f.required);
+                        setKycOptions((f.validation?.options || []).join(", "));
+                        setKycMimes((f.validation?.mimes || ["jpg", "png", "jpeg", "webp", "pdf"]).join(","));
+                        setKycMin(f.validation?.min != null ? String(f.validation.min) : "");
+                        setKycMax(f.validation?.max != null ? String(f.validation.max) : "");
+                      }}
+                    >
+                      <i className="las la-edit" />
+                    </button>
                     <button
                       type="button"
                       className="btn btn-sm btn--danger"

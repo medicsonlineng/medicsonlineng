@@ -1,14 +1,15 @@
 import { getSiteSection } from "@/lib/data/site-data";
-import { getActiveLocale, resolveLangField } from "@/lib/i18n";
+import { getActiveLocale, getTranslator, resolveLangField } from "@/lib/i18n";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { SiteSectionConst } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
 export default async function ServicesPage() {
-  const [locale, services] = await Promise.all([
+  const [locale, services, { t }] = await Promise.all([
     getActiveLocale(),
     getSiteSection(SiteSectionConst.SERVICES_SECTION),
+    getTranslator(),
   ]);
   const lang = locale.code;
   const items = Object.values((services.items as Record<string, Record<string, unknown>>) || {});
@@ -19,10 +20,10 @@ export default async function ServicesPage() {
         <div className="row">
           <div className="col-lg-8">
             <h4 className="title text--base pb-20">
-              {resolveLangField(services, "title", lang) || "Our Services"}
+              {resolveLangField(services, "title", lang) || t("Our Services")}
             </h4>
             <h2 className="title">
-              {resolveLangField(services, "heading", lang) || "Comprehensive Healthcare Services"}
+              {resolveLangField(services, "heading", lang) || t("Comprehensive Healthcare Services")}
             </h2>
             <p>{resolveLangField(services, "sub_heading", lang)}</p>
           </div>

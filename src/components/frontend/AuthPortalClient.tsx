@@ -331,11 +331,13 @@ export function PortalForgotResetClient({
   portal,
   mode,
   token,
+  email,
   logoUrl,
 }: {
   portal: "user" | "hospital";
   mode: "forgot" | "verify-forgot" | "reset" | "verify-mail" | "verify-2fa";
   token?: string;
+  email?: string;
   logoUrl: string;
 }) {
   const router = useRouter();
@@ -350,6 +352,13 @@ export function PortalForgotResetClient({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      (mode === "verify-forgot" || mode === "verify-mail" || mode === "verify-2fa") &&
+      code.replace(/\D/g, "").length < 6
+    ) {
+      toast.error(t("Please enter the complete 6-digit verification code."));
+      return;
+    }
     setLoading(true);
     try {
       const actionMap = {
@@ -373,10 +382,10 @@ export function PortalForgotResetClient({
       });
       const json = await res.json();
       if (!res.ok) {
-        toast.error(json?.message?.error?.[0] || "Action failed.");
+        toast.error(json?.message?.error?.[0] || t("Action failed."));
         return;
       }
-      toast.success(json?.message?.success?.[0] || "Success!");
+      toast.success(json?.message?.success?.[0] || t("Success!"));
       if (json?.data?.redirect) {
         router.push(json.data.redirect);
         router.refresh();
@@ -386,25 +395,36 @@ export function PortalForgotResetClient({
     }
   };
 
-  const handleResend = async () => {
+  const handleResend = async (): Promise<boolean> => {
     const endpoint = mode === "verify-mail" ? `${apiBase}/mail-resend` : `${apiBase}/forgot-resend`;
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token }),
-    });
-    const json = await res.json();
-    if (res.ok) toast.success("Code resent!");
-    else toast.error(json?.message?.error?.[0] || "Could not resend.");
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        toast.success(t("Code resent!"));
+        return true;
+      }
+      toast.error(json?.message?.error?.[0] || t("Could not resend."));
+      return false;
+    } catch {
+      toast.error(t("Network error while resending code."));
+      return false;
+    }
   };
 
   const titles: Record<typeof mode, string> = {
     forgot: t("Forgot Password"),
     "verify-forgot": t("Verify OTP Code"),
     reset: t("Reset Your Password"),
-    "verify-mail": t("Email Verification"),
+    "verify-mail": t("Please enter the code"),
     "verify-2fa": t("Google 2FA Verification"),
   };
+
+  const loginHref = portal === "hospital" ? "/hospitals/login" : "/login";
 
   return (
     <section className="forgot-password-section ptb-80">
@@ -421,8 +441,21 @@ export function PortalForgotResetClient({
               }}
             >
               <div className="text-center mb-4">
-                <img src={logoUrl} alt="Logo" style={{ maxWidth: "150px" }} />
+                <Link href="/">
+                  <img src={logoUrl} alt="Logo" style={{ maxWidth: "150px" }} />
+                </Link>
                 <h3 className="title mt-3">{titles[mode]}</h3>
+                {mode === "verify-mail" && (
+                  <p className="text-muted small mt-2 mb-0">
+                    {t("We sent a 6 digit code here")}{" "}
+                    {email ? <strong>{email}</strong> : t("to your email address")}
+                  </p>
+                )}
+                {mode === "verify-2fa" && (
+                  <p className="text-muted small mt-2 mb-0">
+                    {t("Please enter the 6-digit code from your Google Authenticator app.")}
+                  </p>
+                )}
               </div>
 
               <form onSubmit={handleSubmit}>
@@ -478,7 +511,13 @@ export function PortalForgotResetClient({
                 <button type="submit" className="btn--base w-100 mt-2" disabled={loading}>
                   {loading ? t("Processing...") : t("Submit")}
                 </button>
-                <div className="text-center mt-3">
+                <div className="text-center mt-3 d-flex flex-column gap-1">
+                  <span className="small text-muted">
+                    {t("Already Have An Account?")}{" "}
+                    <Link href={loginHref} className="text--base fw-semibold">
+                      {t("Login Now")}
+                    </Link>
+                  </span>
                   <Link href="/" className="text--base small fw-semibold">
                     {t("Back To Home Page")}
                   </Link>

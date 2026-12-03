@@ -58,6 +58,10 @@ export async function POST(req: NextRequest) {
   if (!user) return apiError("Please log in to book an appointment.", null, 401);
 
   await connectDB();
+  const basicSettings = await getBasicSettings();
+  if (basicSettings.email_verification && !user.email_verified) {
+    return apiError("Please verify your email address before booking an appointment.", null, 403);
+  }
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const doctorId = String(body.doctor_id || "");
   const scheduleId = String(body.schedule_id || "");
@@ -66,7 +70,7 @@ export async function POST(req: NextRequest) {
   const age = String(body.age || "").trim();
   const ageType = String(body.age_type || "Year").trim();
   const number = String(body.number || "").trim();
-  const email = String(body.email || user.email).trim();
+  const email = user.email;
   const date = String(body.date || "").trim();
   const visitType = String(body.visit_type || "New").trim();
   const message = String(body.message || "").trim();
@@ -74,12 +78,39 @@ export async function POST(req: NextRequest) {
   if (!doctorId || !scheduleId || !name || !gender || !age || !number || !date) {
     return apiError("All required appointment fields must be completed.", null, 422);
   }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return apiError("Invalid appointment date format (YYYY-MM-DD required).", null, 422);
+  }
+  const todayStr = new Date().toISOString().slice(0, 10);
+  if (date < todayStr) {
+    return apiError("Appointment date cannot be in the past.", null, 422);
+  }
+  if (!/^[+\d][\d\s\-()]{5,20}$/.test(number)) {
+    return apiError("Please enter a valid phone number.", null, 422);
+  }
+  if (!/^\d{1,3}$/.test(age) || Number(age) < 0 || Number(age) > 150) {
+    return apiError("Please enter a valid patient age.", null, 422);
+  }
 
   const doctor = await Doctor.findById(doctorId);
   if (!doctor || doctor.status !== 1) return apiError("Doctor not available.", null, 404);
 
   const schedule = await DoctorSchedule.findOne({ _id: scheduleId, doctor_id: doctor._id });
   if (!schedule) return apiError("Selected schedule slot not found.", null, 404);
+
+  const parsedDate = new Date(`${date}T00:00:00Z`);
+  const weekday = parsedDate.getUTCDay();
+  const offDayList = (doctor.off_days || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map(Number);
+  if (offDayList.includes(weekday)) {
+    return apiError("The doctor is off on the selected date.", null, 422);
+  }
+  if (Number(schedule.day) !== weekday) {
+    return apiError("Selected schedule does not match the chosen date.", null, 422);
+  }
 
   // Enforce capacity (excluding canceled bookings)
   const booked = await DoctorBooking.countDocuments({
@@ -243,6 +274,9 @@ export async function PUT(req: NextRequest) {
           trxId: created.trx_id,
           patientName: String(bData.name || user.firstname),
           doctorName: doctor.name,
+          doctorContact: doctor.contact || undefined,
+          doctorAddress: doctor.address || undefined,
+          supportEmail: settings.mail_config?.from || undefined,
           date: created.date,
           scheduleTime: `${schedule.from_time} - ${schedule.to_time}`,
           fees: `${created.price.toFixed(2)} ${defCur.code}`,

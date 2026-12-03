@@ -1,10 +1,14 @@
 import { connectDB } from "@/lib/db/mongoose";
-import { Investigation } from "@/lib/models";
+import { Hospital, Investigation } from "@/lib/models";
 import { getDefaultCurrency } from "@/lib/data/site-data";
 import { DEFAULT_INVESTIGATIONS } from "@/lib/data/defaults";
 import { getTranslator } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 export default async function InvestigationPage({
   searchParams,
@@ -16,23 +20,51 @@ export default async function InvestigationPage({
     getDefaultCurrency(),
     getTranslator(),
   ]);
-  let items: Array<{ _id: string; name: string; regular_price: number; offer_price?: number | null }> = [];
+  let items: Array<{
+    _id: string;
+    name: string;
+    hospitalName?: string;
+    regular_price: number;
+    offer_price?: number | null;
+  }> = [];
+  let hasDbRecords = false;
+
   try {
     await connectDB();
-    const filter: Record<string, unknown> = { status: true };
-    if (name) filter.name = { $regex: name.trim(), $options: "i" };
-    const docs = await Investigation.find(filter).sort({ createdAt: -1 }).lean();
-    items = docs.map((d) => ({
-      _id: d._id.toString(),
-      name: d.name,
-      regular_price: Number(d.regular_price || 0),
-      offer_price: d.offer_price != null ? Number(d.offer_price) : null,
-    }));
+    const activeHospitals = await Hospital.find({ status: true, deleted_at: null })
+      .select("_id")
+      .lean();
+    const activeHospitalIds = activeHospitals.map((h) => h._id);
+    const totalCount = await Investigation.countDocuments({
+      status: true,
+      ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
+    });
+    if (totalCount > 0) {
+      hasDbRecords = true;
+      const filter: Record<string, unknown> = {
+        status: true,
+        ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
+      };
+      if (name?.trim()) {
+        filter.name = { $regex: escapeRegExp(name.trim()), $options: "i" };
+      }
+      const docs = await Investigation.find(filter)
+        .populate("hospital_id", "hospital_name")
+        .sort({ createdAt: -1 })
+        .lean();
+      items = docs.map((d) => ({
+        _id: d._id.toString(),
+        name: d.name,
+        hospitalName: (d.hospital_id as { hospital_name?: string } | null)?.hospital_name,
+        regular_price: Number(d.regular_price || 0),
+        offer_price: d.offer_price != null && Number(d.offer_price) > 0 ? Number(d.offer_price) : null,
+      }));
+    }
   } catch {
     // Fallback below
   }
 
-  if (items.length === 0) {
+  if (!hasDbRecords) {
     const q = (name || "").trim().toLowerCase();
     items = DEFAULT_INVESTIGATIONS.filter((d) => !q || d.name.toLowerCase().includes(q));
   }
@@ -80,9 +112,9 @@ export default async function InvestigationPage({
             <div className="row mb-20-none justify-content-center">
               {items.map((item) => (
                 <div key={item._id} className="col-lg-3 col-md-3 col-sm-6 mb-20">
-                  <div className="investigation-item">
+                  <div className="investigation-item h-100">
                     <h5 className="title text-uppercase">{item.name}</h5>
-                    {item.offer_price != null ? (
+                    {item.offer_price != null && item.offer_price > 0 ? (
                       <>
                         <span className="price">
                           {t("Price")}: {item.offer_price.toFixed(2)} {cur.code}
@@ -95,6 +127,12 @@ export default async function InvestigationPage({
                       <span className="price">
                         {t("Price")}: {item.regular_price.toFixed(2)} {cur.code}
                       </span>
+                    )}
+                    {item.hospitalName && (
+                      <p className="small text-muted mt-2 mb-0">
+                        <i className="las la-hospital me-1" />
+                        {item.hospitalName}
+                      </p>
                     )}
                   </div>
                 </div>

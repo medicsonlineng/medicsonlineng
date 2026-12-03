@@ -1,10 +1,15 @@
+import Link from "next/link";
 import { connectDB } from "@/lib/db/mongoose";
-import { HealthPackage } from "@/lib/models";
+import { HealthPackage, Hospital } from "@/lib/models";
 import { getDefaultCurrency } from "@/lib/data/site-data";
 import { DEFAULT_HEALTH_PACKAGES } from "@/lib/data/defaults";
 import { getTranslator } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 export default async function HealthPackagePage({
   searchParams,
@@ -20,28 +25,64 @@ export default async function HealthPackagePage({
     _id: string;
     name: string;
     title: string;
+    description?: string;
+    hospitalName?: string;
+    hospitalId?: string;
     regular_price: number;
     offer_price?: number | null;
   }> = [];
+  let hasDbRecords = false;
+
   try {
     await connectDB();
-    const filter: Record<string, unknown> = { status: true };
-    if (name) filter.name = { $regex: name.trim(), $options: "i" };
-    const docs = await HealthPackage.find(filter).sort({ createdAt: -1 }).lean();
-    items = docs.map((d) => ({
-      _id: d._id.toString(),
-      name: d.name,
-      title: d.title,
-      regular_price: Number(d.regular_price || 0),
-      offer_price: d.offer_price != null ? Number(d.offer_price) : null,
-    }));
+    const activeHospitals = await Hospital.find({ status: true, deleted_at: null })
+      .select("_id")
+      .lean();
+    const activeHospitalIds = activeHospitals.map((h) => h._id);
+    const totalCount = await HealthPackage.countDocuments({
+      status: true,
+      ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
+    });
+    if (totalCount > 0) {
+      hasDbRecords = true;
+      const filter: Record<string, unknown> = {
+        status: true,
+        ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
+      };
+      if (name?.trim()) {
+        const rx = { $regex: escapeRegExp(name.trim()), $options: "i" };
+        filter.$or = [{ name: rx }, { title: rx }, { description: rx }];
+      }
+      const docs = await HealthPackage.find(filter)
+        .populate("hospital_id", "hospital_name")
+        .sort({ createdAt: -1 })
+        .lean();
+      items = docs.map((d) => {
+        const hosp = d.hospital_id as { _id?: { toString: () => string }; hospital_name?: string } | null;
+        return {
+          _id: d._id.toString(),
+          name: d.name,
+          title: d.title,
+          description: d.description || "",
+          hospitalName: hosp?.hospital_name,
+          hospitalId: hosp?._id?.toString(),
+          regular_price: Number(d.regular_price || 0),
+          offer_price: d.offer_price != null && Number(d.offer_price) > 0 ? Number(d.offer_price) : null,
+        };
+      });
+    }
   } catch {
     // Fallback below
   }
 
-  if (items.length === 0) {
+  if (!hasDbRecords) {
     const q = (name || "").trim().toLowerCase();
-    items = DEFAULT_HEALTH_PACKAGES.filter((d) => !q || d.name.toLowerCase().includes(q));
+    items = DEFAULT_HEALTH_PACKAGES.filter(
+      (d) =>
+        !q ||
+        d.name.toLowerCase().includes(q) ||
+        d.title.toLowerCase().includes(q)
+    );
   }
 
   return (
@@ -86,28 +127,48 @@ export default async function HealthPackagePage({
           ) : (
             <div className="row mb-20-none justify-content-center">
               {items.map((pkg) => (
-                <div key={pkg._id} className="col-lg-3 col-md-3 col-sm-6 mb-20">
-                  <div className="investigation-item">
-                    <h3 className="title">{pkg.name}</h3>
-                    {pkg.offer_price != null ? (
-                      <>
+                <div key={pkg._id} className="col-lg-3 col-md-4 col-sm-6 mb-20">
+                  <div className="investigation-item h-100 d-flex flex-column justify-content-between">
+                    <div>
+                      <h3 className="title">{pkg.name}</h3>
+                      {pkg.offer_price != null && pkg.offer_price > 0 ? (
+                        <>
+                          <span className="price text--base">
+                            <b>
+                              {pkg.offer_price.toFixed(2)} {cur.code}
+                            </b>
+                          </span>{" "}
+                          <span className="price-cut">
+                            {pkg.regular_price.toFixed(2)} {cur.code}
+                          </span>
+                        </>
+                      ) : (
                         <span className="price text--base">
                           <b>
-                            {pkg.offer_price.toFixed(2)} {cur.code}
+                            {pkg.regular_price.toFixed(2)} {cur.code}
                           </b>
-                        </span>{" "}
-                        <span className="price-cut">
-                          {pkg.regular_price.toFixed(2)} {cur.code}
                         </span>
-                      </>
-                    ) : (
-                      <span className="price text--base">
-                        <b>
-                          {pkg.regular_price.toFixed(2)} {cur.code}
-                        </b>
-                      </span>
-                    )}
-                    <p>{pkg.title}</p>
+                      )}
+                      <p className="mt-2 mb-1">{pkg.title}</p>
+                      {pkg.description && (
+                        <p className="small text-muted mb-2">{pkg.description}</p>
+                      )}
+                      {pkg.hospitalName && (
+                        <p className="small text-muted mb-2">
+                          <i className="las la-hospital me-1" />
+                          {pkg.hospitalName}
+                        </p>
+                      )}
+                    </div>
+                    <div className="mt-3">
+                      <Link
+                        href={pkg.hospitalId ? `/find-doctor?hospital=${pkg.hospitalId}` : "/find-doctor"}
+                        className="btn--base btn-sm w-100 text-center"
+                        style={{ padding: "7px 14px", fontSize: "13px" }}
+                      >
+                        {t("Book Now")}
+                      </Link>
+                    </div>
                   </div>
                 </div>
               ))}
