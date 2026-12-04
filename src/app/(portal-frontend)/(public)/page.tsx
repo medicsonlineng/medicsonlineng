@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { getMultipleSiteSections } from "@/lib/data/site-data";
+import QRCode from "qrcode";
+import { getAppSettings, getMultipleSiteSections } from "@/lib/data/site-data";
 import { getTranslator, resolveLangField } from "@/lib/i18n";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { SiteSectionConst } from "@/lib/constants";
@@ -10,8 +11,19 @@ import {
 
 export const dynamic = "force-dynamic";
 
+const DEFAULT_SEEDED_QR_IMAGES = new Set([
+  "81085ca3-2dae-49ff-9e28-79c8f3279369.webp",
+  "b787183e-c0f7-4f6a-9b07-16d2ae89ab6b.webp",
+]);
+
+const DEFAULT_STORE_LINKS = new Set([
+  "https://play.google.com",
+  "https://apps.apple.com",
+  "https://www.apple.com/app-store/",
+]);
+
 export default async function HomePage() {
-  const [{ locale, t }, sections] = await Promise.all([
+  const [{ locale, t }, sections, appSettings] = await Promise.all([
     getTranslator(),
     getMultipleSiteSections([
       SiteSectionConst.BANNER_SECTION,
@@ -20,6 +32,7 @@ export default async function HomePage() {
       SiteSectionConst.STATISTICS,
       SiteSectionConst.DOWNLOAD_APP_SECTION,
     ]),
+    getAppSettings(),
   ]);
   const lang = locale.code;
 
@@ -35,7 +48,55 @@ export default async function HomePage() {
   const stats = sections[SiteSectionConst.STATISTICS] || {};
   const statItems = Object.values((stats.items as Record<string, Record<string, unknown>>) || {});
   const downloadApp = sections[SiteSectionConst.DOWNLOAD_APP_SECTION] || {};
-  const downloadItems = Object.values((downloadApp.items as Record<string, Record<string, unknown>>) || {});
+  const rawDownloadItems = Object.values((downloadApp.items as Record<string, Record<string, unknown>>) || {});
+  const downloadItems = await Promise.all(
+    rawDownloadItems.map(async (item) => {
+      const iconStr = String(item.icon || "fab fa-google-play").toLowerCase();
+      const isAndroid = iconStr.includes("google-play") || iconStr.includes("android");
+      const isIos = iconStr.includes("apple");
+      let effectiveLink = String(item.link || "").trim();
+      if (isAndroid && appSettings?.android_url && (!effectiveLink || DEFAULT_STORE_LINKS.has(effectiveLink))) {
+        effectiveLink = String(appSettings.android_url).trim();
+      }
+      if (isIos && appSettings?.iso_url && (!effectiveLink || DEFAULT_STORE_LINKS.has(effectiveLink))) {
+        effectiveLink = String(appSettings.iso_url).trim();
+      }
+      const rawImg = String(item.image || "").trim();
+      const isDefaultSeededImg = !rawImg || DEFAULT_SEEDED_QR_IMAGES.has(rawImg.split("/").pop() || "");
+      const shouldAutoQr =
+        item.auto_qr === true ||
+        !rawImg ||
+        (item.auto_qr !== false &&
+          Boolean(effectiveLink && effectiveLink.startsWith("http")) &&
+          isDefaultSeededImg &&
+          !DEFAULT_STORE_LINKS.has(effectiveLink));
+
+      let qrSrc = getPublicAssetUrl(rawImg, "site-section");
+      if (shouldAutoQr && effectiveLink && effectiveLink.startsWith("http")) {
+        try {
+          qrSrc = await QRCode.toDataURL(effectiveLink, {
+            width: 240,
+            margin: 1,
+            color: { dark: "#111827", light: "#ffffff" },
+          });
+        } catch {
+          qrSrc = getPublicAssetUrl(rawImg, "site-section");
+        }
+      }
+      return {
+        ...item,
+        id: String(item.id || ""),
+        icon: String(item.icon || "fab fa-google-play"),
+        effectiveLink: effectiveLink || "#",
+        qrSrc,
+      } as Record<string, unknown> & {
+        id: string;
+        icon: string;
+        effectiveLink: string;
+        qrSrc: string;
+      };
+    })
+  );
 
   const bannerBg = banner.image
     ? getPublicAssetUrl(String(banner.image), "site-section")
@@ -261,9 +322,9 @@ export default async function HomePage() {
                 {downloadItems.map((item, idx) => (
                   <a
                     key={String(item.id || idx)}
-                    href={String(item.link || "#")}
+                    href={item.effectiveLink}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="app-btn"
                   >
                     <div className="app-icon">
@@ -276,16 +337,10 @@ export default async function HomePage() {
                       </h5>
                     </div>
                     <div className="icon">
-                      <img
-                        src={getPublicAssetUrl(String(item.image || ""), "site-section")}
-                        alt="QR"
-                      />
+                      <img src={item.qrSrc} alt="QR" />
                     </div>
                     <div className="app-qr">
-                      <img
-                        src={getPublicAssetUrl(String(item.image || ""), "site-section")}
-                        alt="Scan QR"
-                      />
+                      <img src={item.qrSrc} alt="Scan QR" />
                     </div>
                   </a>
                 ))}

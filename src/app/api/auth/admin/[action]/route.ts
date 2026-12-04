@@ -218,8 +218,11 @@ export async function POST(
     const targetType = String(body.type || "user");
     const username = String(body.username || "");
     if (targetType === "hospital") {
-      const h = await Hospital.findOne({ username });
+      const h = await Hospital.findOne({ username, deleted_at: null });
       if (!h) return apiError("Hospital not found.", null, 404);
+      if (!h.status) {
+        return apiError("Cannot log in as a banned hospital. Activate the hospital first.", null, 400);
+      }
       await setSessionCookie("hospital", {
         id: h._id.toString(),
         guard: "hospital",
@@ -229,8 +232,11 @@ export async function POST(
       });
       return apiSuccess("Logged in as hospital.", { redirect: "/hospitals/dashboard" });
     } else {
-      const u = await User.findOne({ username });
+      const u = await User.findOne({ username, deleted_at: null });
       if (!u) return apiError("User not found.", null, 404);
+      if (!u.status) {
+        return apiError("Cannot log in as a banned user. Activate the user first.", null, 400);
+      }
       await setSessionCookie("user", {
         id: u._id.toString(),
         guard: "user",

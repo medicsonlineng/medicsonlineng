@@ -14,10 +14,12 @@ import {
   BasicSettings,
   Blog,
   BlogCategory,
+  Branch,
   ContactRequest,
   CryptoAsset,
   CryptoTransaction,
   Currency,
+  Department,
   Doctor,
   DoctorBooking,
   Extension,
@@ -30,6 +32,7 @@ import {
   PaymentGateway,
   PaymentGatewayCurrency,
   PushNotificationRecord,
+  ServiceBooking,
   SetupKyc,
   SetupPage,
   SetupSeo,
@@ -71,6 +74,7 @@ import {
   sendEmail,
 } from "@/lib/mail/mailer";
 import { getDefaultCurrency, getSiteSection } from "@/lib/data/site-data";
+import { DEFAULT_SITE_SECTIONS } from "@/lib/data/defaults";
 import {
   broadcastSupportMessage,
   makePusherBeamsUserId,
@@ -320,14 +324,43 @@ export async function GET(
   if (resource === "users") {
     const username = req.nextUrl.searchParams.get("username");
     if (username) {
-      const user = await User.findOne({ username }).lean();
+      const user = await User.findOne({ username, deleted_at: null }).lean();
       if (!user) return apiError("User not found.", null, 404);
-      const [loginLogs, mailLogs, bookingsCount] = await Promise.all([
-        UserLoginLog.find({ user_id: user._id }).sort({ createdAt: -1 }).limit(30).lean(),
-        UserMailLog.find({ user_id: user._id }).sort({ createdAt: -1 }).limit(30).lean(),
-        DoctorBooking.countDocuments({ user_id: user._id }),
+      const [loginLogs, mailLogs, bookings, serviceBookingsCount, defCur] = await Promise.all([
+        UserLoginLog.find({ user_id: user._id }).sort({ createdAt: -1 }).limit(100).lean(),
+        UserMailLog.find({ user_id: user._id }).sort({ createdAt: -1 }).limit(100).lean(),
+        DoctorBooking.find({ user_id: user._id }).select("status payable_price").lean(),
+        ServiceBooking.countDocuments({ user_id: user._id }),
+        getDefaultCurrency(),
       ]);
-      return apiSuccess("User details loaded", { user, loginLogs, mailLogs, bookingsCount });
+      const completedBookings = bookings.filter(
+        (b) => b.status === PaymentGatewayConst.STATUS_SUCCESS
+      ).length;
+      const pendingBookings = bookings.filter(
+        (b) => b.status === PaymentGatewayConst.STATUS_PENDING
+      ).length;
+      const canceledBookings = bookings.filter(
+        (b) => b.status === PaymentGatewayConst.STATUS_REJECTED
+      ).length;
+      const totalSpent = bookings
+        .filter((b) => b.status !== PaymentGatewayConst.STATUS_REJECTED)
+        .reduce((sum, b) => sum + Number(b.payable_price || 0), 0);
+      return apiSuccess("User details loaded", {
+        user: { ...user, image_url: getPublicAssetUrl(user.image, "user-profile") },
+        lastLogin: loginLogs[0]?.createdAt || null,
+        loginLogs,
+        mailLogs,
+        bookingsCount: bookings.length,
+        currency: defCur,
+        kpis: {
+          totalBookings: bookings.length,
+          completedBookings,
+          pendingBookings,
+          canceledBookings,
+          serviceBookingsCount,
+          totalSpent,
+        },
+      });
     }
     const tab = req.nextUrl.searchParams.get("tab") || "all";
     const q = (req.nextUrl.searchParams.get("q") || "").trim();
@@ -336,28 +369,101 @@ export async function GET(
     if (tab === "banned") filter.status = false;
     if (tab === "email-unverified") filter.email_verified = false;
     if (q) {
+      const safeQ = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       filter.$or = [
-        { firstname: { $regex: q, $options: "i" } },
-        { lastname: { $regex: q, $options: "i" } },
-        { email: { $regex: q, $options: "i" } },
-        { username: { $regex: q, $options: "i" } },
+        { firstname: { $regex: safeQ, $options: "i" } },
+        { lastname: { $regex: safeQ, $options: "i" } },
+        { email: { $regex: safeQ, $options: "i" } },
+        { username: { $regex: safeQ, $options: "i" } },
+        { mobile: { $regex: safeQ, $options: "i" } },
+        { full_mobile: { $regex: safeQ, $options: "i" } },
       ];
     }
-    const users = await User.find(filter).sort({ createdAt: -1 }).lean();
+    const rawUsers = await User.find(filter).sort({ createdAt: -1 }).lean();
+    const users = rawUsers.map((u) => ({
+      ...u,
+      image_url: getPublicAssetUrl(u.image, "user-profile"),
+    }));
     return apiSuccess("Users loaded", { users });
   }
 
   if (resource === "hospitals") {
     const username = req.nextUrl.searchParams.get("username");
     if (username) {
-      const hospital = await Hospital.findOne({ username }).lean();
+      const hospital = await Hospital.findOne({ username, deleted_at: null }).lean();
       if (!hospital) return apiError("Hospital not found.", null, 404);
-      const [wallets, loginLogs, mailLogs] = await Promise.all([
-        HospitalWallet.find({ hospital_id: hospital._id }).populate("currency_id").lean(),
-        HospitalLoginLog.find({ hospital_id: hospital._id }).sort({ createdAt: -1 }).limit(30).lean(),
-        HospitalMailLog.find({ hospital_id: hospital._id }).sort({ createdAt: -1 }).limit(30).lean(),
+      const defCur = await getDefaultCurrency();
+      let wallets = await HospitalWallet.find({ hospital_id: hospital._id })
+        .populate("currency_id")
+        .lean();
+      if (wallets.length === 0) {
+        const curDoc = await Currency.findOne({ default: true }).lean() || (await Currency.findOne({ status: true }).lean());
+        if (curDoc) {
+          await HospitalWallet.create({
+            hospital_id: hospital._id,
+            currency_id: curDoc._id,
+            balance: 0,
+            status: true,
+          }).catch(() => {});
+          wallets = await HospitalWallet.find({ hospital_id: hospital._id })
+            .populate("currency_id")
+            .lean();
+        }
+      }
+      const [
+        offlineWallet,
+        loginLogs,
+        mailLogs,
+        doctorsCount,
+        branchesCount,
+        departmentsCount,
+        bookingsCount,
+        serviceBookingsCount,
+        withdrawTrxs,
+        supportTicketsCount,
+      ] = await Promise.all([
+        HospitalOfflineWallet.findOne({ hospital_id: hospital._id }).lean(),
+        HospitalLoginLog.find({ hospital_id: hospital._id }).sort({ createdAt: -1 }).limit(100).lean(),
+        HospitalMailLog.find({ hospital_id: hospital._id }).sort({ createdAt: -1 }).limit(100).lean(),
+        Doctor.countDocuments({ hospital_id: hospital._id }),
+        Branch.countDocuments({ hospital_id: hospital._id }),
+        Department.countDocuments({ hospital_id: hospital._id }),
+        DoctorBooking.countDocuments({ hospital_id: hospital._id }),
+        ServiceBooking.countDocuments({ hospital_id: hospital._id }),
+        Transaction.find({
+          hospital_id: hospital._id,
+          type: PaymentGatewayConst.TYPEWITHDRAW,
+        })
+          .select("request_amount status")
+          .lean(),
+        UserSupportTicket.countDocuments({ hospital_id: hospital._id }),
       ]);
-      return apiSuccess("Hospital details loaded", { hospital, wallets, loginLogs, mailLogs });
+      const onlineBalance = wallets.reduce((sum, w) => sum + Number(w.balance || 0), 0);
+      const offlineBalance = Number(offlineWallet?.balance || 0);
+      const withdrawalsTotal = withdrawTrxs
+        .filter((t) => t.status === PaymentGatewayConst.STATUS_SUCCESS)
+        .reduce((sum, t) => sum + Number(t.request_amount || 0), 0);
+      return apiSuccess("Hospital details loaded", {
+        hospital: { ...hospital, image_url: getPublicAssetUrl(hospital.image, "hospital-profile") },
+        lastLogin: loginLogs[0]?.createdAt || null,
+        wallets,
+        offlineWallet,
+        loginLogs,
+        mailLogs,
+        currency: defCur,
+        kpis: {
+          onlineBalance,
+          offlineBalance,
+          doctorsCount,
+          branchesCount,
+          departmentsCount,
+          bookingsCount,
+          serviceBookingsCount,
+          withdrawalsTotal,
+          withdrawalsCount: withdrawTrxs.length,
+          supportTicketsCount,
+        },
+      });
     }
     const tab = req.nextUrl.searchParams.get("tab") || "all";
     const q = (req.nextUrl.searchParams.get("q") || "").trim();
@@ -367,13 +473,20 @@ export async function GET(
     if (tab === "email-unverified") filter.email_verified = false;
     if (tab === "kyc-unverified") filter.kyc_verified = { $ne: GlobalConst.APPROVED };
     if (q) {
+      const safeQ = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       filter.$or = [
-        { hospital_name: { $regex: q, $options: "i" } },
-        { email: { $regex: q, $options: "i" } },
-        { username: { $regex: q, $options: "i" } },
+        { hospital_name: { $regex: safeQ, $options: "i" } },
+        { email: { $regex: safeQ, $options: "i" } },
+        { username: { $regex: safeQ, $options: "i" } },
+        { mobile: { $regex: safeQ, $options: "i" } },
+        { full_mobile: { $regex: safeQ, $options: "i" } },
       ];
     }
-    const hospitals = await Hospital.find(filter).sort({ createdAt: -1 }).lean();
+    const rawHospitals = await Hospital.find(filter).sort({ createdAt: -1 }).lean();
+    const hospitals = rawHospitals.map((h) => ({
+      ...h,
+      image_url: getPublicAssetUrl(h.image, "hospital-profile"),
+    }));
     return apiSuccess("Hospitals loaded", { hospitals });
   }
 
@@ -395,11 +508,25 @@ export async function GET(
   }
 
   if (resource === "app-settings") {
-    const [appSettings, screens] = await Promise.all([
+    const [appSettings, rawScreens] = await Promise.all([
       AppSettings.findOne().lean(),
       AppOnboardScreen.find().sort({ createdAt: -1 }).lean(),
     ]);
-    return apiSuccess("App settings loaded", { appSettings, screens });
+    const screens = rawScreens.map((s) => ({
+      ...s,
+      image_url: getPublicAssetUrl(s.image, "app-images"),
+    }));
+    const enrichedApp = appSettings
+      ? {
+          ...appSettings,
+          splash_screen_image_url: getPublicAssetUrl(appSettings.splash_screen_image, "app-images"),
+          hospital_splash_screen_image_url: getPublicAssetUrl(
+            appSettings.hospital_splash_screen_image,
+            "app-images"
+          ),
+        }
+      : null;
+    return apiSuccess("App settings loaded", { appSettings: enrichedApp, screens });
   }
 
   if (resource === "languages") {
@@ -821,11 +948,36 @@ async function handleAdminPost(
     }
 
     if (resource === "app-settings") {
+      const urlTitle = String(fd.get("url_title") || "").trim();
+      const androidUrl = String(fd.get("android_url") || "").trim();
+      const isoUrl = String(fd.get("iso_url") || "").trim();
+      const syncDownload = String(fd.get("sync_download_section") || "1") !== "0";
+
+      const isValidHttpUrl = (val: string) => {
+        try {
+          const u = new URL(val);
+          return u.protocol === "http:" || u.protocol === "https:";
+        } catch {
+          return false;
+        }
+      };
+      if (androidUrl && !isValidHttpUrl(androidUrl)) {
+        return apiError("Android Store URL must be a valid http(s) URL.", null, 422);
+      }
+      if (isoUrl && !isValidHttpUrl(isoUrl)) {
+        return apiError("iOS App Store URL must be a valid http(s) URL.", null, 422);
+      }
+      if (androidUrl && isoUrl && androidUrl === isoUrl) {
+        return apiError("Android URL and iOS URL must be different.", null, 422);
+      }
+
+      const existingApp = await AppSettings.findOne().lean();
       const update: Record<string, unknown> = {
-        version: String(fd.get("version") || "1.0.1"),
-        hospital_version: String(fd.get("hospital_version") || "1.0.1"),
-        android_url: String(fd.get("android_url") || ""),
-        iso_url: String(fd.get("iso_url") || ""),
+        version: String(fd.get("version") || "1.0.1").trim(),
+        hospital_version: String(fd.get("hospital_version") || "1.0.1").trim(),
+        url_title: urlTitle,
+        android_url: androidUrl,
+        iso_url: isoUrl,
       };
       const userSplash = fd.get("splash_screen_image");
       if (userSplash instanceof File && userSplash.size > 0) {
@@ -834,6 +986,7 @@ async function handleAdminPost(
           originalName: userSplash.name,
           mimeType: userSplash.type,
           category: "app-images",
+          oldKey: existingApp?.splash_screen_image || undefined,
         });
         update.splash_screen_image = up.key;
       }
@@ -844,11 +997,50 @@ async function handleAdminPost(
           originalName: hospSplash.name,
           mimeType: hospSplash.type,
           category: "app-images",
+          oldKey: existingApp?.hospital_splash_screen_image || undefined,
         });
         update.hospital_splash_screen_image = up.key;
       }
       await AppSettings.findOneAndUpdate({}, update, { upsert: true });
-      return apiSuccess("App settings updated!");
+
+      // Sync store URLs & auto-QR to Home Page Download App Section when requested
+      if (syncDownload && (androidUrl || isoUrl)) {
+        const dlSec = await SiteSection.findOne({ key: SiteSectionConst.DOWNLOAD_APP_SECTION });
+        const baseVal = (dlSec?.value as Record<string, unknown>) ||
+          (DEFAULT_SITE_SECTIONS[SiteSectionConst.DOWNLOAD_APP_SECTION] as Record<string, unknown>) || {};
+        const itemsObj = {
+          ...((baseVal.items as Record<string, Record<string, unknown>>) || {}),
+        };
+        let modified = false;
+        for (const [k, rawItem] of Object.entries(itemsObj)) {
+          const item = { ...rawItem };
+          const icon = String(item.icon || "").toLowerCase();
+          if (androidUrl && (icon.includes("google-play") || icon.includes("android"))) {
+            item.link = androidUrl;
+            item.auto_qr = true;
+            itemsObj[k] = item;
+            modified = true;
+          } else if (isoUrl && icon.includes("apple")) {
+            item.link = isoUrl;
+            item.auto_qr = true;
+            itemsObj[k] = item;
+            modified = true;
+          }
+        }
+        if (modified) {
+          await SiteSection.findOneAndUpdate(
+            { key: SiteSectionConst.DOWNLOAD_APP_SECTION },
+            {
+              key: SiteSectionConst.DOWNLOAD_APP_SECTION,
+              value: { ...baseVal, items: itemsObj },
+              status: true,
+            },
+            { upsert: true }
+          );
+        }
+      }
+
+      return apiSuccess("App settings & home download QR links updated!");
     }
 
     if (resource === "languages") {
@@ -1243,14 +1435,24 @@ async function handleAdminPost(
 
   if (resource === "users") {
     const op = String(body.op || "update");
+    if (op === "delete") {
+      const user = await User.findOne({ username: body.username, deleted_at: null });
+      if (!user) return apiError("User not found.", null, 404);
+      user.status = false;
+      user.deleted_at = new Date();
+      await user.save();
+      return apiSuccess("User deleted successfully!");
+    }
     if (op === "send-mail") {
       const user = await User.findOne({ username: body.username });
       if (!user) return apiError("User not found.", null, 404);
+      const basic = await BasicSettings.findOne().lean();
+      const siteName = basic?.site_name || "MedicsOnline";
       const mailRes = await sendEmail({
         to: user.email,
-        subject: String(body.subject || "Message from MedicsOnline"),
+        subject: String(body.subject || `Message from ${siteName}`),
         html: renderBrandedEmailHtml({
-          siteName: "MedicsOnline",
+          siteName,
           greeting: `Hello <strong>${user.firstname} ${user.lastname || ""}</strong>,`,
           title: String(body.subject || "Message from Admin"),
           bodyHtml: String(body.message || ""),
@@ -1259,6 +1461,7 @@ async function handleAdminPost(
       if (!mailRes.sent) return apiError(mailRes.error || "Failed to send email.", null, 500);
       await UserMailLog.create({
         user_id: user._id,
+        method: "SMTP",
         subject: String(body.subject || ""),
         message: String(body.message || ""),
       });
@@ -1270,14 +1473,19 @@ async function handleAdminPost(
       if (group === "active") filter.status = true;
       if (group === "banned") filter.status = false;
       if (group === "email-unverified" || group === "email_unverified") filter.email_verified = false;
-      const targets = await User.find(filter).select("email firstname lastname _id").lean();
+      if (group === "email-verified" || group === "email_verified") filter.email_verified = true;
+      const [targets, basic] = await Promise.all([
+        User.find(filter).select("email firstname lastname _id").lean(),
+        BasicSettings.findOne().lean(),
+      ]);
+      const siteName = basic?.site_name || "MedicsOnline";
       let sentCount = 0;
       for (const t of targets) {
         const res = await sendEmail({
           to: t.email,
           subject: String(body.subject || "Announcement"),
           html: renderBrandedEmailHtml({
-            siteName: "MedicsOnline",
+            siteName,
             greeting: `Hello <strong>${t.firstname} ${t.lastname || ""}</strong>,`,
             title: String(body.subject || "Announcement"),
             bodyHtml: String(body.message || ""),
@@ -1287,6 +1495,7 @@ async function handleAdminPost(
           sentCount++;
           await UserMailLog.create({
             user_id: t._id,
+            method: "SMTP",
             subject: String(body.subject || ""),
             message: String(body.message || ""),
           });
@@ -1296,17 +1505,29 @@ async function handleAdminPost(
     }
     const user = await User.findOne({ username: body.username });
     if (!user) return apiError("User not found.", null, 404);
-    user.firstname = String(body.firstname ?? user.firstname);
-    user.lastname = String(body.lastname ?? user.lastname);
+    user.firstname = String(body.firstname ?? user.firstname).trim();
+    user.lastname = String(body.lastname ?? user.lastname ?? "").trim();
+    if ("mobile_code" in body) {
+      const cleaned = String(body.mobile_code || "").trim().replace(/^\++/, "");
+      user.mobile_code = cleaned ? `+${cleaned}` : undefined;
+    }
+    if ("mobile" in body) {
+      user.mobile = String(body.mobile || "").trim() || undefined;
+    }
+    if ("mobile_code" in body || "mobile" in body) {
+      user.full_mobile = user.mobile ? `${user.mobile_code || ""}${user.mobile}` : undefined;
+    }
     user.status = Boolean(body.status ?? user.status);
     user.email_verified = Boolean(body.email_verified ?? user.email_verified);
-    user.sms_verified = Boolean(body.sms_verified ?? user.sms_verified);
-    user.kyc_verified = Number(body.kyc_verified ?? user.kyc_verified);
+    if ("sms_verified" in body) user.sms_verified = Boolean(body.sms_verified);
+    if ("kyc_verified" in body) user.kyc_verified = Number(body.kyc_verified);
+    if ("two_factor_verified" in body) user.two_factor_verified = Boolean(body.two_factor_verified);
+    if ("two_factor_status" in body) user.two_factor_status = Boolean(body.two_factor_status);
     user.address = {
       country: String(body.country ?? user.address?.country ?? ""),
       state: String(body.state ?? user.address?.state ?? ""),
       city: String(body.city ?? user.address?.city ?? ""),
-      zip: String(body.zip ?? user.address?.zip ?? ""),
+      zip: String(body.zip ?? body.zip_code ?? user.address?.zip ?? ""),
       address: String(body.address ?? user.address?.address ?? ""),
     };
     await user.save();
@@ -1315,6 +1536,14 @@ async function handleAdminPost(
 
   if (resource === "hospitals") {
     const op = String(body.op || "update");
+    if (op === "delete") {
+      const h = await Hospital.findOne({ username: body.username, deleted_at: null });
+      if (!h) return apiError("Hospital not found.", null, 404);
+      h.status = false;
+      h.deleted_at = new Date();
+      await h.save();
+      return apiSuccess("Hospital deleted successfully!");
+    }
     if (op === "kyc-approve") {
       const existing = await Hospital.findOne({ username: body.username });
       if (!existing) return apiError("Hospital not found.", null, 404);
@@ -1374,49 +1603,65 @@ async function handleAdminPost(
     if (op === "wallet-balance") {
       const amount = Number(body.amount || 0);
       const type = String(body.type || "add");
-      const remark = String(body.remark || "Admin balance adjustment");
+      const remark = String(body.remark || "Admin balance adjustment").trim();
       const walletId = String(body.wallet_id || "");
-      if (amount <= 0) return apiError("Amount must be greater than zero.", null, 422);
+      const username = String(body.username || "");
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return apiError("Amount must be greater than zero.", null, 422);
+      }
+      const targetHospital = username ? await Hospital.findOne({ username }).lean() : null;
+      if (username && !targetHospital) {
+        return apiError("Hospital not found.", null, 404);
+      }
       const defCur = await getDefaultCurrency();
-      const trx = await withTransaction(async (session) => {
-        const wallet = await HospitalWallet.findById(walletId)
-          .populate("currency_id")
-          .session(session || null);
-        if (!wallet) throw new Error("Hospital wallet not found.");
-        const delta = type === "subtract" ? -amount : amount;
-        if (wallet.balance + delta < 0) throw new Error("Resulting wallet balance cannot be negative.");
-        wallet.balance = Number((wallet.balance + delta).toFixed(8));
-        await wallet.save({ session });
-        const curCode = (wallet.currency_id as unknown as { code?: string })?.code || defCur.code;
-        const [created] = await Transaction.create(
-          [
-            {
-              type: PaymentGatewayConst.TYPEADDSUBTRACTBALANCE,
-              trx_id: generateTrxId("AB", 10),
-              user_type: GlobalConst.ADMIN,
-              hospital_id: wallet.hospital_id,
-              wallet_id: wallet._id,
-              request_amount: amount,
-              request_currency: curCode,
-              available_balance: wallet.balance,
-              remark,
-              status: PaymentGatewayConst.STATUS_SUCCESS,
-            },
-          ],
-          { session }
-        );
-        return created;
-      });
-      return apiSuccess("Hospital wallet balance updated!", { transaction: trx });
+      try {
+        const trx = await withTransaction(async (session) => {
+          const wallet = await HospitalWallet.findOne({
+            _id: walletId,
+            ...(targetHospital ? { hospital_id: targetHospital._id } : {}),
+          })
+            .populate("currency_id")
+            .session(session || null);
+          if (!wallet) throw new Error("Hospital wallet not found.");
+          const delta = type === "subtract" ? -amount : amount;
+          if (wallet.balance + delta < 0) throw new Error("Resulting wallet balance cannot be negative.");
+          wallet.balance = Number((wallet.balance + delta).toFixed(8));
+          await wallet.save({ session });
+          const curCode = (wallet.currency_id as unknown as { code?: string })?.code || defCur.code;
+          const [created] = await Transaction.create(
+            [
+              {
+                type: PaymentGatewayConst.TYPEADDSUBTRACTBALANCE,
+                trx_id: generateTrxId("AB", 10),
+                user_type: GlobalConst.ADMIN,
+                hospital_id: wallet.hospital_id,
+                wallet_id: wallet._id,
+                request_amount: amount,
+                request_currency: curCode,
+                available_balance: wallet.balance,
+                remark,
+                status: PaymentGatewayConst.STATUS_SUCCESS,
+              },
+            ],
+            { session }
+          );
+          return created;
+        });
+        return apiSuccess("Hospital wallet balance updated!", { transaction: trx });
+      } catch (err) {
+        return apiError(err instanceof Error ? err.message : "Balance update failed.", null, 400);
+      }
     }
     if (op === "send-mail") {
       const h = await Hospital.findOne({ username: body.username });
       if (!h) return apiError("Hospital not found.", null, 404);
+      const basic = await BasicSettings.findOne().lean();
+      const siteName = basic?.hospital_site_name || basic?.site_name || "MedicsOnline Hospital";
       const mailRes = await sendEmail({
         to: h.email,
-        subject: String(body.subject || "Message from MedicsOnline Admin"),
+        subject: String(body.subject || `Message from ${siteName}`),
         html: renderBrandedEmailHtml({
-          siteName: "MedicsOnline Hospital",
+          siteName,
           greeting: `Hello <strong>${h.hospital_name}</strong>,`,
           title: String(body.subject || "Message from Admin"),
           bodyHtml: String(body.message || ""),
@@ -1425,6 +1670,7 @@ async function handleAdminPost(
       if (!mailRes.sent) return apiError(mailRes.error || "Failed to send email.", null, 500);
       await HospitalMailLog.create({
         hospital_id: h._id,
+        method: "SMTP",
         subject: String(body.subject || ""),
         message: String(body.message || ""),
       });
@@ -1437,14 +1683,18 @@ async function handleAdminPost(
       if (group === "banned") filter.status = false;
       if (group === "email-unverified") filter.email_verified = false;
       if (group === "kyc-unverified") filter.kyc_verified = { $ne: GlobalConst.APPROVED };
-      const targets = await Hospital.find(filter).select("email hospital_name _id").lean();
+      const [targets, basic] = await Promise.all([
+        Hospital.find(filter).select("email hospital_name _id").lean(),
+        BasicSettings.findOne().lean(),
+      ]);
+      const siteName = basic?.hospital_site_name || basic?.site_name || "MedicsOnline Hospital";
       let sentCount = 0;
       for (const t of targets) {
         const res = await sendEmail({
           to: t.email,
           subject: String(body.subject || "Hospital Announcement"),
           html: renderBrandedEmailHtml({
-            siteName: "MedicsOnline Hospital",
+            siteName,
             greeting: `Hello <strong>${t.hospital_name}</strong>,`,
             title: String(body.subject || "Hospital Announcement"),
             bodyHtml: String(body.message || ""),
@@ -1454,6 +1704,7 @@ async function handleAdminPost(
           sentCount++;
           await HospitalMailLog.create({
             hospital_id: t._id,
+            method: "SMTP",
             subject: String(body.subject || ""),
             message: String(body.message || ""),
           });
@@ -1463,10 +1714,29 @@ async function handleAdminPost(
     }
     const h = await Hospital.findOne({ username: body.username });
     if (!h) return apiError("Hospital not found.", null, 404);
-    h.hospital_name = String(body.hospital_name ?? h.hospital_name);
+    h.hospital_name = String(body.hospital_name ?? h.hospital_name).trim();
+    if ("mobile_code" in body) {
+      const cleaned = String(body.mobile_code || "").trim().replace(/^\++/, "");
+      h.mobile_code = cleaned ? `+${cleaned}` : null;
+    }
+    if ("mobile" in body) {
+      h.mobile = String(body.mobile || "").trim() || null;
+    }
+    if ("mobile_code" in body || "mobile" in body) {
+      h.full_mobile = h.mobile ? `${h.mobile_code || ""}${h.mobile}` : null;
+    }
     h.status = Boolean(body.status ?? h.status);
     h.email_verified = Boolean(body.email_verified ?? h.email_verified);
     h.kyc_verified = Number(body.kyc_verified ?? h.kyc_verified);
+    if ("two_factor_verified" in body) h.two_factor_verified = Boolean(body.two_factor_verified);
+    if ("two_factor_status" in body) h.two_factor_status = Boolean(body.two_factor_status);
+    h.address = {
+      country: String(body.country ?? h.address?.country ?? ""),
+      state: String(body.state ?? h.address?.state ?? ""),
+      city: String(body.city ?? h.address?.city ?? ""),
+      zip: String(body.zip ?? body.zip_code ?? h.address?.zip ?? ""),
+      address: String(body.address ?? h.address?.address ?? ""),
+    };
     await h.save();
     return apiSuccess("Hospital details updated!", { hospital: h });
   }

@@ -2,6 +2,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { connectDB } from "@/lib/db/mongoose";
 import {
+  AppSettings,
   BasicSettings,
   Currency,
   Extension,
@@ -293,3 +294,33 @@ const getCachedSystemMaintenance = unstable_cache(
 );
 
 export const getSystemMaintenance = cache(async () => getCachedSystemMaintenance());
+
+const getCachedAppSettings = unstable_cache(
+  async () => {
+    try {
+      await connectDB();
+      const doc = await AppSettings.findOne().lean();
+      return doc
+        ? toPlain(doc)
+        : {
+            version: "1.0.1",
+            hospital_version: "1.0.1",
+            url_title: "",
+            android_url: "",
+            iso_url: "",
+          };
+    } catch {
+      return {
+        version: "1.0.1",
+        hospital_version: "1.0.1",
+        url_title: "",
+        android_url: "",
+        iso_url: "",
+      };
+    }
+  },
+  ["app-settings"],
+  { tags: ["site-data"], revalidate: 60 }
+);
+
+export const getAppSettings = cache(async () => getCachedAppSettings());

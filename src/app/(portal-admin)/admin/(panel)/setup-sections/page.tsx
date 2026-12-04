@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import QRCode from "qrcode";
 import { toast } from "sonner";
 import { SiteSectionConst } from "@/lib/constants";
 import SlidingSwitch from "@/components/shared/SlidingSwitch";
@@ -256,10 +257,15 @@ interface LangItem {
 type JsonMap = Record<string, unknown>;
 
 function resolveSectionImage(val: unknown): string {
-  const s = String(val || "");
+  const s = String(val || "").trim();
   if (!s) return "/backend/images/default/default.webp";
-  if (s.startsWith("http") || s.startsWith("/")) return s;
-  return `/frontend/images/site-section/${s}`;
+  if (s.startsWith("http") || s.startsWith("/") || s.startsWith("data:")) return s;
+  const r2Base = (process.env.NEXT_PUBLIC_R2_PUBLIC_URL || "").replace(/\/+$/, "");
+  if (r2Base && (s.startsWith("site-sections/") || s.startsWith("blogs/"))) {
+    return `${r2Base}/${s}`;
+  }
+  const clean = s.replace(/^(site-sections|blogs)\//, "");
+  return `/frontend/images/site-section/${clean}`;
 }
 
 function AdminSetupSectionsInner() {
@@ -292,6 +298,8 @@ function AdminSetupSectionsInner() {
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [itemDraft, setItemDraft] = useState<JsonMap>({});
   const [itemLangTab, setItemLangTab] = useState("en");
+  const [itemQrPreview, setItemQrPreview] = useState("");
+  const [uploadedPreviewUrls, setUploadedPreviewUrls] = useState<Record<string, string>>({});
 
   // Meta collections
   const [pages, setPages] = useState<Array<{ _id: string; slug: string; title: string; url: string; status: boolean }>>([]);
@@ -411,17 +419,40 @@ function AdminSetupSectionsInner() {
     }
   };
 
-  const uploadSectionImg = async (file: File | undefined, onDone: (key: string) => void) => {
+  useEffect(() => {
+    if (activeKey !== SiteSectionConst.DOWNLOAD_APP_SECTION) {
+      setItemQrPreview("");
+      return;
+    }
+    const linkStr = String(itemDraft.link || "").trim();
+    if (linkStr.startsWith("http")) {
+      QRCode.toDataURL(linkStr, { width: 180, margin: 1 })
+        .then(setItemQrPreview)
+        .catch(() => setItemQrPreview(""));
+    } else {
+      setItemQrPreview("");
+    }
+  }, [activeKey, itemDraft.link]);
+
+  const uploadSectionImg = async (
+    file: File | undefined,
+    onDone: (key: string) => void,
+    oldKey?: string
+  ) => {
     if (!file) return;
     const fd = new FormData();
     fd.append("file", file);
     fd.append("category", "site-section");
+    if (oldKey) fd.append("oldKey", oldKey);
     const res = await fetch("/api/files/upload", { method: "POST", body: fd });
     const json = await res.json();
     if (res.ok && json?.data?.key) {
+      if (json.data.url) {
+        setUploadedPreviewUrls((prev) => ({ ...prev, [json.data.key]: json.data.url }));
+      }
       onDone(json.data.key);
       toast.success("Image uploaded!");
-    } else toast.error("Image upload failed.");
+    } else toast.error(json?.message?.error?.[0] || "Image upload failed.");
   };
 
   const schema = SECTION_SCHEMAS[activeKey];
@@ -986,26 +1017,119 @@ function AdminSetupSectionsInner() {
                         <div className="row g-3 mb-3">
                           {schema.itemConfig.hasImage && (
                             <div className="col-md-6">
-                              <label className="small fw-bold d-block mb-1">Item Image</label>
-                              {Boolean(itemDraft.image) && (
-                                <img
-                                  src={resolveSectionImage(String(itemDraft.image))}
-                                  alt="Item Preview"
-                                  className="mb-2 rounded border d-block"
-                                  style={{ width: "96px", height: "72px", objectFit: "cover" }}
-                                />
+                              <label className="small fw-bold d-block mb-1">
+                                {activeKey === SiteSectionConst.DOWNLOAD_APP_SECTION
+                                  ? "QR Code Image (Custom Upload or Auto-QR)"
+                                  : "Item Image"}
+                              </label>
+                              {activeKey === SiteSectionConst.DOWNLOAD_APP_SECTION ? (
+                                <div className="p-2 border rounded bg-light mb-2">
+                                  <label
+                                    className="d-flex align-items-center gap-2 small fw-semibold mb-2"
+                                    style={{ cursor: "pointer" }}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={Boolean(itemDraft.auto_qr || !itemDraft.image)}
+                                      onChange={(e) =>
+                                        setItemDraft((prev) => ({
+                                          ...prev,
+                                          auto_qr: e.target.checked,
+                                          ...(e.target.checked ? { image: "" } : {}),
+                                        }))
+                                      }
+                                    />
+                                    Auto-generate QR Code from Link URL
+                                  </label>
+                                  <div className="d-flex align-items-center gap-3">
+                                    {itemDraft.auto_qr || !itemDraft.image ? (
+                                      itemQrPreview ? (
+                                        <img
+                                          src={itemQrPreview}
+                                          alt="Auto QR Preview"
+                                          className="rounded border bg-white p-1"
+                                          style={{ width: "84px", height: "84px" }}
+                                        />
+                                      ) : (
+                                        <div className="small text-muted">
+                                          Enter a valid https:// Link URL to preview the live QR code.
+                                        </div>
+                                      )
+                                    ) : (
+                                      <img
+                                        src={
+                                          uploadedPreviewUrls[String(itemDraft.image)] ||
+                                          resolveSectionImage(String(itemDraft.image))
+                                        }
+                                        alt="Custom QR Preview"
+                                        className="rounded border bg-white p-1"
+                                        style={{ width: "84px", height: "84px", objectFit: "contain" }}
+                                      />
+                                    )}
+                                    {!itemDraft.auto_qr && Boolean(itemDraft.image) && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-secondary"
+                                        onClick={() =>
+                                          setItemDraft((prev) => ({ ...prev, image: "", auto_qr: true }))
+                                        }
+                                      >
+                                        Switch to Auto-QR
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div className="mt-2">
+                                    <small className="text-muted d-block mb-1">
+                                      Or upload your own custom QR image:
+                                    </small>
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="form--control"
+                                      style={{ height: "auto" }}
+                                      onChange={(e) =>
+                                        uploadSectionImg(
+                                          e.target.files?.[0],
+                                          (k) =>
+                                            setItemDraft((prev) => ({
+                                              ...prev,
+                                              image: k,
+                                              auto_qr: false,
+                                            })),
+                                          String(itemDraft.image || "")
+                                        )
+                                      }
+                                    />
+                                  </div>
+                                </div>
+                              ) : (
+                                <>
+                                  {Boolean(itemDraft.image) && (
+                                    <img
+                                      src={
+                                        uploadedPreviewUrls[String(itemDraft.image)] ||
+                                        resolveSectionImage(String(itemDraft.image))
+                                      }
+                                      alt="Item Preview"
+                                      className="mb-2 rounded border d-block"
+                                      style={{ width: "96px", height: "72px", objectFit: "cover" }}
+                                    />
+                                  )}
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="form--control"
+                                    style={{ height: "auto" }}
+                                    onChange={(e) =>
+                                      uploadSectionImg(
+                                        e.target.files?.[0],
+                                        (k) => setItemDraft((prev) => ({ ...prev, image: k })),
+                                        String(itemDraft.image || "")
+                                      )
+                                    }
+                                  />
+                                </>
                               )}
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="form--control"
-                                style={{ height: "auto" }}
-                                onChange={(e) =>
-                                  uploadSectionImg(e.target.files?.[0], (k) =>
-                                    setItemDraft((prev) => ({ ...prev, image: k }))
-                                  )
-                                }
-                              />
                             </div>
                           )}
                           {schema.itemConfig.hasIcon && (
@@ -1013,18 +1137,43 @@ function AdminSetupSectionsInner() {
                               <label className="small fw-bold">Icon Class (FontAwesome / LineAwesome)</label>
                               <input
                                 className="form--control"
-                                placeholder="fas fa-hospital"
+                                required={activeKey === SiteSectionConst.DOWNLOAD_APP_SECTION}
+                                placeholder="fab fa-google-play"
                                 value={String(itemDraft.icon || "")}
                                 onChange={(e) => setItemDraft({ ...itemDraft, icon: e.target.value })}
                               />
+                              {activeKey === SiteSectionConst.DOWNLOAD_APP_SECTION && (
+                                <div className="d-flex gap-2 mt-1">
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-secondary"
+                                    onClick={() =>
+                                      setItemDraft((prev) => ({ ...prev, icon: "fab fa-google-play" }))
+                                    }
+                                  >
+                                    <i className="fab fa-google-play me-1" /> Google Play
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-secondary"
+                                    onClick={() =>
+                                      setItemDraft((prev) => ({ ...prev, icon: "fab fa-apple" }))
+                                    }
+                                  >
+                                    <i className="fab fa-apple me-1" /> App Store
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           )}
                           {schema.itemConfig.hasLink && (
                             <div className="col-md-6">
-                              <label className="small fw-bold">Link URL</label>
+                              <label className="small fw-bold">Link URL *</label>
                               <input
+                                type="url"
+                                required={activeKey === SiteSectionConst.DOWNLOAD_APP_SECTION}
                                 className="form--control"
-                                placeholder="https://..."
+                                placeholder="https://play.google.com/store/apps/..."
                                 value={String(itemDraft.link || "")}
                                 onChange={(e) => setItemDraft({ ...itemDraft, link: e.target.value })}
                               />
@@ -1179,14 +1328,31 @@ function AdminSetupSectionsInner() {
                                 <tr key={id}>
                                   {schema.itemConfig!.hasImage && (
                                     <td>
-                                      <img
-                                        src={resolveSectionImage(item.image)}
-                                        alt=""
-                                        style={{ width: "44px", height: "44px", objectFit: "cover", borderRadius: "6px" }}
-                                      />
+                                      {activeKey === SiteSectionConst.DOWNLOAD_APP_SECTION &&
+                                      (item.auto_qr || !item.image) ? (
+                                        <span className="badge badge--success">
+                                          <i className="las la-qrcode me-1" /> Auto QR
+                                        </span>
+                                      ) : (
+                                        <img
+                                          src={
+                                            uploadedPreviewUrls[String(item.image)] ||
+                                            resolveSectionImage(item.image)
+                                          }
+                                          alt=""
+                                          style={{ width: "44px", height: "44px", objectFit: "cover", borderRadius: "6px" }}
+                                        />
+                                      )}
                                     </td>
                                   )}
-                                  <td className="small">{firstText || id}</td>
+                                  <td className="small">
+                                    <div>{firstText || id}</div>
+                                    {Boolean(item.link) && (
+                                      <div className="text-muted" style={{ fontSize: "11px" }}>
+                                        {String(item.link)}
+                                      </div>
+                                    )}
+                                  </td>
                                   <td>
                                     <div className="d-flex gap-1">
                                       <button type="button" className="btn btn-sm btn--base" onClick={() => openEditItem(id, item)}>
