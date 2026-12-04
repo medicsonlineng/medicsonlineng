@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { Montserrat, Outfit, Inter, Karla, Josefin_Sans } from "next/font/google";
 import { Toaster } from "sonner";
 import { getTranslator } from "@/lib/i18n";
 import { getBasicSettings, getSetupSeo } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { I18nProvider } from "@/components/shared/I18nContext";
+import NavigationProgress from "@/components/shared/NavigationProgress";
 
 export const dynamic = "force-dynamic";
 
@@ -92,6 +94,9 @@ export default async function RootLayout({
         {r2Origin ? <link rel="preconnect" href={r2Origin} crossOrigin="anonymous" /> : null}
       </head>
       <body className={locale.dir === "rtl" ? "rtl" : ""}>
+        <Suspense fallback={null}>
+          <NavigationProgress />
+        </Suspense>
         <I18nProvider locale={locale.code} dir={locale.dir} messages={clientMessages}>
           {children}
         </I18nProvider>

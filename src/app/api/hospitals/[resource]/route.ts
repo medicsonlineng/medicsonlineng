@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { Types } from "mongoose";
 import { v4 as uuidv4 } from "uuid";
 import slugify from "slugify";
@@ -422,7 +423,30 @@ export async function GET(
   return apiError("Unsupported hospital GET resource.", null, 404);
 }
 
+const HOSPITAL_CATALOG_RESOURCES = new Set([
+  "departments",
+  "branches",
+  "doctors",
+  "investigations",
+  "health-packages",
+  "profile",
+  "kyc",
+]);
+
 export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ resource: string }> }
+) {
+  const { resource } = await context.params;
+  const res = await handleHospitalPost(req, context);
+  if (res.ok && HOSPITAL_CATALOG_RESOURCES.has(resource)) {
+    revalidateTag("catalog-data");
+    revalidatePath("/", "layout");
+  }
+  return res;
+}
+
+async function handleHospitalPost(
   req: NextRequest,
   context: { params: Promise<{ resource: string }> }
 ) {

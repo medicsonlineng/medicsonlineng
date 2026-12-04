@@ -1,10 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { connectDB } from "@/lib/db/mongoose";
-import { Blog, BlogCategory } from "@/lib/models";
-import { DEFAULT_BLOG_CATEGORIES, DEFAULT_BLOGS } from "@/lib/data/defaults";
+import { getPublicBlogCatalog } from "@/lib/data/site-data";
 import { getTranslator, resolveLangField } from "@/lib/i18n";
-import { getPublicAssetUrl } from "@/lib/storage/r2";
 
 export const dynamic = "force-dynamic";
 
@@ -27,105 +24,45 @@ export default async function BlogDetailsPage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  const { slug } = await params;
-  const { locale, t } = await getTranslator();
+  const [{ slug }, { locale, t }, catalog] = await Promise.all([
+    params,
+    getTranslator(),
+    getPublicBlogCatalog(),
+  ]);
   const lang = locale.code;
 
-  let postData: {
-    title: string;
-    htmlDesc: string;
-    tags: string[];
-    imageUrl: string;
-  } | null = null;
+  const post = catalog.blogs.find((b) => b.slug === slug);
+  if (!post) notFound();
 
-  let categoryList: Array<{
-    slug: string;
-    name: string;
-    blogCount: number;
-  }> = [];
+  const langObj = (post.data?.language || {}) as Record<
+    string,
+    { title?: string; description?: string; tags?: string[] }
+  >;
+  const langNode = langObj[lang] || langObj.en;
+  const postData = {
+    title: resolveLangField(post.data, "title", lang),
+    htmlDesc: resolveLangField(post.data, "description", lang),
+    tags: Array.isArray(langNode?.tags) ? langNode.tags : [],
+    imageUrl: post.imageUrl,
+  };
 
-  let recentList: Array<{
-    slug: string;
-    shortTitle: string;
-    imageUrl: string;
-    date: string;
-  }> = [];
-
-  let hasDbBlogs = false;
-  try {
-    await connectDB();
-    const [anyBlogsCount, post, categories, allBlogs] = await Promise.all([
-      Blog.countDocuments(),
-      Blog.findOne({ slug, status: true }).lean(),
-      BlogCategory.find({ status: true }).lean(),
-      Blog.find({ status: true }).sort({ createdAt: -1 }).lean(),
-    ]);
-    hasDbBlogs = anyBlogsCount > 0;
-
-    if (post) {
-      const langNode =
-        (post.data?.language?.[lang] as Record<string, unknown> | undefined) ||
-        (post.data?.language?.en as Record<string, unknown> | undefined);
-      postData = {
-        title: resolveLangField(post.data, "title", lang),
-        htmlDesc: resolveLangField(post.data, "description", lang),
-        tags: Array.isArray(langNode?.tags) ? (langNode.tags as string[]) : [],
-        imageUrl: getPublicAssetUrl(post.data?.image, "site-section"),
-      };
-
-      const countByCat = new Map<string, number>();
-      for (const b of allBlogs) {
-        const cid = b.category_id?.toString();
-        if (cid) countByCat.set(cid, (countByCat.get(cid) || 0) + 1);
-      }
-
-      categoryList = categories.map((cat) => ({
-        slug: cat.slug,
-        name: resolveLangField(cat.name, "name", lang),
-        blogCount: countByCat.get(cat._id.toString()) || 0,
-      }));
-
-      recentList = allBlogs.slice(0, 5).map((r) => ({
-        slug: r.slug,
-        shortTitle: truncateWords(resolveLangField(r.data, "title", lang), 5),
-        imageUrl: getPublicAssetUrl(r.data?.image, "site-section"),
-        date: formatMonthDayYear(r.createdAt),
-      }));
-    }
-  } catch {
-    // Fall back to seeded defaults below
+  const countByCat = new Map<string, number>();
+  for (const b of catalog.blogs) {
+    if (b.category_id) countByCat.set(b.category_id, (countByCat.get(b.category_id) || 0) + 1);
   }
 
-  if (!postData) {
-    if (hasDbBlogs) notFound();
-    const fallbackPost = DEFAULT_BLOGS.find((b) => b.slug === slug);
-    if (!fallbackPost) notFound();
+  const categoryList = catalog.categories.map((cat) => ({
+    slug: cat.slug,
+    name: resolveLangField(cat.name, "name", lang),
+    blogCount: countByCat.get(cat._id) || 0,
+  }));
 
-    const langObj = fallbackPost.data.language as Record<
-      string,
-      { title?: string; description?: string; tags?: string[] }
-    >;
-    const langNode = langObj[lang] || langObj.en;
-    postData = {
-      title: resolveLangField(fallbackPost.data, "title", lang),
-      htmlDesc: resolveLangField(fallbackPost.data, "description", lang),
-      tags: Array.isArray(langNode?.tags) ? langNode.tags : [],
-      imageUrl: getPublicAssetUrl(fallbackPost.data.image, "site-section"),
-    };
-
-    categoryList = DEFAULT_BLOG_CATEGORIES.map((cat) => ({
-      slug: cat.slug,
-      name: resolveLangField(cat.name, "name", lang),
-      blogCount: DEFAULT_BLOGS.filter((b) => b.category_id === cat._id).length,
-    }));
-
-    recentList = DEFAULT_BLOGS.slice(0, 5).map((r) => ({
-      slug: r.slug,
-      shortTitle: truncateWords(resolveLangField(r.data, "title", lang), 5),
-      imageUrl: getPublicAssetUrl(r.data.image, "site-section"),
-      date: formatMonthDayYear(r.createdAt),
-    }));
-  }
+  const recentList = catalog.blogs.slice(0, 5).map((r) => ({
+    slug: r.slug,
+    shortTitle: truncateWords(resolveLangField(r.data, "title", lang), 5),
+    imageUrl: r.imageUrl,
+    date: formatMonthDayYear(r.createdAt as string),
+  }));
 
   return (
     <section className="blog-section blog-details-section pt-80 pb-60">

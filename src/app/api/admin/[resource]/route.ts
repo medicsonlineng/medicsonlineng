@@ -74,7 +74,7 @@ import {
   renderBrandedEmailHtml,
   sendEmail,
 } from "@/lib/mail/mailer";
-import { bumpCmsRevision, clearSiteSnapshotCache, getDefaultCurrency } from "@/lib/data/site-data";
+import { getDefaultCurrency } from "@/lib/data/site-data";
 import {
   ensureTransactionSettings,
   normalizeGatewayRatesForBaseCurrency,
@@ -1252,9 +1252,9 @@ async function handleAdminGet(
 }
 
 function revalidateAll() {
-  clearSiteSnapshotCache();
   revalidateTag("site-data");
   revalidateTag("i18n");
+  revalidateTag("catalog-data");
   revalidatePath("/", "layout");
 }
 
@@ -1272,6 +1272,7 @@ const REVALIDATE_RESOURCES = new Set([
   "push-notifications",
   "sections",
   "blogs",
+  "hospitals",
   "setup-pages",
   "extensions",
   "useful-links",
@@ -1288,7 +1289,6 @@ export async function POST(
   const { resource } = await context.params;
   const res = await handleAdminPost(req, context);
   if (res.ok && REVALIDATE_RESOURCES.has(resource)) {
-    await bumpCmsRevision();
     revalidateAll();
   }
   res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");

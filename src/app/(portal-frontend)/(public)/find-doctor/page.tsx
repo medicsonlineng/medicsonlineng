@@ -1,8 +1,5 @@
-import { Types } from "mongoose";
-import { connectDB } from "@/lib/db/mongoose";
-import { Branch, Doctor, Hospital } from "@/lib/models";
 import { DEFAULT_DOCTORS, DEFAULT_SEARCH_HOSPITALS } from "@/lib/data/defaults";
-import { getDefaultCurrency } from "@/lib/data/site-data";
+import { getDefaultCurrency, getPublicDoctorCatalog } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import DoctorSearchClient, {
   DoctorCardItem,
@@ -10,10 +7,6 @@ import DoctorSearchClient, {
 } from "@/components/frontend/DoctorSearchClient";
 
 export const dynamic = "force-dynamic";
-
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 function filterFallbackDoctors(sp: {
   hospital?: string;
@@ -58,103 +51,75 @@ export default async function FindDoctorPage({
     msg?: string;
   }>;
 }) {
-  const [sp, cur] = await Promise.all([searchParams, getDefaultCurrency()]);
+  const [sp, cur, catalog] = await Promise.all([
+    searchParams,
+    getDefaultCurrency(),
+    getPublicDoctorCatalog(),
+  ]);
   let hospitalsData: SearchHospital[] = [];
   let doctorsData: DoctorCardItem[] = [];
-  let hasDbRecords = false;
 
-  try {
-    await connectDB();
-    const filter: Record<string, unknown> = { status: 1 };
-    let invalidFilter = false;
-    if (sp.hospital) {
-      if (Types.ObjectId.isValid(sp.hospital)) filter.hospital_id = sp.hospital;
-      else invalidFilter = true;
-    }
-    if (sp.branch) {
-      if (Types.ObjectId.isValid(sp.branch)) filter.branch_id = sp.branch;
-      else invalidFilter = true;
-    }
-    if (sp.department) {
-      if (Types.ObjectId.isValid(sp.department)) filter.department_id = sp.department;
-      else invalidFilter = true;
-    }
-    if (sp.name?.trim()) {
-      const rx = { $regex: escapeRegExp(sp.name.trim()), $options: "i" };
-      filter.$or = [{ name: rx }, { specialty: rx }, { title: rx }];
-    }
+  if (catalog.hasAnyDb) {
+    const rawHospitals = catalog.hospitals as Array<{ _id: string; hospital_name: string }>;
+    const rawBranches = catalog.branches as Array<{
+      _id: string;
+      name: string;
+      hospital_id: string;
+      department_ids?: Array<{ _id: string; name: string } | null>;
+    }>;
+    const activeHospitalIdSet = new Set(rawHospitals.map((h) => String(h._id)));
+    const activeBranchIdSet = new Set(
+      rawBranches
+        .filter((b) => activeHospitalIdSet.has(String(b.hospital_id)))
+        .map((b) => String(b._id))
+    );
 
-    const [hospitals, branches, docs] = await Promise.all([
-      Hospital.find({ status: true, deleted_at: null }).select("hospital_name").lean(),
-      Branch.find({ status: true })
-        .populate({ path: "department_ids", match: { status: true }, select: "name" })
-        .lean(),
-      invalidFilter
-        ? Promise.resolve([])
-        : Doctor.find(filter)
-            .populate("hospital_id", "hospital_name")
-            .populate("branch_id", "name")
-            .sort({ createdAt: -1 })
-            .lean(),
-    ]);
+    hospitalsData = rawHospitals.map((h) => ({
+      _id: String(h._id),
+      hospital_name: h.hospital_name,
+      branches: rawBranches
+        .filter((b) => String(b.hospital_id) === String(h._id))
+        .map((b) => ({
+          _id: String(b._id),
+          name: b.name,
+          departments: (b.department_ids || [])
+            .filter((d): d is { _id: string; name: string } => Boolean(d && d._id))
+            .map((d) => ({ _id: String(d._id), name: d.name })),
+        })),
+    }));
 
-    if (
-      hospitals.length > 0 ||
-      docs.length > 0 ||
-      (await Hospital.countDocuments({ deleted_at: null })) > 0 ||
-      (await Doctor.countDocuments()) > 0
-    ) {
-      hasDbRecords = true;
-      const activeHospitalIdSet = new Set(hospitals.map((h) => h._id.toString()));
-      const activeBranchIdSet = new Set(
-        branches
-          .filter((b) => activeHospitalIdSet.has(b.hospital_id.toString()))
-          .map((b) => b._id.toString())
-      );
-
-      hospitalsData = hospitals.map((h) => ({
-        _id: h._id.toString(),
-        hospital_name: h.hospital_name,
-        branches: branches
-          .filter((b) => b.hospital_id.toString() === h._id.toString())
-          .map((b) => ({
-            _id: b._id.toString(),
-            name: b.name,
-            departments: (
-              (b.department_ids || []) as unknown as Array<{
-                _id: { toString: () => string };
-                name: string;
-              } | null>
-            )
-              .filter((d): d is { _id: { toString: () => string }; name: string } => Boolean(d))
-              .map((d) => ({ _id: d._id.toString(), name: d.name })),
-          })),
+    const q = sp.name?.trim().toLowerCase() || "";
+    doctorsData = catalog.doctors
+      .filter((d) => {
+        if (!activeHospitalIdSet.has(d.hospital_id) || !activeBranchIdSet.has(d.branch_id)) {
+          return false;
+        }
+        if (sp.hospital && d.hospital_id !== sp.hospital) return false;
+        if (sp.branch && d.branch_id !== sp.branch) return false;
+        if (sp.department && d.department_id !== sp.department) return false;
+        if (
+          q &&
+          !d.name.toLowerCase().includes(q) &&
+          !d.specialty.toLowerCase().includes(q) &&
+          !d.title.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .map((d) => ({
+        _id: d._id,
+        slug: d.slug,
+        name: d.name,
+        title: d.title,
+        qualification: d.qualification,
+        specialty: d.specialty,
+        fees: d.fees,
+        imageUrl: d.imageUrl,
+        hospitalName: d.hospitalName || undefined,
+        branchName: d.branchName || undefined,
       }));
-
-      doctorsData = docs
-        .filter((d) => {
-          const hid = (d.hospital_id as { _id?: { toString: () => string } } | null)?._id?.toString();
-          const bid = (d.branch_id as { _id?: { toString: () => string } } | null)?._id?.toString();
-          return Boolean(hid && activeHospitalIdSet.has(hid) && bid && activeBranchIdSet.has(bid));
-        })
-        .map((d) => ({
-          _id: d._id.toString(),
-          slug: d.slug,
-          name: d.name,
-          title: d.title,
-          qualification: d.qualification,
-          specialty: d.specialty,
-          fees: Number(d.fees || 0),
-          imageUrl: getPublicAssetUrl(d.image, "doctor"),
-          hospitalName: (d.hospital_id as { hospital_name?: string } | null)?.hospital_name,
-          branchName: (d.branch_id as { name?: string } | null)?.name,
-        }));
-    }
-  } catch {
-    // Fall back to seeded demo doctors below
-  }
-
-  if (!hasDbRecords) {
+  } else {
     hospitalsData = DEFAULT_SEARCH_HOSPITALS;
     doctorsData = filterFallbackDoctors(sp);
   }

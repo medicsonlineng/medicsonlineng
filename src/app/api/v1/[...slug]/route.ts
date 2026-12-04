@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { revalidateTag } from "next/cache";
 import { v4 as uuidv4 } from "uuid";
 import slugify from "slugify";
 import fs from "node:fs";
@@ -1558,9 +1559,28 @@ export async function GET(
   return handleV1(req, context);
 }
 
+const CATALOG_V1_PREFIXES = [
+  "hospitals/register",
+  "hospitals/profile",
+  "hospitals/kyc",
+  "hospitals/departments",
+  "hospitals/branches",
+  "hospitals/doctors",
+  "hospitals/investigations",
+  "hospitals/health-packages",
+];
+
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ slug: string[] }> }
 ) {
-  return handleV1(req, context);
+  const res = await handleV1(req, context);
+  if (res.ok) {
+    const { slug } = await context.params;
+    const route = (slug || []).join("/");
+    if (CATALOG_V1_PREFIXES.some((p) => route.startsWith(p))) {
+      revalidateTag("catalog-data");
+    }
+  }
+  return res;
 }

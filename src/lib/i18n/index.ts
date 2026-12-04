@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { cache } from "react";
-import { unstable_noStore as noStore } from "next/cache";
+import { unstable_cache } from "next/cache";
 import { cookies } from "next/headers";
 import { connectDB } from "@/lib/db/mongoose";
 import { Translation } from "@/lib/models";
-import { getActiveLanguages, getSiteSnapshot } from "@/lib/data/site-data";
+import { getActiveLanguages } from "@/lib/data/site-data";
 import { DEFAULT_LANGUAGES } from "@/lib/data/defaults";
 
 export interface LocaleState {
@@ -113,33 +113,30 @@ export function getPredefinedKeys(): string[] {
   }
 }
 
+// Throws on DB error so unstable_cache NEVER caches incomplete file-only fallbacks
+const getCachedDbTranslation = unstable_cache(
+  async (safeCode: string): Promise<Record<string, string>> => {
+    await connectDB();
+    const doc = await Translation.findOne({ code: safeCode }).lean();
+    if (doc?.messages && typeof doc.messages === "object") {
+      return doc.messages as Record<string, string>;
+    }
+    return {};
+  },
+  ["i18n-translations-v2"],
+  { tags: ["site-data", "i18n"], revalidate: 300 }
+);
+
 const getTranslationsMapByCode = cache(
   async (code: string): Promise<Record<string, string>> => {
-    noStore();
     const safeCode = code.toLowerCase();
-    const snap = await getSiteSnapshot();
-    if (snap?.translations.has(safeCode)) {
-      return snap.translations.get(safeCode)!;
-    }
-
     const fileMessages = readLangJsonFile(safeCode);
-    let dbMessages: Record<string, string> = {};
-    let dbOk = false;
     try {
-      await connectDB();
-      const doc = await Translation.findOne({ code: safeCode }).lean();
-      dbOk = true;
-      if (doc?.messages && typeof doc.messages === "object") {
-        dbMessages = doc.messages as Record<string, string>;
-      }
+      const dbMessages = await getCachedDbTranslation(safeCode);
+      return { ...fileMessages, ...dbMessages };
     } catch {
-      // Fallback to local JSON file
+      return fileMessages;
     }
-    const merged = { ...fileMessages, ...dbMessages };
-    if (snap && dbOk) {
-      snap.translations.set(safeCode, merged);
-    }
-    return merged;
   }
 );
 

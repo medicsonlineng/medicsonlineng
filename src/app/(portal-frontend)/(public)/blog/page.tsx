@@ -1,10 +1,6 @@
 import Link from "next/link";
-import { connectDB } from "@/lib/db/mongoose";
-import { Blog } from "@/lib/models";
-import { getSiteSection } from "@/lib/data/site-data";
-import { DEFAULT_BLOGS } from "@/lib/data/defaults";
+import { getPublicBlogCatalog, getSiteSection } from "@/lib/data/site-data";
 import { getTranslator, resolveLangField } from "@/lib/i18n";
-import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { SiteSectionConst } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
@@ -24,60 +20,24 @@ function formatDayMonthYear(dateInput: Date | string): string {
 }
 
 export default async function BlogListPage() {
-  const [{ locale, t }, blogSec] = await Promise.all([
+  const [{ locale, t }, blogSec, catalog] = await Promise.all([
     getTranslator(),
     getSiteSection(SiteSectionConst.BLOG_SECTION),
+    getPublicBlogCatalog(),
   ]);
   const lang = locale.code;
 
-  let posts: Array<{
-    slug: string;
-    shortTitle: string;
-    excerpt: string;
-    imageUrl: string;
-    date: string;
-  }> = [];
-
-  let hasDbBlogs = false;
-  try {
-    await connectDB();
-    const docs = await Blog.find({ status: true })
-      .select("slug data.image data.language createdAt")
-      .sort({ createdAt: -1 })
-      .lean();
-    if (docs.length > 0) {
-      hasDbBlogs = true;
-      posts = docs.map((b) => {
-        const title = resolveLangField(b.data, "title", lang);
-        const rawDesc = resolveLangField(b.data, "description", lang).replace(/<[^>]+>/g, " ");
-        return {
-          slug: b.slug,
-          shortTitle: truncateWords(title, 5),
-          excerpt: truncateWords(rawDesc, 10),
-          imageUrl: getPublicAssetUrl(b.data?.image, "site-section"),
-          date: formatDayMonthYear(b.createdAt),
-        };
-      });
-    } else {
-      hasDbBlogs = (await Blog.countDocuments()) > 0;
-    }
-  } catch {
-    // Fall back to seeded default blogs below
-  }
-
-  if (!hasDbBlogs && posts.length === 0) {
-    posts = DEFAULT_BLOGS.map((b) => {
-      const title = resolveLangField(b.data, "title", lang);
-      const rawDesc = resolveLangField(b.data, "description", lang).replace(/<[^>]+>/g, " ");
-      return {
-        slug: b.slug,
-        shortTitle: truncateWords(title, 5),
-        excerpt: truncateWords(rawDesc, 10),
-        imageUrl: getPublicAssetUrl(b.data.image, "site-section"),
-        date: formatDayMonthYear(b.createdAt),
-      };
-    });
-  }
+  const posts = catalog.blogs.map((b) => {
+    const title = resolveLangField(b.data, "title", lang);
+    const rawDesc = resolveLangField(b.data, "description", lang).replace(/<[^>]+>/g, " ");
+    return {
+      slug: b.slug,
+      shortTitle: truncateWords(title, 5),
+      excerpt: truncateWords(rawDesc, 10),
+      imageUrl: b.imageUrl,
+      date: formatDayMonthYear(b.createdAt as string),
+    };
+  });
 
   return (
     <section className="blog-section ptb-60">

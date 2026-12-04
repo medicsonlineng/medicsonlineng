@@ -1,10 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { connectDB } from "@/lib/db/mongoose";
-import { Blog, BlogCategory } from "@/lib/models";
-import { DEFAULT_BLOG_CATEGORIES, DEFAULT_BLOGS } from "@/lib/data/defaults";
+import { getPublicBlogCatalog } from "@/lib/data/site-data";
 import { getActiveLocale, resolveLangField } from "@/lib/i18n";
-import { getPublicAssetUrl } from "@/lib/storage/r2";
 
 export const dynamic = "force-dynamic";
 
@@ -19,56 +16,29 @@ export default async function BlogCategoryPage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  const { slug } = await params;
-  const locale = await getActiveLocale();
+  const [{ slug }, locale, catalog] = await Promise.all([
+    params,
+    getActiveLocale(),
+    getPublicBlogCatalog(),
+  ]);
   const lang = locale.code;
 
-  let categoryName: string | null = null;
-  let posts: Array<{
-    slug: string;
-    shortTitle: string;
-    excerpt: string;
-    imageUrl: string;
-  }> = [];
+  const category = catalog.categories.find((c) => c.slug === slug);
+  if (!category) notFound();
 
-  try {
-    await connectDB();
-    const category = await BlogCategory.findOne({ slug, status: true }).lean();
-    if (category) {
-      categoryName = resolveLangField(category.name, "name", lang);
-      const dbPosts = await Blog.find({ category_id: category._id, status: true })
-        .sort({ createdAt: -1 })
-        .lean();
-      posts = dbPosts.map((b) => {
-        const title = resolveLangField(b.data, "title", lang);
-        const rawDesc = resolveLangField(b.data, "description", lang).replace(/<[^>]+>/g, " ");
-        return {
-          slug: b.slug,
-          shortTitle: truncateWords(title, 5),
-          excerpt: truncateWords(rawDesc, 10),
-          imageUrl: getPublicAssetUrl(b.data?.image, "site-section"),
-        };
-      });
-    }
-  } catch {
-    // Fall back to seeded defaults below
-  }
-
-  if (categoryName === null) {
-    const fallbackCat = DEFAULT_BLOG_CATEGORIES.find((c) => c.slug === slug);
-    if (!fallbackCat) notFound();
-    categoryName = resolveLangField(fallbackCat.name, "name", lang);
-    posts = DEFAULT_BLOGS.filter((b) => b.category_id === fallbackCat._id).map((b) => {
+  const categoryName = resolveLangField(category.name, "name", lang);
+  const posts = catalog.blogs
+    .filter((b) => b.category_id === category._id)
+    .map((b) => {
       const title = resolveLangField(b.data, "title", lang);
       const rawDesc = resolveLangField(b.data, "description", lang).replace(/<[^>]+>/g, " ");
       return {
         slug: b.slug,
         shortTitle: truncateWords(title, 5),
         excerpt: truncateWords(rawDesc, 10),
-        imageUrl: getPublicAssetUrl(b.data.image, "site-section"),
+        imageUrl: b.imageUrl,
       };
     });
-  }
 
   return (
     <section className="blog-section ptb-120">

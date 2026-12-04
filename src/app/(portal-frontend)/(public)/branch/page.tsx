@@ -1,100 +1,42 @@
 import Link from "next/link";
-import { connectDB } from "@/lib/db/mongoose";
-import { Branch, Hospital } from "@/lib/models";
 import { DEFAULT_BRANCHES } from "@/lib/data/defaults";
+import { getPublicBranchCatalog } from "@/lib/data/site-data";
 import { getTranslator } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
-
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 export default async function BranchPage({
   searchParams,
 }: {
   searchParams: Promise<{ name?: string }>;
 }) {
-  const [{ name }, { t }] = await Promise.all([searchParams, getTranslator()]);
-  let branches: Array<{
+  const [{ name }, { t }, catalog] = await Promise.all([
+    searchParams,
+    getTranslator(),
+    getPublicBranchCatalog(),
+  ]);
+  type BranchCardItem = {
     _id: string;
     name: string;
     hospitalId?: string;
     hospitalName?: string;
     location?: string;
     departments?: string[];
-  }> = [];
-  let hasDbRecords = false;
+  };
 
-  try {
-    await connectDB();
-    const [activeHospitals, docs] = await Promise.all([
-      Hospital.find({ status: true, deleted_at: null })
-        .select("_id hospital_name address")
-        .lean(),
-      Branch.find({ status: true })
-        .populate("hospital_id", "hospital_name address")
-        .populate({ path: "department_ids", match: { status: true }, select: "name" })
-        .sort({ createdAt: -1 })
-        .lean(),
-    ]);
-    const activeHospitalIdSet = new Set(activeHospitals.map((h) => h._id.toString()));
+  const q = (name || "").trim().toLowerCase();
+  const sourceBranches: BranchCardItem[] = catalog.hasAnyDb
+    ? (catalog.branches as BranchCardItem[])
+    : (DEFAULT_BRANCHES as BranchCardItem[]);
 
-    if (docs.length > 0 || activeHospitals.length > 0 || (await Branch.countDocuments()) > 0) {
-      hasDbRecords = true;
-    }
-
-    const activeDocs = docs.filter((b) => {
-      const hid = (b.hospital_id as { _id?: { toString: () => string } } | null)?._id?.toString();
-      return hid ? activeHospitalIdSet.has(hid) : false;
-    });
-
-    if (activeDocs.length > 0) {
-      const q = (name || "").trim().toLowerCase();
-      branches = activeDocs
-        .map((b) => {
-          const hosp = b.hospital_id as {
-            _id?: { toString: () => string };
-            hospital_name?: string;
-            address?: { city?: string; state?: string; country?: string; address?: string };
-          } | null;
-          const locParts = [
-            hosp?.address?.address,
-            hosp?.address?.city,
-            hosp?.address?.state,
-            hosp?.address?.country,
-          ].filter(Boolean);
-          const depts = (
-            (b.department_ids || []) as unknown as Array<{ name?: string } | null>
-          )
-            .filter((d): d is { name: string } => Boolean(d?.name))
-            .map((d) => d.name);
-          return {
-            _id: b._id.toString(),
-            name: b.name,
-            hospitalId: hosp?._id?.toString(),
-            hospitalName: hosp?.hospital_name,
-            location: locParts.join(", "),
-            departments: depts,
-          };
-        })
-        .filter((b) => {
-          if (!q) return true;
-          const hay = [b.name, b.hospitalName, b.location, ...(b.departments || [])]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase();
-          return hay.includes(q);
-        });
-    }
-  } catch {
-    // Fallback below
-  }
-
-  if (!hasDbRecords) {
-    const q = (name || "").trim().toLowerCase();
-    branches = DEFAULT_BRANCHES.filter((b) => !q || b.name.toLowerCase().includes(q));
-  }
+  const branches = sourceBranches.filter((b) => {
+    if (!q) return true;
+    const hay = [b.name, b.hospitalName, b.location, ...(b.departments || [])]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return hay.includes(q);
+  });
 
   return (
     <>

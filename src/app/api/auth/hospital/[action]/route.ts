@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { revalidateTag } from "next/cache";
 import { connectDB } from "@/lib/db/mongoose";
 import {
   AdminNotification,
@@ -253,6 +254,7 @@ export async function POST(
       balance: 0,
       status: true,
     });
+    revalidateTag("catalog-data");
 
     await recordLoginLog("hospital", hospital._id.toString(), req);
     const notifMsg = {
