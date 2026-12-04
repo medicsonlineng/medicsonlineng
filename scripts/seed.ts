@@ -310,6 +310,13 @@ async function seed() {
       last_edit_by: superAdminDoc?._id,
       fields: [
         {
+          type: "select",
+          label: "ID Type",
+          name: "id_type",
+          required: true,
+          validation: { max: 0, min: 0, mimes: [], options: ["NIN", "Driving License", "Passport"], required: true },
+        },
+        {
           type: "file",
           label: "Front",
           name: "front",
@@ -322,13 +329,6 @@ async function seed() {
           name: "back",
           required: true,
           validation: { max: "2", mimes: ["jpg", "png", "webp", "jpeg"], min: 0, options: [], required: true },
-        },
-        {
-          type: "select",
-          label: "ID Type",
-          name: "id_type",
-          required: true,
-          validation: { max: 0, min: 0, mimes: [], options: ["NID", "Driving License", "Passport"], required: true },
         },
       ],
     },

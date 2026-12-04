@@ -445,18 +445,142 @@ export default async function PortalFrontendLayout({
             z-index: 1050 !important;
           }
         }
-        /* Prevent iOS/mobile auto-zoom when focusing inputs */
+        /* Prevent iOS/mobile auto-zoom when focusing inputs & ensure mobile form/footer separation */
         html, body {
           touch-action: manipulation;
         }
+        #top {
+          min-height: 100dvh;
+          display: flex;
+          flex-direction: column;
+        }
+        #top > main {
+          flex: 1 0 auto;
+          position: relative;
+          z-index: 2;
+        }
+        .footer-section {
+          position: relative;
+          z-index: 1;
+          clear: both;
+        }
+        /* Fix fixed 100vh on .register-form overflowing into the footer on mobile */
+        .register-section {
+          padding: 48px 0 64px;
+          position: relative;
+          z-index: 2;
+          overflow-x: clip;
+        }
+        .register-form {
+          height: auto !important;
+          min-height: calc(100svh - 220px);
+          width: 100%;
+        }
+        .register-section .register-form .login-form {
+          width: 100%;
+        }
+        .show_hide_password,
+        .show_hide_password-2 {
+          position: relative;
+        }
+        .show_hide_password input,
+        .show_hide_password-2 input {
+          padding-right: 46px !important;
+        }
+        .register-section .register-form .show_hide_password .show-pass,
+        .register-section .show_hide_password-2 .show-pass-2 {
+          top: 44px !important;
+          right: 24px;
+          z-index: 4;
+          padding: 4px;
+        }
+        input,
+        textarea,
+        select,
+        .form--control,
+        .form-control {
+          max-width: 100%;
+          box-sizing: border-box;
+          scroll-margin-top: 90px;
+          scroll-margin-bottom: 120px;
+        }
+        input[type="file"].form--control,
+        input[type="file"].form-control {
+          height: auto !important;
+          min-height: 46px;
+          padding: 9px 12px !important;
+          line-height: 1.4;
+          background-color: #ffffff;
+          cursor: pointer;
+        }
+        select.form--control,
+        select.form-control {
+          height: auto;
+          min-height: 46px;
+          line-height: 1.4;
+          background-color: #ffffff;
+          color: #0a0a0a;
+        }
+        textarea.form--control,
+        textarea.form-control {
+          height: auto;
+          min-height: 110px;
+          padding: 12px 16px;
+          line-height: 1.5;
+        }
+        .otp {
+          margin: 4px;
+          border: 1.5px solid #cbd5e1;
+          background-color: #ffffff;
+          color: #0a0a0a;
+          font-weight: 700;
+        }
+        .otp:focus {
+          border: 2px solid var(--primary-color) !important;
+          outline: none;
+        }
+        .hospital-theme-root .sidebar-logo .sidebar-logo-full {
+          max-width: 192px;
+        }
         @media only screen and (max-width: 991px) {
-          input,
+          input:not([type="checkbox"]):not([type="radio"]),
           textarea,
           select,
           .form--control,
           .form-control,
           .nice-select {
             font-size: 16px !important;
+          }
+          .body-wrapper {
+            padding-bottom: 72px !important;
+          }
+          .scrollToTop {
+            bottom: 20px;
+            right: 16px;
+            z-index: 90;
+          }
+        }
+        @media only screen and (max-width: 767px) {
+          .register-section {
+            padding: 28px 0 56px;
+          }
+          .register-form {
+            min-height: auto;
+          }
+          .forgot-password-section {
+            padding: 36px 0 56px !important;
+          }
+          .forgot-password-section .forgot-password-area {
+            padding: 24px 18px !important;
+          }
+          .footer-section .footer-area {
+            padding-top: 52px;
+          }
+        }
+        @media only screen and (max-width: 400px) {
+          .footer-subscribe-box .btn--base {
+            padding-left: 14px !important;
+            padding-right: 14px !important;
           }
         }
         /* Sticky sidebar logo (full logo & collapsed mini favicon) for User & Hospital portals */

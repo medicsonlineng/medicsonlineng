@@ -84,11 +84,11 @@ export default function FrontendFooter({
               </div>
               <form
                 onSubmit={handleSubscribe}
-                className="mt-4 mx-auto"
+                className="mt-4 mx-auto footer-subscribe-form"
                 style={{ maxWidth: "460px" }}
               >
                 <div
-                  className="d-flex align-items-center bg-white rounded-pill p-1 shadow-sm"
+                  className="footer-subscribe-box d-flex align-items-center bg-white rounded-pill p-1 shadow-sm"
                   style={{ border: "1px solid rgba(255,255,255,0.22)" }}
                 >
                   <input
@@ -98,7 +98,7 @@ export default function FrontendFooter({
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={t("Enter your email to subscribe...")}
                     className="form-control border-0 bg-transparent px-3 shadow-none"
-                    style={{ fontSize: "14px", color: "#0f172a" }}
+                    style={{ fontSize: "14px", color: "#0f172a", minWidth: 0, flex: "1 1 auto" }}
                     disabled={submitting}
                   />
                   <button

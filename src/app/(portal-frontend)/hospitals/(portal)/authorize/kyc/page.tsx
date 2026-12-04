@@ -10,6 +10,19 @@ function isImagePath(val: string): boolean {
   return /\.(png|jpe?g|webp|gif|svg)(\?|$)/i.test(val);
 }
 
+function sortKycFields<T extends { name?: string; label?: string; type?: string }>(items: T[]): T[] {
+  const rank = (item: T) => {
+    const n = String(item.name || "").toLowerCase();
+    const l = String(item.label || "").toLowerCase();
+    if (n === "id_type" || l === "id type" || l.includes("id type")) return 0;
+    if (item.type === "select") return 1;
+    if (n === "front" || l.includes("front")) return 2;
+    if (n === "back" || l.includes("back")) return 3;
+    return 4;
+  };
+  return [...items].sort((a, b) => rank(a) - rank(b));
+}
+
 export default function HospitalKycPage() {
   const { t } = useI18n();
   const [status, setStatus] = useState<number>(0);
@@ -28,8 +41,15 @@ export default function HospitalKycPage() {
       const j = await r.json();
       if (!j?.data) return;
       setStatus(Number(j.data.kyc_verified ?? 0));
-      setFields(j.data.fields || []);
-      setSubmitted(j.data.kyc_data || null);
+      setFields(sortKycFields(j.data.fields || []));
+      setSubmitted(
+        j.data.kyc_data
+          ? {
+              ...j.data.kyc_data,
+              data: sortKycFields(j.data.kyc_data.data || []),
+            }
+          : null
+      );
     } finally {
       setLoading(false);
     }
@@ -160,8 +180,12 @@ export default function HospitalKycPage() {
                     mimes.length > 0
                       ? mimes.map((m) => `.${m.replace(/^\./, "")}`).join(",")
                       : ".png,.jpg,.jpeg,.webp,.pdf";
+                  const isTopFullWidth =
+                    f.name?.toLowerCase() === "id_type" ||
+                    f.label?.toLowerCase().includes("id type") ||
+                    f.type === "select";
                   return (
-                    <div key={f.name} className="col-md-6 mb-3">
+                    <div key={f.name} className={`${isTopFullWidth ? "col-12" : "col-md-6"} mb-3`}>
                       <label className="form-label fw-semibold">
                         {f.label} {f.required && <span className="text-danger">*</span>}
                       </label>
