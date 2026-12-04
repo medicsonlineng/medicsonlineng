@@ -37,42 +37,46 @@ export default async function InvestigationPage({
 
   try {
     await connectDB();
-    const [activeHospitals, cats] = await Promise.all([
+    const filter: Record<string, unknown> = { status: true };
+    if (hospital) filter.hospital_id = hospital;
+    if (name?.trim()) {
+      filter.name = { $regex: escapeRegExp(name.trim()), $options: "i" };
+    }
+
+    const [activeHospitals, cats, docs] = await Promise.all([
       Hospital.find({ status: true, deleted_at: null }).select("hospital_name").sort({ hospital_name: 1 }).lean(),
       InvestigationCategory.find({ status: true }).lean(),
-    ]);
-    hospitalList = activeHospitals.map((h) => ({ _id: h._id.toString(), hospital_name: h.hospital_name }));
-    const activeHospitalIds = activeHospitals.map((h) => h._id);
-    const homeCat = cats.find((c) => c.numeric_id === GlobalConst.HOME_SERVICE_CATEGORY_ID);
-    const invCat = cats.find((c) => c.numeric_id !== GlobalConst.HOME_SERVICE_CATEGORY_ID);
-
-    const [anyInvCount, totalCount] = await Promise.all([
-      Investigation.countDocuments(),
-      Investigation.countDocuments({
-        status: true,
-        ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
-      }),
-    ]);
-    if (anyInvCount > 0 || activeHospitalIds.length > 0) {
-      hasDbRecords = true;
-    }
-    if (totalCount > 0 && activeHospitalIds.length > 0) {
-      const filter: Record<string, unknown> = {
-        status: true,
-        hospital_id: { $in: activeHospitalIds },
-      };
-      if (hospital) filter.hospital_id = hospital;
-      if (category === "home-service" && homeCat) filter.category_ids = homeCat._id;
-      if (category === "investigation" && invCat) filter.category_ids = invCat._id;
-      if (name?.trim()) {
-        filter.name = { $regex: escapeRegExp(name.trim()), $options: "i" };
-      }
-      const docs = await Investigation.find(filter)
+      Investigation.find(filter)
         .populate("hospital_id", "hospital_name")
         .populate("category_ids", "numeric_id name")
         .sort({ createdAt: -1 })
-        .lean();
-      items = docs.map((d) => {
+        .lean(),
+    ]);
+    hospitalList = activeHospitals.map((h) => ({ _id: h._id.toString(), hospital_name: h.hospital_name }));
+    const activeHospitalIdSet = new Set(activeHospitals.map((h) => h._id.toString()));
+    const homeCatId = cats.find((c) => c.numeric_id === GlobalConst.HOME_SERVICE_CATEGORY_ID)?._id?.toString();
+    const invCatId = cats.find((c) => c.numeric_id !== GlobalConst.HOME_SERVICE_CATEGORY_ID)?._id?.toString();
+
+    if (docs.length > 0 || activeHospitals.length > 0 || (await Investigation.countDocuments()) > 0) {
+      hasDbRecords = true;
+    }
+
+    const filteredDocs = docs.filter((d) => {
+      const hospObj = d.hospital_id as { _id?: { toString: () => string } } | null;
+      const hid = hospObj?._id?.toString();
+      if (!hid || !activeHospitalIdSet.has(hid)) return false;
+      const catArr = (d.category_ids as Array<{ _id?: { toString: () => string } }>) || [];
+      if (category === "home-service" && homeCatId && !catArr.some((c) => c._id?.toString() === homeCatId)) {
+        return false;
+      }
+      if (category === "investigation" && invCatId && !catArr.some((c) => c._id?.toString() === invCatId)) {
+        return false;
+      }
+      return true;
+    });
+
+    if (filteredDocs.length > 0) {
+      items = filteredDocs.map((d) => {
         const hospObj = d.hospital_id as { _id?: unknown; hospital_name?: string } | null;
         const catArr = (d.category_ids as Array<{ numeric_id?: number; name?: string }>) || [];
         return {

@@ -74,7 +74,7 @@ import {
   renderBrandedEmailHtml,
   sendEmail,
 } from "@/lib/mail/mailer";
-import { getDefaultCurrency } from "@/lib/data/site-data";
+import { bumpCmsRevision, clearSiteSnapshotCache, getDefaultCurrency } from "@/lib/data/site-data";
 import {
   ensureTransactionSettings,
   normalizeGatewayRatesForBaseCurrency,
@@ -202,6 +202,7 @@ async function handleAdminGet(
       Doctor.countDocuments(),
       Doctor.countDocuments({ status: 1 }),
       DoctorBooking.find()
+        .select("trx_id price total_charge payable_price payment_method status doctor_id hospital_id createdAt")
         .populate("doctor_id", "name")
         .populate("hospital_id", "hospital_name")
         .sort({ createdAt: -1 })
@@ -1251,6 +1252,7 @@ async function handleAdminGet(
 }
 
 function revalidateAll() {
+  clearSiteSnapshotCache();
   revalidateTag("site-data");
   revalidateTag("i18n");
   revalidatePath("/", "layout");
@@ -1286,6 +1288,7 @@ export async function POST(
   const { resource } = await context.params;
   const res = await handleAdminPost(req, context);
   if (res.ok && REVALIDATE_RESOURCES.has(resource)) {
+    await bumpCmsRevision();
     revalidateAll();
   }
   res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");

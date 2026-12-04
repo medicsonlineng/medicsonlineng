@@ -65,21 +65,52 @@ export default async function FindDoctorPage({
 
   try {
     await connectDB();
-    const [hospitals, branches, anyHospitalCount, anyDoctorCount] = await Promise.all([
+    const filter: Record<string, unknown> = { status: 1 };
+    let invalidFilter = false;
+    if (sp.hospital) {
+      if (Types.ObjectId.isValid(sp.hospital)) filter.hospital_id = sp.hospital;
+      else invalidFilter = true;
+    }
+    if (sp.branch) {
+      if (Types.ObjectId.isValid(sp.branch)) filter.branch_id = sp.branch;
+      else invalidFilter = true;
+    }
+    if (sp.department) {
+      if (Types.ObjectId.isValid(sp.department)) filter.department_id = sp.department;
+      else invalidFilter = true;
+    }
+    if (sp.name?.trim()) {
+      const rx = { $regex: escapeRegExp(sp.name.trim()), $options: "i" };
+      filter.$or = [{ name: rx }, { specialty: rx }, { title: rx }];
+    }
+
+    const [hospitals, branches, docs] = await Promise.all([
       Hospital.find({ status: true, deleted_at: null }).select("hospital_name").lean(),
       Branch.find({ status: true })
         .populate({ path: "department_ids", match: { status: true }, select: "name" })
         .lean(),
-      Hospital.countDocuments({ deleted_at: null }),
-      Doctor.countDocuments(),
+      invalidFilter
+        ? Promise.resolve([])
+        : Doctor.find(filter)
+            .populate("hospital_id", "hospital_name")
+            .populate("branch_id", "name")
+            .sort({ createdAt: -1 })
+            .lean(),
     ]);
 
-    if (anyHospitalCount > 0 || anyDoctorCount > 0) {
+    if (
+      hospitals.length > 0 ||
+      docs.length > 0 ||
+      (await Hospital.countDocuments({ deleted_at: null })) > 0 ||
+      (await Doctor.countDocuments()) > 0
+    ) {
       hasDbRecords = true;
-      const activeHospitalIds = hospitals.map((h) => h._id);
-      const activeBranchIds = branches
-        .filter((b) => activeHospitalIds.some((hid) => hid.toString() === b.hospital_id.toString()))
-        .map((b) => b._id);
+      const activeHospitalIdSet = new Set(hospitals.map((h) => h._id.toString()));
+      const activeBranchIdSet = new Set(
+        branches
+          .filter((b) => activeHospitalIdSet.has(b.hospital_id.toString()))
+          .map((b) => b._id.toString())
+      );
 
       hospitalsData = hospitals.map((h) => ({
         _id: h._id.toString(),
@@ -100,35 +131,13 @@ export default async function FindDoctorPage({
           })),
       }));
 
-      if (activeHospitalIds.length > 0 && activeBranchIds.length > 0) {
-        const filter: Record<string, unknown> = {
-          status: 1,
-          hospital_id: { $in: activeHospitalIds },
-          branch_id: { $in: activeBranchIds },
-        };
-        if (sp.hospital) {
-          if (Types.ObjectId.isValid(sp.hospital)) filter.hospital_id = sp.hospital;
-          else filter._id = null;
-        }
-        if (sp.branch) {
-          if (Types.ObjectId.isValid(sp.branch)) filter.branch_id = sp.branch;
-          else filter._id = null;
-        }
-        if (sp.department) {
-          if (Types.ObjectId.isValid(sp.department)) filter.department_id = sp.department;
-          else filter._id = null;
-        }
-        if (sp.name?.trim()) {
-          const rx = { $regex: escapeRegExp(sp.name.trim()), $options: "i" };
-          filter.$or = [{ name: rx }, { specialty: rx }, { title: rx }];
-        }
-
-        const docs = await Doctor.find(filter)
-          .populate("hospital_id", "hospital_name")
-          .populate("branch_id", "name")
-          .sort({ createdAt: -1 })
-          .lean();
-        doctorsData = docs.map((d) => ({
+      doctorsData = docs
+        .filter((d) => {
+          const hid = (d.hospital_id as { _id?: { toString: () => string } } | null)?._id?.toString();
+          const bid = (d.branch_id as { _id?: { toString: () => string } } | null)?._id?.toString();
+          return Boolean(hid && activeHospitalIdSet.has(hid) && bid && activeBranchIdSet.has(bid));
+        })
+        .map((d) => ({
           _id: d._id.toString(),
           slug: d.slug,
           name: d.name,
@@ -140,7 +149,6 @@ export default async function FindDoctorPage({
           hospitalName: (d.hospital_id as { hospital_name?: string } | null)?.hospital_name,
           branchName: (d.branch_id as { name?: string } | null)?.name,
         }));
-      }
     }
   } catch {
     // Fall back to seeded demo doctors below

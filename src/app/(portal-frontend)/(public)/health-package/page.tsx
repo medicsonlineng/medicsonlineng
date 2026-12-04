@@ -37,13 +37,25 @@ export default async function HealthPackagePage({
 
   try {
     await connectDB();
-    const activeHospitals = await Hospital.find({ status: true, deleted_at: null })
-      .select("_id")
-      .lean();
+    const filter: Record<string, unknown> = { status: true };
+    if (name?.trim()) {
+      const rx = { $regex: escapeRegExp(name.trim()), $options: "i" };
+      filter.$or = [{ name: rx }, { title: rx }, { description: rx }];
+    }
+
+    const [activeHospitals, initialDocs] = await Promise.all([
+      Hospital.find({ status: true, deleted_at: null }).select("_id").lean(),
+      HealthPackage.find(filter)
+        .populate("hospital_id", "hospital_name")
+        .sort({ createdAt: -1 })
+        .lean(),
+    ]);
     const activeHospitalIds = activeHospitals.map((h) => h._id);
+    const activeHospitalIdSet = new Set(activeHospitalIds.map((id) => id.toString()));
+    let docs = initialDocs;
 
     // Seed starter health packages for the first active hospital when none exist yet
-    if (activeHospitalIds.length > 0 && (await HealthPackage.countDocuments()) === 0) {
+    if (activeHospitalIds.length > 0 && initialDocs.length === 0 && !name?.trim() && (await HealthPackage.countDocuments()) === 0) {
       await HealthPackage.insertMany(
         DEFAULT_HEALTH_PACKAGES.map((p) => ({
           hospital_id: activeHospitalIds[0],
@@ -57,32 +69,23 @@ export default async function HealthPackagePage({
           status: true,
         }))
       ).catch(() => {});
-    }
-
-    const [anyPkgCount, totalCount] = await Promise.all([
-      HealthPackage.countDocuments(),
-      HealthPackage.countDocuments({
-        status: true,
-        ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
-      }),
-    ]);
-    if (anyPkgCount > 0 || activeHospitalIds.length > 0) {
-      hasDbRecords = true;
-    }
-    if (totalCount > 0 && activeHospitalIds.length > 0) {
-      const filter: Record<string, unknown> = {
-        status: true,
-        hospital_id: { $in: activeHospitalIds },
-      };
-      if (name?.trim()) {
-        const rx = { $regex: escapeRegExp(name.trim()), $options: "i" };
-        filter.$or = [{ name: rx }, { title: rx }, { description: rx }];
-      }
-      const docs = await HealthPackage.find(filter)
+      docs = await HealthPackage.find(filter)
         .populate("hospital_id", "hospital_name")
         .sort({ createdAt: -1 })
         .lean();
-      items = docs.map((d) => {
+    }
+
+    if (docs.length > 0 || activeHospitals.length > 0 || (await HealthPackage.countDocuments()) > 0) {
+      hasDbRecords = true;
+    }
+
+    const filteredDocs = docs.filter((d) => {
+      const hosp = d.hospital_id as { _id?: { toString: () => string } } | null;
+      return hosp?._id ? activeHospitalIdSet.has(hosp._id.toString()) : false;
+    });
+
+    if (filteredDocs.length > 0) {
+      items = filteredDocs.map((d) => {
         const hosp = d.hospital_id as { _id?: { toString: () => string }; hospital_name?: string } | null;
         return {
           _id: d._id.toString(),

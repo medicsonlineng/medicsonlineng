@@ -54,26 +54,27 @@ export default async function HospitalPortalLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const hospital = await getAuthenticatedHospital(undefined, { allowUnverified2FA: true });
-  if (!hospital) redirect("/hospitals/login");
-
   const session = await getSession("hospital");
-  if (hospital.two_factor_status && session && !session.twoFactorPassed) {
-    redirect("/hospitals/authorize/google-2fa");
-  }
+  if (!session) redirect("/hospitals/login");
 
-  const [settings, defCur, recentBookings, recentServices] = await Promise.all([
+  const [hospital, settings, defCur, recentBookings, recentServices] = await Promise.all([
+    getAuthenticatedHospital(undefined, { allowUnverified2FA: true }),
     getBasicSettings(),
     getDefaultCurrency(),
-    DoctorBooking.find({ hospital_id: hospital._id })
+    DoctorBooking.find({ hospital_id: session.id })
       .sort({ createdAt: -1 })
       .limit(6)
       .lean(),
-    ServiceBooking.find({ hospital_id: hospital._id })
+    ServiceBooking.find({ hospital_id: session.id })
       .sort({ createdAt: -1 })
       .limit(6)
       .lean(),
   ]);
+  if (!hospital) redirect("/hospitals/login");
+
+  if (hospital.two_factor_status && !session.twoFactorPassed) {
+    redirect("/hospitals/authorize/google-2fa");
+  }
 
   if (settings.hospital_email_verification && !hospital.email_verified) {
     let authRec = await HospitalAuthorization.findOne({ hospital_id: hospital._id }).sort({ createdAt: -1 });

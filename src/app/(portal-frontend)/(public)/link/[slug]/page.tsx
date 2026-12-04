@@ -1,9 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { connectDB } from "@/lib/db/mongoose";
-import { UsefulLink } from "@/lib/models";
 import { DEFAULT_USEFUL_LINKS } from "@/lib/data/defaults";
-import { getBasicSettings } from "@/lib/data/site-data";
+import { getBasicSettings, getUsefulLinkFullBySlug } from "@/lib/data/site-data";
 import { getTranslator, resolveLangField } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
@@ -19,26 +17,11 @@ export default async function UsefulLinkPage({
       ? "privacy-policy"
       : slug;
 
-  const [{ locale, t }, settings] = await Promise.all([
+  const [{ locale, t }, settings, { hasAnyDbLinks, doc: linkDoc }] = await Promise.all([
     getTranslator(),
     getBasicSettings(),
+    getUsefulLinkFullBySlug(resolvedSlug),
   ]);
-
-  let linkDoc: {
-    slug: string;
-    title: unknown;
-    content: unknown;
-    status?: boolean;
-  } | null = null;
-  let hasAnyDbLinks = false;
-
-  try {
-    await connectDB();
-    hasAnyDbLinks = (await UsefulLink.countDocuments()) > 0;
-    linkDoc = await UsefulLink.findOne({ slug: resolvedSlug }).lean();
-  } catch {
-    // Graceful fallback to bundled defaults when DB is unreachable
-  }
 
   if (linkDoc) {
     if (!linkDoc.status) notFound();

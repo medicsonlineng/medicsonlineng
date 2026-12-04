@@ -372,6 +372,8 @@ export default async function HomePage() {
                     "site-section"
                   )}
                   alt="Download App"
+                  loading="lazy"
+                  decoding="async"
                 />
               </div>
             </div>

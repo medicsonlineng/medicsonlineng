@@ -35,7 +35,7 @@ export async function GET(
   await connectDB();
 
   if (resource === "dashboard") {
-    const [bookings, serviceCount, notifications] = await Promise.all([
+    const [bookings, serviceCount, notifications, defCur] = await Promise.all([
       DoctorBooking.find({ user_id: user._id })
         .populate("doctor_id", "name image specialty fees")
         .populate("schedule_id", "from_time to_time day")
@@ -43,6 +43,7 @@ export async function GET(
         .lean(),
       ServiceBooking.countDocuments({ user_id: user._id }),
       UserNotification.find({ user_id: user._id }).sort({ createdAt: -1 }).limit(10).lean(),
+      getDefaultCurrency(),
     ]);
 
     const totalTransactions = bookings.length;
@@ -79,7 +80,6 @@ export async function GET(
       };
     });
 
-    const defCur = await getDefaultCurrency();
     return apiSuccess("Dashboard loaded", {
       user: {
         firstname: user.firstname,

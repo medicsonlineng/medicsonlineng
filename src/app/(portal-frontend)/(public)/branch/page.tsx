@@ -28,35 +28,30 @@ export default async function BranchPage({
 
   try {
     await connectDB();
-    const [activeHospitals, anyBranchCount] = await Promise.all([
+    const [activeHospitals, docs] = await Promise.all([
       Hospital.find({ status: true, deleted_at: null })
         .select("_id hospital_name address")
         .lean(),
-      Branch.countDocuments(),
-    ]);
-    const activeHospitalIds = activeHospitals.map((h) => h._id);
-    const totalCount = await Branch.countDocuments({
-      status: true,
-      ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
-    });
-
-    if (anyBranchCount > 0 || activeHospitals.length > 0) {
-      hasDbRecords = true;
-    }
-
-    if (totalCount > 0 && activeHospitalIds.length > 0) {
-      const filter: Record<string, unknown> = {
-        status: true,
-        hospital_id: { $in: activeHospitalIds },
-      };
-      const docs = await Branch.find(filter)
+      Branch.find({ status: true })
         .populate("hospital_id", "hospital_name address")
         .populate({ path: "department_ids", match: { status: true }, select: "name" })
         .sort({ createdAt: -1 })
-        .lean();
+        .lean(),
+    ]);
+    const activeHospitalIdSet = new Set(activeHospitals.map((h) => h._id.toString()));
 
+    if (docs.length > 0 || activeHospitals.length > 0 || (await Branch.countDocuments()) > 0) {
+      hasDbRecords = true;
+    }
+
+    const activeDocs = docs.filter((b) => {
+      const hid = (b.hospital_id as { _id?: { toString: () => string } } | null)?._id?.toString();
+      return hid ? activeHospitalIdSet.has(hid) : false;
+    });
+
+    if (activeDocs.length > 0) {
       const q = (name || "").trim().toLowerCase();
-      branches = docs
+      branches = activeDocs
         .map((b) => {
           const hosp = b.hospital_id as {
             _id?: { toString: () => string };

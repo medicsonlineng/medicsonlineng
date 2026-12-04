@@ -35,18 +35,19 @@ export default async function UserPortalLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await getAuthenticatedUser(undefined, { allowUnverified2FA: true });
+  const session = await getSession("user");
+  if (!session) redirect("/login");
+
+  const [user, settings, notifs] = await Promise.all([
+    getAuthenticatedUser(undefined, { allowUnverified2FA: true }),
+    getBasicSettings(),
+    UserNotification.find({ user_id: session.id }).sort({ createdAt: -1 }).limit(12).lean(),
+  ]);
   if (!user) redirect("/login");
 
-  const session = await getSession("user");
-  if (user.two_factor_status && session && !session.twoFactorPassed) {
+  if (user.two_factor_status && !session.twoFactorPassed) {
     redirect("/authorize/google-2fa");
   }
-
-  const [settings, notifs] = await Promise.all([
-    getBasicSettings(),
-    UserNotification.find({ user_id: user._id }).sort({ createdAt: -1 }).limit(12).lean(),
-  ]);
 
   if (settings.email_verification && !user.email_verified) {
     let authRec = await UserAuthorization.findOne({ user_id: user._id }).sort({ createdAt: -1 });

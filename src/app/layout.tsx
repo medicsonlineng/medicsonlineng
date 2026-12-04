@@ -60,13 +60,15 @@ export async function generateMetadata(): Promise<Metadata> {
     getTranslator(),
   ]);
   const fav = getPublicAssetUrl(settings.site_fav, "image-assets");
-  const title =
+  const title: string =
     (seo?.title && String(seo.title).trim()) ||
     `${t(settings.site_name)} - ${t(settings.site_title)}`;
-  const description =
+  const description: string =
     (seo?.desc && String(seo.desc).trim()) || t(settings.site_title);
   const keywords =
-    Array.isArray(seo?.tags) && seo.tags.length > 0 ? seo.tags : undefined;
+    Array.isArray(seo?.tags) && seo.tags.length > 0
+      ? seo.tags.map((tag) => String(tag))
+      : undefined;
   return {
     title,
     description,

@@ -1,9 +1,11 @@
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
+import { cache } from "react";
 import * as OTPAuth from "otpauth";
 import QRCode from "qrcode";
 import { UAParser } from "ua-parser-js";
 import { NextRequest, NextResponse } from "next/server";
+import { getBasicSettings } from "@/lib/data/site-data";
 import { connectDB } from "@/lib/db/mongoose";
 import {
   User,
@@ -11,7 +13,6 @@ import {
   Admin,
   AdminRole,
   AdminRolePermission,
-  BasicSettings,
   UserLoginLog,
   HospitalLoginLog,
   AdminLoginLog,
@@ -208,15 +209,62 @@ export async function recordLoginLog(
 }
 
 // --- Route Guards (Server Components & Route Handlers) ---
+const getCachedSsrUser = cache(
+  async (allowUnverified2FA: boolean): Promise<IUser | null> => {
+    const session = await getSession("user");
+    if (!session) return null;
+    await connectDB();
+    const user = await User.findById(session.id);
+    if (!user || !user.status || user.deleted_at) return null;
+    if (!allowUnverified2FA && user.two_factor_status && !session.twoFactorPassed) {
+      return null;
+    }
+    return user;
+  }
+);
+
+const getCachedSsrHospital = cache(
+  async (allowUnverified2FA: boolean): Promise<IHospital | null> => {
+    const session = await getSession("hospital");
+    if (!session) return null;
+    await connectDB();
+    const hospital = await Hospital.findById(session.id);
+    if (!hospital || !hospital.status || hospital.deleted_at) return null;
+    if (
+      !allowUnverified2FA &&
+      hospital.two_factor_status &&
+      !session.twoFactorPassed
+    ) {
+      return null;
+    }
+    return hospital;
+  }
+);
+
+const getCachedSsrAdmin = cache(
+  async (allowUnverified2FA: boolean): Promise<IAdmin | null> => {
+    const session = await getSession("admin");
+    if (!session) return null;
+    await connectDB();
+    const admin = await Admin.findById(session.id);
+    if (!admin || !admin.status) return null;
+    if (!allowUnverified2FA && admin.two_factor_status && !session.twoFactorPassed) {
+      return null;
+    }
+    return admin;
+  }
+);
+
 export async function getAuthenticatedUser(
   req?: NextRequest,
   options?: { allowUnverified2FA?: boolean }
 ): Promise<IUser | null> {
-  let session = req
-    ? await getSessionFromRequest(req, "user")
-    : await getSession("user");
+  if (!req) {
+    return getCachedSsrUser(Boolean(options?.allowUnverified2FA));
+  }
+  let session = await getSessionFromRequest(req, "user");
   let isBearer = false;
-  if (!session && req) {
+  if (!session) {
     session = await verifyApiBearerToken(req, "user");
     isBearer = Boolean(session);
   }
@@ -239,11 +287,12 @@ export async function getAuthenticatedHospital(
   req?: NextRequest,
   options?: { allowUnverified2FA?: boolean }
 ): Promise<IHospital | null> {
-  let session = req
-    ? await getSessionFromRequest(req, "hospital")
-    : await getSession("hospital");
+  if (!req) {
+    return getCachedSsrHospital(Boolean(options?.allowUnverified2FA));
+  }
+  let session = await getSessionFromRequest(req, "hospital");
   let isBearer = false;
-  if (!session && req) {
+  if (!session) {
     session = await verifyApiBearerToken(req, "hospital");
     isBearer = Boolean(session);
   }
@@ -266,9 +315,10 @@ export async function getAuthenticatedAdmin(
   req?: NextRequest,
   options?: { allowUnverified2FA?: boolean }
 ): Promise<IAdmin | null> {
-  const session = req
-    ? await getSessionFromRequest(req, "admin")
-    : await getSession("admin");
+  if (!req) {
+    return getCachedSsrAdmin(Boolean(options?.allowUnverified2FA));
+  }
+  const session = await getSessionFromRequest(req, "admin");
   if (!session) return null;
   await connectDB();
   const admin = await Admin.findById(session.id);
@@ -325,7 +375,7 @@ export function checkDemoAppMode(): NextResponse | null {
 export async function requireHospitalKyc(
   hospital: IHospital
 ): Promise<NextResponse | null> {
-  const settings = await BasicSettings.findOne().lean();
+  const settings = await getBasicSettings();
   if (
     settings?.hospital_kyc_verification &&
     hospital.kyc_verified !== GlobalConst.APPROVED

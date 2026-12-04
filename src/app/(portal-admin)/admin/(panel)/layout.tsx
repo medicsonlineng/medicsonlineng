@@ -21,36 +21,39 @@ export default async function AdminPanelLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const admin = await getAuthenticatedAdmin(undefined, { allowUnverified2FA: true });
+  const session = await getSession("admin");
+  if (!session) redirect("/admin/login");
+
+  await connectDB();
+  const [admin, settings, pendingTickets, notifications, dbLangs] = await Promise.all([
+    getAuthenticatedAdmin(undefined, { allowUnverified2FA: true }),
+    getBasicSettings(),
+    UserSupportTicket.countDocuments({ status: SupportTicketConst.PENDING }),
+    AdminNotification.find().sort({ createdAt: -1 }).limit(15).lean(),
+    getActiveLanguages(),
+  ]);
   if (!admin) redirect("/admin/login");
 
-  const session = await getSession("admin");
-  if (admin.two_factor_status && session && !session.twoFactorPassed) {
+  if (admin.two_factor_status && !session.twoFactorPassed) {
     redirect("/admin/authorize/google-2fa");
   }
 
-  await connectDB();
-  const notifFilter = admin.notification_clear_at
-    ? { createdAt: { $gt: admin.notification_clear_at } }
-    : {};
+  const filteredNotifs = admin.notification_clear_at
+    ? notifications.filter(
+        (n) => new Date(n.createdAt) > new Date(admin.notification_clear_at!)
+      )
+    : notifications;
 
-  const [settings, roles, superFlag, rolePerms, pendingTickets, notifications, dbLangs] =
-    await Promise.all([
-      getBasicSettings(),
-      admin.role_ids?.length
-        ? AdminRole.find({ _id: { $in: admin.role_ids } }).lean()
-        : Promise.resolve([]),
-      isSuperAdmin(admin),
-      admin.role_ids?.length
-        ? AdminRolePermission.find({
-            admin_role_id: { $in: admin.role_ids },
-            status: true,
-          }).lean()
-        : Promise.resolve([]),
-      UserSupportTicket.countDocuments({ status: SupportTicketConst.PENDING }),
-      AdminNotification.find(notifFilter).sort({ createdAt: -1 }).limit(15).lean(),
-      getActiveLanguages(),
-    ]);
+  const [roles, superFlag, rolePerms] = admin.role_ids?.length
+    ? await Promise.all([
+        AdminRole.find({ _id: { $in: admin.role_ids } }).lean(),
+        isSuperAdmin(admin),
+        AdminRolePermission.find({
+          admin_role_id: { $in: admin.role_ids },
+          status: true,
+        }).lean(),
+      ])
+    : [[], false, []];
 
   const allowedRoutes: string[] | null = superFlag
     ? null
@@ -79,7 +82,7 @@ export default async function AdminPanelLayout({
       pusherKey={pusherKey}
       pusherCluster={pusherCluster}
       beamsInstanceId={beamsInstanceId}
-      notifications={notifications.map((n) => ({
+      notifications={filteredNotifs.map((n) => ({
         _id: n._id.toString(),
         title: String(n.message?.title || "Admin Notice"),
         subtitle: String(n.message?.subtitle || ""),

@@ -4,7 +4,8 @@ import { cache } from "react";
 import { unstable_noStore as noStore } from "next/cache";
 import { cookies } from "next/headers";
 import { connectDB } from "@/lib/db/mongoose";
-import { Language, Translation } from "@/lib/models";
+import { Translation } from "@/lib/models";
+import { getActiveLanguages, getSiteSnapshot } from "@/lib/data/site-data";
 import { DEFAULT_LANGUAGES } from "@/lib/data/defaults";
 
 export interface LocaleState {
@@ -21,17 +22,7 @@ type CachedLangItem = {
 };
 
 export const getAllLanguages = cache(async (): Promise<CachedLangItem[]> => {
-  noStore();
-  try {
-    await connectDB();
-    const langs = await Language.find().sort({ createdAt: 1 }).lean();
-    if (langs.length > 0) {
-      return JSON.parse(JSON.stringify(langs)) as CachedLangItem[];
-    }
-  } catch {
-    // Fallback
-  }
-  return DEFAULT_LANGUAGES;
+  return getActiveLanguages();
 });
 
 export const getActiveLocale = cache(async (): Promise<LocaleState> => {
@@ -125,18 +116,30 @@ export function getPredefinedKeys(): string[] {
 const getTranslationsMapByCode = cache(
   async (code: string): Promise<Record<string, string>> => {
     noStore();
-    const fileMessages = readLangJsonFile(code);
+    const safeCode = code.toLowerCase();
+    const snap = await getSiteSnapshot();
+    if (snap?.translations.has(safeCode)) {
+      return snap.translations.get(safeCode)!;
+    }
+
+    const fileMessages = readLangJsonFile(safeCode);
     let dbMessages: Record<string, string> = {};
+    let dbOk = false;
     try {
       await connectDB();
-      const doc = await Translation.findOne({ code: code.toLowerCase() }).lean();
+      const doc = await Translation.findOne({ code: safeCode }).lean();
+      dbOk = true;
       if (doc?.messages && typeof doc.messages === "object") {
         dbMessages = doc.messages as Record<string, string>;
       }
     } catch {
       // Fallback to local JSON file
     }
-    return { ...fileMessages, ...dbMessages };
+    const merged = { ...fileMessages, ...dbMessages };
+    if (snap && dbOk) {
+      snap.translations.set(safeCode, merged);
+    }
+    return merged;
   }
 );
 
