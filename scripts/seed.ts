@@ -49,6 +49,7 @@ import {
   DEFAULT_LANGUAGES,
   DEFAULT_SETUP_PAGES,
   DEFAULT_SITE_SECTIONS,
+  DEFAULT_USEFUL_LINKS,
 } from "../src/lib/data/defaults";
 import {
   ADMIN_PERMISSION_ROUTES,
@@ -371,39 +372,7 @@ async function seed() {
   }
 
   // 10. Useful Links
-  const links = [
-    {
-      type: GlobalConst.USEFUL_LINK_PRIVACY_POLICY,
-      slug: "privacy-policy",
-      url: "privacy-policy",
-      editable: false,
-      title: { language: { en: { title: "Privacy Policy" } } },
-      content: {
-        language: {
-          en: {
-            content:
-              "<h3>Privacy Policy</h3><p>MedicsOnline respects patient and hospital confidentiality. Uploaded KYC files and medical booking data are encrypted and stored securely.</p>",
-          },
-        },
-      },
-    },
-    {
-      type: GlobalConst.UNKNOWN,
-      slug: "refund-policy",
-      url: "refund-policy",
-      editable: true,
-      title: { language: { en: { title: "Refund Policy" } } },
-      content: {
-        language: {
-          en: {
-            content:
-              "<h3>Refund Policy</h3><p>Canceled appointments are reviewed by the assigned hospital and refunded in accordance with booking terms.</p>",
-          },
-        },
-      },
-    },
-  ];
-  for (const l of links) {
+  for (const l of DEFAULT_USEFUL_LINKS) {
     await UsefulLink.findOneAndUpdate({ slug: l.slug }, { ...l, status: true }, { upsert: true });
   }
 

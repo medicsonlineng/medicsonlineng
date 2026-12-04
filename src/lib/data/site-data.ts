@@ -17,6 +17,7 @@ import {
   DEFAULT_LANGUAGES,
   DEFAULT_SETUP_PAGES,
   DEFAULT_SITE_SECTIONS,
+  DEFAULT_USEFUL_LINKS,
 } from "./defaults";
 import { ExtensionConst, GlobalConst } from "@/lib/constants";
 
@@ -206,34 +207,7 @@ const getCachedUsefulLinks = unstable_cache(
     } catch {
       // Fallback
     }
-    return [
-      {
-        slug: "privacy-policy",
-        url: "privacy-policy",
-        type: GlobalConst.USEFUL_LINK_PRIVACY_POLICY,
-        title: {
-          language: {
-            en: { title: "Privacy Policy" },
-            ar: { title: "سياسة الخصوصية" },
-            fr: { title: "Politique de confidentialité" },
-            es: { title: "Política de privacidad" },
-          },
-        },
-      },
-      {
-        slug: "refund-policy",
-        url: "refund-policy",
-        type: GlobalConst.UNKNOWN,
-        title: {
-          language: {
-            en: { title: "Refund Policy" },
-            ar: { title: "سياسة الاسترداد" },
-            fr: { title: "Politique de remboursement" },
-            es: { title: "Política de reembolso" },
-          },
-        },
-      },
-    ];
+    return DEFAULT_USEFUL_LINKS;
   },
   ["useful-links"],
   { tags: ["site-data"], revalidate: 60 }

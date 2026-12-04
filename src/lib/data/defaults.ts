@@ -1382,3 +1382,323 @@ export const DEFAULT_BRANCHES = [
   { _id: "default-branch-mirpur", name: "Mirpur Branch", slug: "mirpur-branch" },
   { _id: "default-branch-uttora", name: "Uttora Branch", slug: "uttora-branch" },
 ];
+
+export const DEFAULT_USEFUL_LINKS = [
+  {
+    type: "PRIVACY_POLICY",
+    slug: "privacy-policy",
+    url: "privacy-policy",
+    editable: false,
+    status: true,
+    title: {
+      language: {
+        en: { title: "Privacy Policy" },
+        fr: { title: "Politique de confidentialité" },
+        es: { title: "Política de privacidad" },
+        ar: { title: "سياسة الخصوصية" },
+      },
+    },
+    content: {
+      language: {
+        en: {
+          content: `
+<p><strong>Effective Date:</strong> December 2026</p>
+<p>Welcome to <strong>MedicsOnline</strong>. Protecting the privacy and confidentiality of patients, Partner Hospitals, licensed practitioners, and visitors using our web platform and mobile services is fundamental to everything we do. This Privacy Policy explains how we collect, use, store, share, and protect your personal and health-related information when you browse our website, book appointments, or operate a hospital account on MedicsOnline.</p>
+
+<h4>1. Information We Collect</h4>
+<p>Depending on whether you use MedicsOnline as a Patient, Partner Hospital, or visitor, we may collect:</p>
+<ul>
+  <li><strong>Patient Account &amp; Identity Details:</strong> Full name, email address, phone number, username, profile photo, gender, and age or date details provided when creating an account or booking a consultation.</li>
+  <li><strong>Healthcare Booking &amp; Clinical Coordination Data:</strong> Selected hospital branch, specialist doctor, appointment date and time slot, patient notes/symptoms entered at booking, prescriptions uploaded by your chosen hospital, and home-visit addresses or shift preferences for diagnostic/home healthcare requests.</li>
+  <li><strong>Partner Hospital &amp; KYC Records:</strong> Hospital name, facility licenses, government identification and KYC verification files, branch addresses, departments, doctor qualifications and schedules, diagnostic investigation lists, and payout bank/gateway instructions.</li>
+  <li><strong>Payment &amp; Transaction Information:</strong> Booking transaction references (TRX ID), selected payment method (online payment gateway or Pay Cash at Hospital), booking charges, hospital wallet balances, payout logs, and manual cash-commission transfer receipts. Payment card or bank credentials entered during online checkout are transmitted directly to our PCI-DSS compliant gateway providers and are never stored in raw form on MedicsOnline servers.</li>
+  <li><strong>Technical, Cookie &amp; Security Data:</strong> IP address, browser and device type, operating system, session identifiers, preferred interface language, Google 2FA status, and support ticket conversations.</li>
+</ul>
+
+<h4>2. How We Use Your Information</h4>
+<ul>
+  <li><strong>Deliver Healthcare Booking Services:</strong> Schedule doctor consultations, diagnostic investigations, health packages, and home care visits with your chosen hospital, and provide digital prescriptions and receipts.</li>
+  <li><strong>Verify Partner Facilities:</strong> Review Hospital KYC credentials to maintain patient trust and platform safety.</li>
+  <li><strong>Process Payments &amp; Settlements:</strong> Confirm online gateway transactions, credit hospital online wallets, reconcile platform fees, and process approved hospital payouts or cash-commission settlements.</li>
+  <li><strong>Transactional &amp; Support Communications:</strong> Send OTP codes, password resets, appointment confirmations/cancellations, real-time notifications, and responses to support tickets. Newsletter emails are sent only where you subscribe or consent, and include an opt-out option.</li>
+  <li><strong>Platform Security &amp; Compliance:</strong> Prevent unauthorized access, fraud, duplicate bookings, and comply with legal obligations, including applicable privacy standards such as the Nigeria Data Protection Act (NDPA).</li>
+</ul>
+
+<h4>3. How We Share Information</h4>
+<p><strong>We never sell or rent your personal or health information.</strong> We share data only to the extent required to operate the platform:</p>
+<ul>
+  <li><strong>Booked Hospitals &amp; Medical Providers:</strong> Your booking details, contact information, and patient notes are shared strictly with the hospital and department you select so they can deliver care.</li>
+  <li><strong>Payment Gateway Partners:</strong> Online payments are processed securely by authorized payment gateways (such as Paystack, Flutterwave, Stripe, PayPal, Razorpay, SSLCommerz, CoinGate, QRPay, or Perfect Money) solely to complete and verify your transaction.</li>
+  <li><strong>Cloud Infrastructure &amp; Communication Providers:</strong> Encrypted file storage providers (for private KYC documents, prescriptions, and receipts), email delivery services, and real-time notification services operating under strict confidentiality controls.</li>
+  <li><strong>Legal &amp; Regulatory Authorities:</strong> Where required by valid court order, law enforcement request, or healthcare/financial compliance audit.</li>
+</ul>
+
+<h4>4. Data Storage, Security &amp; Retention</h4>
+<ul>
+  <li>All web traffic and API communications are protected with HTTPS/SSL encryption in transit, cryptographic password hashing, and optional Two-Factor Authentication (2FA).</li>
+  <li>Sensitive files—including Hospital KYC uploads, medical prescriptions, and settlement proofs—are stored in access-controlled private storage and served only through authenticated, time-limited signed links.</li>
+  <li>We retain personal and financial records only for as long as your account remains active or as required to provide services, resolve disputes, and meet statutory accounting or medical record obligations.</li>
+</ul>
+
+<h4>5. Cookies &amp; Tracking Technologies</h4>
+<p>We use essential cookies to keep you signed in securely, preserve your selected language, and remember cookie consent preferences. You can control or clear cookies in your browser settings at any time; disabling essential session cookies may affect portal login functionality.</p>
+
+<h4>6. Your Privacy Rights &amp; Account Controls</h4>
+<ul>
+  <li><strong>Access &amp; Correction:</strong> Review and update your personal or hospital profile details directly from your dashboard settings.</li>
+  <li><strong>Communication Preferences:</strong> Unsubscribe from promotional or newsletter emails at any time.</li>
+  <li><strong>Account Deletion:</strong> Both Patients and Partner Hospitals may permanently delete their accounts from Profile Settings or request deletion by contacting our support team.</li>
+</ul>
+
+<h4>7. Children &amp; Dependents</h4>
+<p>MedicsOnline accounts are intended for adults aged 18 and older. Bookings for minors or dependents must be created and supervised by a parent or legal guardian.</p>
+
+<h4>8. Updates to This Privacy Policy</h4>
+<p>We may update this Privacy Policy from time to time to reflect operational, legal, or security enhancements. Changes take effect once posted on this page with an updated effective date.</p>
+
+<h4>9. Contact Us</h4>
+<p>If you have privacy questions, data requests, or security concerns, please contact MedicsOnline:</p>
+<ul>
+  <li><strong>Email:</strong> <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a></li>
+  <li><strong>Web Contact &amp; Support:</strong> Visit our <a href="/contact">Contact Page</a> or submit a Support Ticket inside your User or Hospital dashboard.</li>
+</ul>
+`,
+        },
+        fr: {
+          content: `
+<p><strong>Date d'effet :</strong> Décembre 2026</p>
+<p>Bienvenue sur <strong>MedicsOnline</strong>. La protection de la vie privée et de la confidentialité des patients, des hôpitaux partenaires, des médecins et des visiteurs est au cœur de nos engagements. Cette Politique de confidentialité décrit comment nous collectons, utilisons, protégeons et partageons vos données sur la plateforme.</p>
+
+<h4>1. Informations collectées</h4>
+<ul>
+  <li><strong>Données de compte patient :</strong> Nom complet, adresse e-mail, numéro de téléphone, nom d'utilisateur, photo de profil, genre et âge fournis lors de l'inscription ou d'une réservation.</li>
+  <li><strong>Données de rendez-vous et de coordination médicale :</strong> Établissement hospitalier, médecin sélectionné, date, créneau horaire, notes patient, ordonnances déposées par l'hôpital et adresse pour les soins à domicile ou analyses.</li>
+  <li><strong>Données des hôpitaux partenaires et KYC :</strong> Dénomination de l'établissement, justificatifs d'identification et licences KYC, succursales, départements, profils médicaux, tarifs et coordonnées bancaires de retrait.</li>
+  <li><strong>Données de paiement et transactions :</strong> Références de transaction (TRX ID), mode de paiement choisi (paiement en ligne ou paiement en espèces à l'hôpital), frais de plateforme et justificatifs de règlement. Les données bancaires saisies lors du paiement en ligne sont traitées directement par nos prestataires certifiés PCI-DSS et ne sont jamais stockées en clair.</li>
+  <li><strong>Données techniques et de sécurité :</strong> Adresse IP, navigateur, appareil, cookies essentiels, préférences linguistiques et statut d'authentification 2FA.</li>
+</ul>
+
+<h4>2. Utilisation de vos informations</h4>
+<ul>
+  <li>Confirmer et gérer vos consultations médicales, analyses diagnostiques, bilans de santé et visites à domicile.</li>
+  <li>Vérifier l'authenticité des hôpitaux partenaires via le processus KYC.</li>
+  <li>Traiter les paiements en ligne, les soldes hospitaliers, les retraits et la réconciliation des commissions.</li>
+  <li>Envoyer les confirmations, notifications en temps réel, codes de vérification et réponses du support.</li>
+  <li>Prévenir la fraude et respecter nos obligations légales et réglementaires (notamment la loi NDPA).</li>
+</ul>
+
+<h4>3. Partage et sécurité des données</h4>
+<p>Nous ne vendons jamais vos données personnelles ou médicales. Elles sont partagées uniquement avec l'hôpital sélectionné pour exécuter votre soin, nos prestataires de paiement et d'hébergement sécurisé (avec fichiers privés accessibles uniquement par liens signés temporaires), ou lorsque la loi l'exige.</p>
+
+<h4>4. Vos droits</h4>
+<p>Vous pouvez consulter, modifier ou supprimer votre compte depuis les paramètres de votre profil, gérer vos cookies dans votre navigateur, ou nous écrire à <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a> ou via la <a href="/contact">page Contact</a>.</p>
+`,
+        },
+        es: {
+          content: `
+<p><strong>Fecha de vigencia:</strong> Diciembre de 2026</p>
+<p>Bienvenido a <strong>MedicsOnline</strong>. Proteger la privacidad y confidencialidad de pacientes, hospitales asociados, especialistas médicos y visitantes es fundamental para nuestra plataforma. Esta Política de Privacidad explica cómo recopilamos, usamos, protegemos y compartimos tu información.</p>
+
+<h4>1. Información que recopilamos</h4>
+<ul>
+  <li><strong>Datos de cuenta del paciente:</strong> Nombre completo, correo electrónico, teléfono, usuario, fotografía de perfil, género y edad proporcionados al registrarte o agendar una cita.</li>
+  <li><strong>Datos de reservas y coordinación médica:</strong> Hospital y sucursal elegidos, médico, fecha y horario, notas clínicas ingresadas al reservar, recetas emitidas por el hospital y dirección para servicios a domicilio o análisis diagnósticos.</li>
+  <li><strong>Información de hospitales y verificación KYC:</strong> Datos del centro de salud, licencias y documentos KYC, especialidades, horarios médicos y datos bancarios para retiros.</li>
+  <li><strong>Datos de pago y transacciones:</strong> Código de referencia (TRX ID), método elegido (pasarela en línea o pago en efectivo en el hospital), cargos de servicio y comprobantes. Los datos de tarjetas se procesan directamente en pasarelas certificadas PCI-DSS y nunca se almacenan sin cifrar en nuestros servidores.</li>
+  <li><strong>Datos técnicos y cookies:</strong> Dirección IP, dispositivo, navegador, idioma preferido y estado de autenticación 2FA.</li>
+</ul>
+
+<h4>2. Cómo usamos y protegemos tu información</h4>
+<ul>
+  <li>Gestionar citas médicas, paquetes de salud, análisis de laboratorio y atención a domicilio.</li>
+  <li>Verificar hospitales asociados mediante KYC y prevenir actividades fraudulentas.</li>
+  <li>Procesar pagos en línea, billeteras hospitalarias, retiros y liquidación de comisiones.</li>
+  <li>Almacenar documentos sensibles (KYC, recetas médicas y recibos) bajo acceso privado cifrado y enlaces firmados temporales.</li>
+</ul>
+
+<h4>3. Tus derechos y contacto</h4>
+<p>Nunca vendemos tu información personal ni médica. Puedes actualizar tus datos o eliminar tu cuenta desde la configuración de tu perfil, o escribirnos a <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a> o mediante la <a href="/contact">página de Contacto</a>.</p>
+`,
+        },
+        ar: {
+          content: `
+<p><strong>تاريخ السريان:</strong> ديسمبر 2026</p>
+<p>مرحبًا بكم في <strong>MedicsOnline</strong>. نلتزم بحماية خصوصية وسرية بيانات المرضى والمستشفيات الشريكة والأطباء والزوار عند استخدام موقعنا وخدماتنا الرقمية. توضح هذه السياسة كيفية جمع معلوماتك واستخدامها وحمايتها ومشاركتها.</p>
+
+<h4>1. المعلومات التي نجمعها</h4>
+<ul>
+  <li><strong>بيانات حساب المريض:</strong> الاسم الكامل، البريد الإلكتروني، رقم الهاتف، اسم المستخدم، الجنس، والعمر عند إنشاء الحساب أو حجز موعد.</li>
+  <li><strong>بيانات الحجوزات والتنسيق الصحي:</strong> المستشفى والفرع المختار، الطبيب، الموعد، ملاحظات الحجز، الوصفات الطبية المرفوعة من المستشفى، والعنوان لخدمات الرعاية المنزلية والفحوصات.</li>
+  <li><strong>بيانات المستشفيات والتحقق (KYC):</strong> اسم المنشأة، التراخيص ووثائق الهوية للتحقق، الأقسام، الأطباء، الجداول، وتفاصيل الحساب البنكي للسحب.</li>
+  <li><strong>بيانات المدفوعات والمعاملات:</strong> رقم المرجع (TRX ID)، وسيلة الدفع (بوابة الدفع الإلكتروني أو الدفع نقدًا في المستشفى)، الرسوم، ومحافظ المستشفيات. تتم معالجة بيانات البطاقات عبر مزودي الدفع المعتمدين ولا يتم تخزينها لدينا بشكل مكشوف.</li>
+  <li><strong>البيانات التقنية والأمنية:</strong> عنوان IP، نوع الجهاز والمتصفح، ملفات تعريف الارتباط الضرورية، تفضيلات اللغة، والمصادقة الثنائية (2FA).</li>
+</ul>
+
+<h4>2. كيف نستخدم معلوماتك ونحميها</h4>
+<ul>
+  <li>تنفيذ حجوزات الأطباء، الفحوصات، الباقات الصحية، والزيارات المنزلية.</li>
+  <li>توثيق المستشفيات المعتمدة، معالجة المدفوعات والتسويات، وإرسال تأكيدات الحجز والإشعارات الفورية.</li>
+  <li>تخزين الملفات الحساسة (ملفات KYC والوصفات الطبية وإيصالات السداد) في تخزين خاص محمي بروابط موقعة مؤقتة وتشفير HTTPS/SSL.</li>
+</ul>
+
+<h4>3. حقوقك والتواصل معنا</h4>
+<p>لا نقوم ببيع بياناتك الشخصية أو الطبية مطلقًا. يمكنك تعديل بياناتك أو حذف حسابك من إعدادات الملف الشخصي، أو التواصل معنا عبر <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a> أو من خلال <a href="/contact">صفحة اتصل بنا</a>.</p>
+`,
+        },
+      },
+    },
+  },
+  {
+    type: "UNKNOWN",
+    slug: "refund-policy",
+    url: "refund-policy",
+    editable: true,
+    status: true,
+    title: {
+      language: {
+        en: { title: "Refund Policy" },
+        fr: { title: "Politique de remboursement" },
+        es: { title: "Política de reembolso" },
+        ar: { title: "سياسة الاسترداد" },
+      },
+    },
+    content: {
+      language: {
+        en: {
+          content: `
+<p><strong>Effective Date:</strong> December 2026</p>
+<p>At <strong>MedicsOnline</strong>, we are committed to transparent and fair handling of cancellations and refunds across doctor consultations, diagnostic investigations, health packages, and home healthcare services. This Refund Policy explains when a refund is available, how online and cash bookings differ, and how to submit a claim.</p>
+
+<h4>1. Online Payments vs. Pay Cash at Hospital</h4>
+<ul>
+  <li><strong>Online Prepayments:</strong> When you pay online through a supported gateway (such as Paystack, Flutterwave, Stripe, PayPal, Razorpay, SSLCommerz, CoinGate, QRPay, or Perfect Money), your payment covers the hospital service fee plus the applicable MedicsOnline platform charge. Approved refunds for online payments are processed back through the platform to your original payment method.</li>
+  <li><strong>Pay Cash at Hospital:</strong> When you select Pay Cash, no money is collected online at booking—you pay directly at the hospital upon arrival or service delivery. Any refund for a cash booking must be requested directly from the treating hospital using your booking TRX ID and hospital receipt. MedicsOnline can help mediate unresolved cash-booking disputes when contacted within 48 hours.</li>
+</ul>
+
+<h4>2. Eligibility for Full Refunds (Online Bookings)</h4>
+<p>You are eligible for a full refund (including platform booking fees) in the following cases:</p>
+<ul>
+  <li><strong>Hospital or Doctor Cancellation:</strong> The hospital cancels, rejects, or cannot fulfill your confirmed appointment, diagnostic test, health package, or home visit.</li>
+  <li><strong>Advance Patient Cancellation:</strong> You submit a cancellation or rescheduling request at least <strong>24 hours before</strong> your scheduled appointment or home-service slot, provided the booking has not yet been marked as Completed.</li>
+  <li><strong>Technical or Duplicate Billing Error:</strong> Your card or account was debited twice for the same transaction, or an online payment succeeded at the gateway without generating a valid confirmed booking.</li>
+</ul>
+
+<h4>3. Partial Refunds &amp; Service Quality Review</h4>
+<p>If an appointment, home healthcare visit, or diagnostic package is only partially fulfilled or materially differs from what was described at booking, you may request a partial or full refund within <strong>48 hours</strong> of the scheduled service date. MedicsOnline will review records and consult the Partner Hospital before making a fair determination.</p>
+
+<h4>4. Non-Refundable Situations</h4>
+<ul>
+  <li>Appointments or home visits already marked as <strong>Completed</strong> and delivered as scheduled, unless a verified service failure is reported within 48 hours.</li>
+  <li>Patient no-shows or missed time slots without at least 24 hours advance notice (subject to verified medical emergency exceptions reviewed case by case).</li>
+  <li>Promotional discounts or coupon reductions beyond the net cash amount actually paid.</li>
+</ul>
+
+<h4>5. How to Request a Refund</h4>
+<ol>
+  <li><strong>Submit a Request:</strong> Open a support ticket from your <a href="/user/support-ticket">User Support Portal</a> or email <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a> within 48 hours of the issue. Include your <strong>Booking TRX ID</strong>, hospital name, reason for the request, and any supporting proof (screenshots or payment receipt).</li>
+  <li><strong>Verification (2–3 Business Days):</strong> Our billing and support team verifies the transaction status with the payment gateway and confirms service status with the Partner Hospital.</li>
+  <li><strong>Payout Processing (5–10 Business Days):</strong> Once approved, you receive an email confirmation and funds are refunded to your original payment method within 5–10 business days, depending on your bank or card issuer.</li>
+</ol>
+
+<h4>6. Partner Hospital Wallet &amp; Remittance Adjustments</h4>
+<ul>
+  <li>If a Hospital withdrawal request is rejected by Administration prior to payout execution, the full debited payable amount is automatically returned to the Hospital Online Wallet.</li>
+  <li>If a manual cash-commission settlement proof is submitted in error or rejected prior to approval, the pending deduction is canceled so the Hospital ledger reflects only verified settlements.</li>
+</ul>
+
+<h4>7. Changes to This Policy</h4>
+<p>MedicsOnline may update this Refund Policy periodically to reflect regulatory, payment gateway, or operational updates. The effective date at the top of this page shows the latest revision.</p>
+
+<h4>8. Contact &amp; Dispute Resolution</h4>
+<p>For refund inquiries or escalations, please reach out anytime:</p>
+<ul>
+  <li><strong>Email:</strong> <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a></li>
+  <li><strong>Contact Form &amp; Support Desk:</strong> <a href="/contact">Contact Page</a> or Support Tickets inside your portal dashboard.</li>
+</ul>
+`,
+        },
+        fr: {
+          content: `
+<p><strong>Date d'effet :</strong> Décembre 2026</p>
+<p>Chez <strong>MedicsOnline</strong>, nous veillons à ce que toute demande d'annulation ou de remboursement pour les consultations médicales, examens diagnostiques, bilans de santé et soins à domicile soit traitée avec transparence et équité.</p>
+
+<h4>1. Paiements en ligne vs Paiement en espèces à l'hôpital</h4>
+<ul>
+  <li><strong>Paiements en ligne :</strong> Les remboursements approuvés sont reversés sur le moyen de paiement d'origine.</li>
+  <li><strong>Paiement en espèces :</strong> Aucun fonds n'étant encaissé en ligne, le remboursement doit être demandé directement auprès de l'hôpital avec votre référence de réservation (TRX ID).</li>
+</ul>
+
+<h4>2. Conditions d'éligibilité au remboursement</h4>
+<ul>
+  <li><strong>Annulation par l'hôpital ou le médecin :</strong> Remboursement intégral automatique (y compris les frais de service).</li>
+  <li><strong>Annulation par le patient :</strong> Les demandes effectuées au moins <strong>24 heures avant</strong> l'horaire prévu (et avant exécution) sont éligibles à un remboursement.</li>
+  <li><strong>Erreur technique ou double débit :</strong> Remboursement intégral après vérification auprès de la passerelle de paiement.</li>
+  <li><strong>Service non conforme :</strong> Signalement à effectuer sous <strong>48 heures</strong> avec justificatifs.</li>
+</ul>
+
+<h4>3. Cas non remboursables</h4>
+<p>Les rendez-vous honorés et marqués comme terminés, ainsi que les absences non signalées au moins 24 heures à l'avance, ne sont pas remboursables sauf urgence médicale justifiée.</p>
+
+<h4>4. Procédure et délais</h4>
+<p>Ouvrez un ticket dans votre espace support ou écrivez à <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a> avec votre numéro <strong>TRX ID</strong>. Après vérification sous 2 à 3 jours ouvrables, les remboursements approuvés sont crédités sous <strong>5 à 10 jours ouvrables</strong>.</p>
+`,
+        },
+        es: {
+          content: `
+<p><strong>Fecha de vigencia:</strong> Diciembre de 2026</p>
+<p>En <strong>MedicsOnline</strong> nos comprometemos a gestionar las cancelaciones y reembolsos de consultas médicas, análisis clínicos, paquetes de salud y servicios a domicilio de forma clara y justa.</p>
+
+<h4>1. Pagos en línea vs. Pago en efectivo en el hospital</h4>
+<ul>
+  <li><strong>Pagos en línea:</strong> Los reembolsos aprobados se procesan directamente hacia el método de pago original.</li>
+  <li><strong>Pago en efectivo:</strong> Al pagarse directamente en el centro médico, cualquier devolución se gestiona con el hospital presentando tu TRX ID y comprobante.</li>
+</ul>
+
+<h4>2. Elegibilidad para reembolso</h4>
+<ul>
+  <li><strong>Cancelación por parte del hospital o médico:</strong> Reembolso total, incluidos los cargos de plataforma.</li>
+  <li><strong>Cancelación anticipada del paciente:</strong> Solicitudes enviadas al menos <strong>24 horas antes</strong> de la cita (si no ha sido marcada como completada).</li>
+  <li><strong>Cobro duplicado o error técnico:</strong> Reembolso íntegro tras validación en la pasarela de pagos.</li>
+  <li><strong>Inconformidad del servicio:</strong> Reporte dentro de las <strong>48 horas</strong> posteriores con evidencia de respaldo.</li>
+</ul>
+
+<h4>3. Casos no reembolsables</h4>
+<p>No aplican reembolsos por ausencias sin aviso previo de 24 horas ni por consultas o exámenes ya completados sin incidente reportado dentro de las 48 horas.</p>
+
+<h4>4. Cómo solicitarlo</h4>
+<p>Envía un ticket en tu portal o escribe a <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a> indicando tu <strong>TRX ID</strong> y motivo. Revisaremos tu caso en 2–3 días hábiles y, una vez aprobado, el abono se reflejará en <strong>5–10 días hábiles</strong>.</p>
+`,
+        },
+        ar: {
+          content: `
+<p><strong>تاريخ السريان:</strong> ديسمبر 2026</p>
+<p>تلتزم منصة <strong>MedicsOnline</strong> بالوضوح والعدالة في معالجة طلبات الإلغاء والاسترداد لحجوزات الأطباء، الفحوصات الطبية، الباقات الصحية، وخدمات الرعاية المنزلية.</p>
+
+<h4>1. الدفع الإلكتروني مقابل الدفع نقدًا في المستشفى</h4>
+<ul>
+  <li><strong>المدفوعات الإلكترونية:</strong> تُعاد المبالغ المستردة المعتمدة إلى وسيلة الدفع الأصلية المستخدمة أثناء الحجز.</li>
+  <li><strong>الدفع نقدًا في المستشفى:</strong> نظرًا لأن التحصيل يتم مباشرة في المستشفى، يُطلب الاسترداد من المستشفى المعني باستخدام رقم الحجز (TRX ID) والإيصال.</li>
+</ul>
+
+<h4>2. حالات استحقاق الاسترداد الكامل (للحجوزات الإلكترونية)</h4>
+<ul>
+  <li>إلغاء الموعد أو الخدمة من قِبل المستشفى أو الطبيب.</li>
+  <li>إلغاء المريض للموعد قبل الموعد المحدد بـ <strong>24 ساعة على الأقل</strong> (وقبل إتمام الخدمة).</li>
+  <li>حدوث خصم مكرر أو خطأ تقني في بوابة الدفع دون تأكيد الحجز.</li>
+</ul>
+
+<h4>3. الاسترداد الجزئي والحالات غير المستردة</h4>
+<ul>
+  <li>في حال عدم تطابق الخدمة مع المواصفات المتفق عليها، يجب تقديم طلب مراجعة خلال <strong>48 ساعة</strong> من موعد الخدمة.</li>
+  <li>لا يشمل الاسترداد حالات التغيب دون إشعار مسبق بـ 24 ساعة أو الخدمات المكتملة دون تقديم شكوى موثقة خلال 48 ساعة.</li>
+</ul>
+
+<h4>4. خطوات تقديم طلب الاسترداد</h4>
+<p>تواصل معنا عبر تذاكر الدعم في حسابك أو أرسل رقم الحجز <strong>TRX ID</strong> وتفاصيل الطلب إلى <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a>. تتم المراجعة خلال 2–3 أيام عمل، ويُحول المبلغ المعتمد خلال <strong>5–10 أيام عمل</strong>.</p>
+`,
+        },
+      },
+    },
+  },
+];
+

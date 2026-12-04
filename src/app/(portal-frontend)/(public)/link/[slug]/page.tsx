@@ -1,7 +1,10 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connectDB } from "@/lib/db/mongoose";
 import { UsefulLink } from "@/lib/models";
-import { getActiveLocale, resolveLangField } from "@/lib/i18n";
+import { DEFAULT_USEFUL_LINKS } from "@/lib/data/defaults";
+import { getBasicSettings } from "@/lib/data/site-data";
+import { getTranslator, resolveLangField } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -11,23 +14,115 @@ export default async function UsefulLinkPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const locale = await getActiveLocale();
-  await connectDB();
-  let link = await UsefulLink.findOne({ slug, status: true }).lean();
-  if (!link && (slug === "terms-condition" || slug === "terms-and-conditions")) {
-    link = await UsefulLink.findOne({ slug: "privacy-policy", status: true }).lean();
-  }
-  if (!link) notFound();
+  const resolvedSlug =
+    slug === "terms-condition" || slug === "terms-and-conditions"
+      ? "privacy-policy"
+      : slug;
 
-  const title = resolveLangField(link.title, "title", locale.code);
-  const content = resolveLangField(link.content, "content", locale.code);
+  const [{ locale, t }, settings] = await Promise.all([
+    getTranslator(),
+    getBasicSettings(),
+  ]);
+
+  let linkDoc: {
+    slug: string;
+    title: unknown;
+    content: unknown;
+  } | null = null;
+
+  try {
+    await connectDB();
+    linkDoc = await UsefulLink.findOne({ slug: resolvedSlug, status: true }).lean();
+  } catch {
+    // Graceful fallback to bundled defaults
+  }
+
+  const fallbackDoc = DEFAULT_USEFUL_LINKS.find((d) => d.slug === resolvedSlug) || null;
+  if (!linkDoc && !fallbackDoc) notFound();
+
+  const title =
+    resolveLangField(linkDoc?.title, "title", locale.code) ||
+    resolveLangField(fallbackDoc?.title, "title", locale.code) ||
+    resolvedSlug;
+
+  const dbContent = resolveLangField(linkDoc?.content, "content", locale.code);
+  const content =
+    dbContent && dbContent.trim().length > 0
+      ? dbContent
+      : resolveLangField(fallbackDoc?.content, "content", locale.code);
+
+  if (!content) notFound();
 
   return (
     <section className="contact-section ptb-120">
       <div className="container">
-        <h2 className="title mb-4">{title}</h2>
-        <div dangerouslySetInnerHTML={{ __html: content }} />
+        <div className="row justify-content-center">
+          <div className="col-lg-10">
+            <div className="bg-white rounded-4 shadow-sm p-4 p-md-5 border">
+              <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom pb-3 mb-4">
+                <div>
+                  <span className="text--base fw-semibold small text-uppercase">
+                    {settings.site_name}
+                  </span>
+                  <h2 className="title mt-1 mb-0">{title}</h2>
+                </div>
+                <div className="d-flex flex-wrap gap-2">
+                  <Link href="/" className="btn btn-sm btn-outline-secondary">
+                    {t("Back to Home")}
+                  </Link>
+                  <Link href="/contact" className="btn btn-sm btn--base">
+                    {t("Contact Us")}
+                  </Link>
+                </div>
+              </div>
+
+              <div
+                className="policy-content"
+                dangerouslySetInnerHTML={{ __html: content }}
+              />
+            </div>
+          </div>
+        </div>
       </div>
+
+      <style>{`
+        .policy-content {
+          color: #334155;
+          font-size: 15px;
+          line-height: 1.8;
+        }
+        .policy-content h3,
+        .policy-content h4 {
+          color: #0f172a;
+          font-weight: 700;
+          margin-top: 1.75rem;
+          margin-bottom: 0.75rem;
+        }
+        .policy-content h4 {
+          font-size: 18px;
+        }
+        .policy-content p {
+          margin-bottom: 1rem;
+        }
+        .policy-content ul {
+          list-style-type: disc;
+          padding-inline-start: 1.5rem;
+          margin-bottom: 1.25rem;
+        }
+        .policy-content ol {
+          list-style-type: decimal;
+          padding-inline-start: 1.5rem;
+          margin-bottom: 1.25rem;
+        }
+        .policy-content li {
+          margin-bottom: 0.5rem;
+        }
+        .policy-content a {
+          color: var(--primary-color, #637DFE);
+          text-decoration: underline;
+          font-weight: 500;
+        }
+      `}</style>
     </section>
   );
 }
