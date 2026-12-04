@@ -545,6 +545,7 @@ export const DEFAULT_SITE_SECTIONS: Record<string, Record<string, unknown>> = {
   },
   [SiteSectionConst.DOWNLOAD_APP_SECTION]: {
     image: "500423a8-74c9-46e6-83ec-3d336f9e3dc5.webp",
+    show_qr: false,
     language: {
       en: {
         section_title: "Download App",

@@ -1080,6 +1080,30 @@ function AdminSetupSectionsInner() {
                     </div>
                   )}
 
+                  {activeKey === SiteSectionConst.DOWNLOAD_APP_SECTION && (
+                    <div className="border-top pt-3 mb-3">
+                      <label
+                        className="d-flex align-items-center gap-2 small fw-semibold mb-1"
+                        style={{ cursor: "pointer" }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={sectionData.show_qr === true}
+                          onChange={(e) =>
+                            setSectionData({
+                              ...sectionData,
+                              show_qr: e.target.checked,
+                            })
+                          }
+                        />
+                        Show QR Code on Home Download Buttons
+                      </label>
+                      <small className="text-muted d-block">
+                        When unchecked, Google Play and App Store download buttons display without QR icons or hover popups.
+                      </small>
+                    </div>
+                  )}
+
                   <button type="submit" className="btn--base w-100" disabled={savingSection}>
                     {savingSection ? "Saving..." : `Update ${schema.label}`}
                   </button>

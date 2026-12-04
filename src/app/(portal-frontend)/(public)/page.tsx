@@ -63,6 +63,7 @@ export default async function HomePage() {
   const stats = sections[SiteSectionConst.STATISTICS] || {};
   const statItems = Object.values((stats.items as Record<string, Record<string, unknown>>) || {});
   const downloadApp = sections[SiteSectionConst.DOWNLOAD_APP_SECTION] || {};
+  const showDownloadQr = downloadApp.show_qr === true;
   const rawDownloadItems = Object.values((downloadApp.items as Record<string, Record<string, unknown>>) || {});
   const downloadItems = await Promise.all(
     rawDownloadItems.map(async (item) => {
@@ -79,14 +80,15 @@ export default async function HomePage() {
       const rawImg = String(item.image || "").trim();
       const isDefaultSeededImg = !rawImg || DEFAULT_SEEDED_QR_IMAGES.has(rawImg.split("/").pop() || "");
       const shouldAutoQr =
-        item.auto_qr === true ||
-        !rawImg ||
-        (item.auto_qr !== false &&
-          Boolean(effectiveLink && effectiveLink.startsWith("http")) &&
-          isDefaultSeededImg &&
-          !DEFAULT_STORE_LINKS.has(effectiveLink));
+        showDownloadQr &&
+        (item.auto_qr === true ||
+          !rawImg ||
+          (item.auto_qr !== false &&
+            Boolean(effectiveLink && effectiveLink.startsWith("http")) &&
+            isDefaultSeededImg &&
+            !DEFAULT_STORE_LINKS.has(effectiveLink)));
 
-      let qrSrc = getPublicAssetUrl(rawImg, "site-section");
+      let qrSrc = showDownloadQr ? getPublicAssetUrl(rawImg, "site-section") : "";
       if (shouldAutoQr && effectiveLink && effectiveLink.startsWith("http")) {
         try {
           qrSrc = await getCachedQrDataUrl(effectiveLink);
@@ -337,6 +339,7 @@ export default async function HomePage() {
                     target="_blank"
                     rel="noopener noreferrer"
                     className="app-btn"
+                    style={!showDownloadQr ? { justifyContent: "flex-start", gap: "10px" } : undefined}
                   >
                     <div className="app-icon">
                       <i className={String(item.icon || "fab fa-google-play")} />
@@ -347,12 +350,16 @@ export default async function HomePage() {
                         {resolveLangField(item, "item_heading", lang)}
                       </h5>
                     </div>
-                    <div className="icon">
-                      <img src={item.qrSrc} alt="QR" />
-                    </div>
-                    <div className="app-qr">
-                      <img src={item.qrSrc} alt="Scan QR" />
-                    </div>
+                    {showDownloadQr && item.qrSrc && (
+                      <>
+                        <div className="icon">
+                          <img src={item.qrSrc} alt="QR" />
+                        </div>
+                        <div className="app-qr">
+                          <img src={item.qrSrc} alt="Scan QR" />
+                        </div>
+                      </>
+                    )}
                   </a>
                 ))}
               </div>
