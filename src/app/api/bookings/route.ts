@@ -16,6 +16,7 @@ import {
   generateTrxId,
   getAuthenticatedUser,
 } from "@/lib/auth/helpers";
+import { issueUserEmailVerification } from "@/lib/auth/email-verification";
 import {
   calculateDoctorBookingCharges,
   getTransactionDoctorSetting,
@@ -65,8 +66,15 @@ export async function POST(req: NextRequest) {
 
   await connectDB();
   const basicSettings = await getBasicSettings();
-  if (basicSettings.email_verification && !user.email_verified) {
-    return apiError("Please verify your email address before booking an appointment.", null, 403);
+  if (!user.email_verified) {
+    const issued = await issueUserEmailVerification(user, basicSettings, {
+      reuseIfActive: true,
+    });
+    return apiError(
+      "Please verify your email address before booking an appointment.",
+      { code: "EMAIL_UNVERIFIED", redirect: `/authorize/mail/${issued.record.token}` },
+      403
+    );
   }
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const doctorId = String(body.doctor_id || "");

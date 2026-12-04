@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { connectDB } from "@/lib/db/mongoose";
 import { BookingTempData, PaymentGateway, PaymentGatewayCurrency } from "@/lib/models";
 import { getAuthenticatedUser } from "@/lib/auth/helpers";
-import { getDefaultCurrency } from "@/lib/data/site-data";
+import { issueUserEmailVerification } from "@/lib/auth/email-verification";
+import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import { getTranslator } from "@/lib/i18n";
@@ -21,6 +22,13 @@ export default async function HomeServicePreviewPage({
   if (!user) redirect(`/login?redirect=${encodeURIComponent(`/service/preview/${uuid}`)}`);
 
   await connectDB();
+  if (!user.email_verified) {
+    const settings = await getBasicSettings();
+    const issued = await issueUserEmailVerification(user, settings, { reuseIfActive: true });
+    redirect(
+      `/authorize/mail/${issued.record.token}?redirect=${encodeURIComponent(`/service/preview/${uuid}`)}`
+    );
+  }
   const temp = await BookingTempData.findOne({ uuid, user_id: user._id }).lean();
   if (
     !temp ||

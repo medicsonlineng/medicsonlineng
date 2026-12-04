@@ -5,12 +5,18 @@ import {
   AdminNotification,
   Currency,
   Hospital,
-  HospitalAuthorization,
   HospitalOfflineWallet,
   HospitalPasswordReset,
   HospitalWallet,
   SetupKyc,
 } from "@/lib/models";
+import {
+  getAppBaseUrl,
+  issueHospitalEmailVerification,
+  resendHospitalEmailVerification,
+  sanitizeRedirectPath,
+  verifyHospitalEmailOtp,
+} from "@/lib/auth/email-verification";
 import {
   apiError,
   apiSuccess,
@@ -58,6 +64,9 @@ export async function GET(
   if (action === "2fa-info") {
     const hospital = await getAuthenticatedHospital(req);
     if (!hospital) return apiError("Unauthenticated", null, 401);
+    if (!hospital.email_verified) {
+      return apiError("Please verify your hospital email address first.", { code: "EMAIL_UNVERIFIED" }, 403);
+    }
     if (!hospital.two_factor_secret) {
       hospital.two_factor_secret = generateTwoFactorSecret();
       await hospital.save();
@@ -76,6 +85,9 @@ export async function GET(
   if (action === "kyc-info") {
     const hospital = await getAuthenticatedHospital(req);
     if (!hospital) return apiError("Unauthenticated", null, 401);
+    if (!hospital.email_verified) {
+      return apiError("Please verify your hospital email address first.", { code: "EMAIL_UNVERIFIED" }, 403);
+    }
     const setupKyc = await SetupKyc.findOne({ slug: "hospital" }).lean();
     return apiSuccess("KYC info loaded", {
       kyc_verified: hospital.kyc_verified,
@@ -98,6 +110,9 @@ export async function POST(
   if (action === "kyc-submit") {
     const hospital = await getAuthenticatedHospital(req);
     if (!hospital) return apiError("Unauthenticated", null, 401);
+    if (!hospital.email_verified) {
+      return apiError("Please verify your hospital email address first.", { code: "EMAIL_UNVERIFIED" }, 403);
+    }
     if (hospital.kyc_verified === GlobalConst.APPROVED) {
       return apiError("Your hospital KYC is already verified.", null, 400);
     }
@@ -166,34 +181,35 @@ export async function POST(
       twoFactorPassed: !hospital.two_factor_status,
     });
 
-    if (settings.hospital_email_verification && !hospital.email_verified) {
-      const code = generateOtpCode(6);
-      const token = generateRandomToken(80);
-      await HospitalAuthorization.deleteMany({ hospital_id: hospital._id });
-      await HospitalAuthorization.create({ hospital_id: hospital._id, code, token });
-      await sendEmail({
-        to: hospital.email,
-        subject: "Verify Hospital Email Address",
-        html: renderOtpEmailHtml({
-          siteName: settings.hospital_site_name,
-          recipientName: hospital.hospital_name,
-          title: "Use this 6-digit code to verify your hospital email:",
-          code,
-        }),
-      });
-      return apiSuccess("Email verification required.", {
-        redirect: `/hospitals/authorize/mail/${token}`,
-      });
+    const safeRedirect = sanitizeRedirectPath(body.redirect, "/hospitals/dashboard");
+
+    if (!hospital.email_verified) {
+      const issued = await issueHospitalEmailVerification(hospital, settings);
+      const verifyUrl =
+        safeRedirect !== "/hospitals/dashboard"
+          ? `/hospitals/authorize/mail/${issued.record.token}?redirect=${encodeURIComponent(safeRedirect)}`
+          : `/hospitals/authorize/mail/${issued.record.token}`;
+      return apiSuccess(
+        issued.emailSent
+          ? "Please verify your hospital email address. Check your inbox for the verification code."
+          : "Please verify your hospital email address. Click Resend Code if you didn't receive the email.",
+        {
+          redirect: verifyUrl,
+          requiresEmailVerify: true,
+          emailSent: issued.emailSent,
+        }
+      );
     }
 
     if (hospital.two_factor_status) {
       return apiSuccess("2FA verification required.", {
         redirect: "/hospitals/authorize/google-2fa",
+        requires2FA: true,
       });
     }
 
     return apiSuccess("Hospital login successful!", {
-      redirect: "/hospitals/dashboard",
+      redirect: safeRedirect,
     });
   }
 
@@ -276,41 +292,43 @@ export async function POST(
       twoFactorPassed: true,
     });
 
-    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
+    const appUrl = getAppBaseUrl();
+    const safeRedirect = sanitizeRedirectPath(body.redirect, "/hospitals/dashboard");
 
-    if (settings.hospital_email_verification) {
-      const code = generateOtpCode(6);
-      const token = generateRandomToken(80);
-      await HospitalAuthorization.create({ hospital_id: hospital._id, code, token });
-      await sendEmail({
-        to: hospital.email,
-        subject: `Account Authorization - ${settings.hospital_site_name}`,
-        html: renderOtpEmailHtml({
-          siteName: settings.hospital_site_name,
-          recipientName: hospital.hospital_name,
-          title: "Need to verify your hospital account before accessing your dashboard. Use this 6-digit verification code:",
-          code,
-        }),
-      });
-      return apiSuccess("Hospital registered! Please verify your email.", {
-        redirect: `/hospitals/authorize/mail/${token}`,
-      });
+    if (!hospital.email_verified) {
+      const issued = await issueHospitalEmailVerification(hospital, settings);
+      const verifyUrl =
+        safeRedirect !== "/hospitals/dashboard"
+          ? `/hospitals/authorize/mail/${issued.record.token}?redirect=${encodeURIComponent(safeRedirect)}`
+          : `/hospitals/authorize/mail/${issued.record.token}`;
+      return apiSuccess(
+        issued.emailSent
+          ? "Hospital registered! Please check your email inbox for the 6-digit verification code."
+          : "Hospital registered! We couldn't send the verification email right now — please click Resend Code.",
+        {
+          redirect: verifyUrl,
+          requiresEmailVerify: true,
+          emailSent: issued.emailSent,
+        }
+      );
     }
 
-    await sendEmail({
-      to: hospital.email,
-      subject: `Welcome to ${settings.hospital_site_name}!`,
-      html: renderWelcomeEmailHtml({
-        siteName: settings.hospital_site_name,
-        recipientName: hospital.hospital_name,
-        accountType: "Hospital",
-        portalUrl: `${appUrl}/hospitals/dashboard`,
-        verified: false,
-      }),
-    });
+    if (settings.hospital_email_notification !== false) {
+      await sendEmail({
+        to: hospital.email,
+        subject: `Welcome to ${settings.hospital_site_name}!`,
+        html: renderWelcomeEmailHtml({
+          siteName: settings.hospital_site_name,
+          recipientName: hospital.hospital_name,
+          accountType: "Hospital",
+          portalUrl: `${appUrl}/hospitals/dashboard`,
+          verified: false,
+        }),
+      }).catch(() => {});
+    }
 
     return apiSuccess("Hospital registered successfully!", {
-      redirect: "/hospitals/dashboard",
+      redirect: safeRedirect,
     });
   }
 
@@ -376,22 +394,34 @@ export async function POST(
     const elapsed = Date.now() - new Date(rec.createdAt).getTime();
     if (elapsed < cooldownMs) {
       const waitSec = Math.ceil((cooldownMs - elapsed) / 1000);
-      return apiError(`Please wait ${waitSec} seconds before requesting a new code.`, null, 429);
+      return apiError(
+        `You can resend verification code after ${waitSec} seconds.`,
+        { wait_time: waitSec },
+        429
+      );
     }
-    rec.code = generateOtpCode(6);
-    rec.createdAt = new Date();
-    await rec.save();
-    await sendEmail({
+    const newCode = generateOtpCode(6);
+    const mailRes = await sendEmail({
       to: rec.email || "",
       subject: "Hospital Password Reset Code (Resent)",
       html: renderOtpEmailHtml({
         siteName: settings.hospital_site_name,
         recipientName: "Hospital Partner",
         title: "Your new 6-digit reset code:",
-        code: rec.code,
+        code: newCode,
       }),
     });
-    return apiSuccess("Verification code resent.");
+    if (!mailRes.sent) {
+      return apiError("Failed to send reset code email. Please try again.", null, 502);
+    }
+    const now = new Date();
+    await HospitalPasswordReset.collection.updateOne(
+      { _id: rec._id },
+      { $set: { code: newCode, createdAt: now, updatedAt: now } }
+    );
+    return apiSuccess("Verification code resent.", {
+      wait_time: GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60,
+    });
   }
 
   if (action === "forgot-reset") {
@@ -419,77 +449,48 @@ export async function POST(
     const hospital = await getAuthenticatedHospital(req, { allowUnverified2FA: true });
     if (!hospital) return apiError("Unauthenticated", null, 401);
     const token = String(body.token || "");
-    const code = Number(String(body.code || "").replace(/\s+/g, ""));
-    const rec = await HospitalAuthorization.findOne({
+    const safeRedirect = sanitizeRedirectPath(body.redirect, "/hospitals/dashboard");
+    const result = await verifyHospitalEmailOtp({
+      hospital,
+      codeRaw: body.code,
       token,
-      hospital_id: hospital._id,
+      settings,
     });
-    if (!rec) return apiError("Invalid authorization token.", null, 400);
-    const expMs = (settings.otp_exp_seconds || GlobalConst.DEFAULT_TOKEN_EXP_SEC) * 1000;
-    if (Date.now() - new Date(rec.createdAt).getTime() > expMs) {
-      return apiError("Verification code expired. Please click Resend Code.", null, 400);
+    if (!result.ok) {
+      return apiError(
+        result.error,
+        result.expired ? { expired: true, wait_time: 0 } : null,
+        result.status
+      );
     }
-    if (rec.code !== code) return apiError("Invalid verification code.", null, 400);
-    hospital.email_verified = true;
-    hospital.email_verified_at = new Date();
-    await hospital.save();
-    await HospitalAuthorization.deleteMany({ hospital_id: hospital._id });
-    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
-    await sendEmail({
-      to: hospital.email,
-      subject: `Welcome to ${settings.hospital_site_name} — Account Verified`,
-      html: renderWelcomeEmailHtml({
-        siteName: settings.hospital_site_name,
-        recipientName: hospital.hospital_name,
-        accountType: "Hospital",
-        portalUrl: `${appUrl}/hospitals/dashboard`,
-        verified: true,
-      }),
-    });
-    const nextRedirect = hospital.two_factor_status && !hospital.two_factor_verified
-      ? "/hospitals/authorize/google-2fa"
-      : "/hospitals/dashboard";
-    return apiSuccess("Email verified!", { redirect: nextRedirect });
+    const nextRedirect =
+      hospital.two_factor_status && !hospital.two_factor_verified
+        ? "/hospitals/authorize/google-2fa"
+        : safeRedirect;
+    return apiSuccess("Email verified successfully!", { redirect: nextRedirect });
   }
 
   if (action === "mail-resend") {
     const hospital = await getAuthenticatedHospital(req, { allowUnverified2FA: true });
     if (!hospital) return apiError("Unauthenticated", null, 401);
-    const token = String(body.token || "");
-    let rec = await HospitalAuthorization.findOne({
-      token,
-      hospital_id: hospital._id,
-    });
-    if (rec) {
-      const cooldownMs = GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60_000;
-      const elapsed = Date.now() - new Date(rec.createdAt).getTime();
-      if (elapsed < cooldownMs) {
-        const waitSec = Math.ceil((cooldownMs - elapsed) / 1000);
-        return apiError(`You can resend verification code after ${waitSec} seconds.`, null, 429);
-      }
-      rec.code = generateOtpCode(6);
-      rec.createdAt = new Date();
-      await rec.save();
-    } else if (token) {
-      rec = await HospitalAuthorization.create({
-        hospital_id: hospital._id,
-        code: generateOtpCode(6),
-        token,
+    if (hospital.email_verified) {
+      return apiSuccess("Your hospital email address is already verified.", {
+        redirect: "/hospitals/dashboard",
       });
-    } else {
-      return apiError("Invalid token.", null, 400);
     }
-    await sendEmail({
-      to: hospital.email,
-      subject: `Account Authorization - ${settings.hospital_site_name}`,
-      html: renderOtpEmailHtml({
-        siteName: settings.hospital_site_name,
-        recipientName: hospital.hospital_name,
-        title: "Your resent 6-digit verification code:",
-        code: rec.code,
-      }),
+    const token = String(body.token || "");
+    const result = await resendHospitalEmailVerification(hospital, token, settings);
+    if (!result.ok) {
+      return apiError(
+        result.error,
+        result.waitTime != null ? { wait_time: result.waitTime, token: result.token } : null,
+        result.status
+      );
+    }
+    return apiSuccess("Verification code resent successfully!", {
+      token: result.token,
+      wait_time: result.waitTime,
     });
-    return apiSuccess("Verification code resent.");
   }
 
   if (action === "2fa-verify") {
@@ -516,6 +517,9 @@ export async function POST(
     if (demoErr) return demoErr;
     const hospital = await getAuthenticatedHospital(req);
     if (!hospital) return apiError("Unauthenticated", null, 401);
+    if (!hospital.email_verified) {
+      return apiError("Please verify your hospital email address first.", { code: "EMAIL_UNVERIFIED" }, 403);
+    }
     if (!hospital.two_factor_secret) {
       hospital.two_factor_secret = generateTwoFactorSecret();
     }

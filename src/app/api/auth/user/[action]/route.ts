@@ -3,9 +3,15 @@ import { connectDB } from "@/lib/db/mongoose";
 import {
   AdminNotification,
   User,
-  UserAuthorization,
   UserPasswordReset,
 } from "@/lib/models";
+import {
+  getAppBaseUrl,
+  issueUserEmailVerification,
+  resendUserEmailVerification,
+  sanitizeRedirectPath,
+  verifyUserEmailOtp,
+} from "@/lib/auth/email-verification";
 import {
   apiError,
   apiSuccess,
@@ -52,6 +58,9 @@ export async function GET(
   if (action === "2fa-info") {
     const user = await getAuthenticatedUser(req);
     if (!user) return apiError("Unauthenticated", null, 401);
+    if (!user.email_verified) {
+      return apiError("Please verify your email address first.", { code: "EMAIL_UNVERIFIED" }, 403);
+    }
     if (!user.two_factor_secret) {
       user.two_factor_secret = generateTwoFactorSecret();
       await user.save();
@@ -105,25 +114,24 @@ export async function POST(
       twoFactorPassed: !user.two_factor_status,
     });
 
-    if (settings.email_verification && !user.email_verified) {
-      const code = generateOtpCode(6);
-      const token = generateRandomToken(80);
-      await UserAuthorization.deleteMany({ user_id: user._id });
-      await UserAuthorization.create({ user_id: user._id, code, token });
-      await sendEmail({
-        to: user.email,
-        subject: "Verify Your Email Address",
-        html: renderOtpEmailHtml({
-          siteName: settings.site_name,
-          recipientName: user.firstname,
-          title: "Use the 6-digit code below to verify your email address:",
-          code,
-        }),
-      });
-      return apiSuccess("Verification required.", {
-        redirect: `/authorize/mail/${token}`,
-        requiresEmailVerify: true,
-      });
+    const safeRedirect = sanitizeRedirectPath(body.redirect, "/user/dashboard");
+
+    if (!user.email_verified) {
+      const issued = await issueUserEmailVerification(user, settings);
+      const verifyUrl =
+        safeRedirect !== "/user/dashboard"
+          ? `/authorize/mail/${issued.record.token}?redirect=${encodeURIComponent(safeRedirect)}`
+          : `/authorize/mail/${issued.record.token}`;
+      return apiSuccess(
+        issued.emailSent
+          ? "Please verify your email address. Check your inbox for the verification code."
+          : "Please verify your email address. Click Resend Code if you didn't receive the email.",
+        {
+          redirect: verifyUrl,
+          requiresEmailVerify: true,
+          emailSent: issued.emailSent,
+        }
+      );
     }
 
     if (user.two_factor_status) {
@@ -134,7 +142,7 @@ export async function POST(
     }
 
     return apiSuccess("Login successful!", {
-      redirect: "/user/dashboard",
+      redirect: safeRedirect,
       user: {
         id: user._id.toString(),
         firstname: user.firstname,
@@ -205,41 +213,43 @@ export async function POST(
       twoFactorPassed: true,
     });
 
-    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
+    const appUrl = getAppBaseUrl();
+    const safeRedirect = sanitizeRedirectPath(body.redirect, "/user/dashboard");
 
-    if (settings.email_verification) {
-      const code = generateOtpCode(6);
-      const token = generateRandomToken(80);
-      await UserAuthorization.create({ user_id: user._id, code, token });
-      await sendEmail({
-        to: user.email,
-        subject: `Account Authorization - ${settings.site_name}`,
-        html: renderOtpEmailHtml({
-          siteName: settings.site_name,
-          recipientName: user.firstname,
-          title: "Need to verify your account before accessing your dashboard. Use the 6-digit verification code below:",
-          code,
-        }),
-      });
-      return apiSuccess("Registration successful! Please verify your email.", {
-        redirect: `/authorize/mail/${token}`,
-      });
+    if (!user.email_verified) {
+      const issued = await issueUserEmailVerification(user, settings);
+      const verifyUrl =
+        safeRedirect !== "/user/dashboard"
+          ? `/authorize/mail/${issued.record.token}?redirect=${encodeURIComponent(safeRedirect)}`
+          : `/authorize/mail/${issued.record.token}`;
+      return apiSuccess(
+        issued.emailSent
+          ? "Registration successful! Please check your email inbox for the 6-digit verification code."
+          : "Registration successful! We couldn't send the verification email right now — please click Resend Code.",
+        {
+          redirect: verifyUrl,
+          requiresEmailVerify: true,
+          emailSent: issued.emailSent,
+        }
+      );
     }
 
-    await sendEmail({
-      to: user.email,
-      subject: `Welcome to ${settings.site_name}!`,
-      html: renderWelcomeEmailHtml({
-        siteName: settings.site_name,
-        recipientName: user.firstname,
-        accountType: "Patient",
-        portalUrl: `${appUrl}/user/dashboard`,
-        verified: false,
-      }),
-    });
+    if (settings.email_notification !== false) {
+      await sendEmail({
+        to: user.email,
+        subject: `Welcome to ${settings.site_name}!`,
+        html: renderWelcomeEmailHtml({
+          siteName: settings.site_name,
+          recipientName: user.firstname,
+          accountType: "Patient",
+          portalUrl: `${appUrl}/user/dashboard`,
+          verified: false,
+        }),
+      }).catch(() => {});
+    }
 
     return apiSuccess("Registration successful!", {
-      redirect: "/user/dashboard",
+      redirect: safeRedirect,
     });
   }
 
@@ -295,22 +305,38 @@ export async function POST(
     const token = String(body.token || "");
     const rec = await UserPasswordReset.findOne({ token }).populate("user_id");
     if (!rec) return apiError("Invalid reset session.", null, 400);
-    if (Date.now() - rec.updatedAt.getTime() < GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60_000) {
-      return apiError("Please wait 1 minute before requesting a new code.", null, 429);
+    const cooldownMs = GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60_000;
+    const elapsed = Date.now() - new Date(rec.createdAt).getTime();
+    if (elapsed < cooldownMs) {
+      const waitSec = Math.ceil((cooldownMs - elapsed) / 1000);
+      return apiError(
+        `You can resend verification code after ${waitSec} seconds.`,
+        { wait_time: waitSec },
+        429
+      );
     }
-    rec.code = generateOtpCode(6);
-    await rec.save();
-    await sendEmail({
+    const newCode = generateOtpCode(6);
+    const mailRes = await sendEmail({
       to: rec.email || "",
       subject: "Password Reset Code (Resent)",
       html: renderOtpEmailHtml({
         siteName: settings.site_name,
         recipientName: "Patient",
         title: "Your new 6-digit password reset code:",
-        code: rec.code,
+        code: newCode,
       }),
     });
-    return apiSuccess("A new verification code has been sent.");
+    if (!mailRes.sent) {
+      return apiError("Failed to send reset code email. Please try again.", null, 502);
+    }
+    const now = new Date();
+    await UserPasswordReset.collection.updateOne(
+      { _id: rec._id },
+      { $set: { code: newCode, createdAt: now, updatedAt: now } }
+    );
+    return apiSuccess("A new verification code has been sent.", {
+      wait_time: GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60,
+    });
   }
 
   if (action === "forgot-reset") {
@@ -333,71 +359,48 @@ export async function POST(
     const user = await getAuthenticatedUser(req, { allowUnverified2FA: true });
     if (!user) return apiError("Unauthenticated", null, 401);
     const token = String(body.token || "");
-    const code = Number(String(body.code || "").replace(/\s+/g, ""));
-    const rec = await UserAuthorization.findOne({ token, user_id: user._id });
-    if (!rec) return apiError("Invalid authorization token.", null, 400);
-    const expMs = (settings.otp_exp_seconds || GlobalConst.DEFAULT_TOKEN_EXP_SEC) * 1000;
-    if (Date.now() - new Date(rec.createdAt).getTime() > expMs) {
-      return apiError("Verification code expired. Please click Resend Code.", null, 400);
-    }
-    if (rec.code !== code) return apiError("Invalid verification code.", null, 400);
-    user.email_verified = true;
-    user.email_verified_at = new Date();
-    await user.save();
-    await UserAuthorization.deleteMany({ user_id: user._id });
-    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
-    await sendEmail({
-      to: user.email,
-      subject: `Welcome to ${settings.site_name} — Account Verified`,
-      html: renderWelcomeEmailHtml({
-        siteName: settings.site_name,
-        recipientName: user.firstname,
-        accountType: "Patient",
-        portalUrl: `${appUrl}/user/dashboard`,
-        verified: true,
-      }),
+    const safeRedirect = sanitizeRedirectPath(body.redirect, "/user/dashboard");
+    const result = await verifyUserEmailOtp({
+      user,
+      codeRaw: body.code,
+      token,
+      settings,
     });
-    const nextRedirect = user.two_factor_status && !user.two_factor_verified
-      ? "/authorize/google-2fa"
-      : "/user/dashboard";
+    if (!result.ok) {
+      return apiError(
+        result.error,
+        result.expired ? { expired: true, wait_time: 0 } : null,
+        result.status
+      );
+    }
+    const nextRedirect =
+      user.two_factor_status && !user.two_factor_verified
+        ? "/authorize/google-2fa"
+        : safeRedirect;
     return apiSuccess("Email verified successfully!", { redirect: nextRedirect });
   }
 
   if (action === "mail-resend") {
     const user = await getAuthenticatedUser(req, { allowUnverified2FA: true });
     if (!user) return apiError("Unauthenticated", null, 401);
-    const token = String(body.token || "");
-    let rec = await UserAuthorization.findOne({ token, user_id: user._id });
-    if (rec) {
-      const cooldownMs = GlobalConst.USER_PASS_RESEND_TIME_MINUTE * 60_000;
-      const elapsed = Date.now() - new Date(rec.createdAt).getTime();
-      if (elapsed < cooldownMs) {
-        const waitSec = Math.ceil((cooldownMs - elapsed) / 1000);
-        return apiError(`You can resend verification code after ${waitSec} seconds.`, null, 429);
-      }
-      rec.code = generateOtpCode(6);
-      rec.createdAt = new Date();
-      await rec.save();
-    } else if (token) {
-      rec = await UserAuthorization.create({
-        user_id: user._id,
-        code: generateOtpCode(6),
-        token,
+    if (user.email_verified) {
+      return apiSuccess("Your email address is already verified.", {
+        redirect: "/user/dashboard",
       });
-    } else {
-      return apiError("Invalid authorization token.", null, 400);
     }
-    await sendEmail({
-      to: user.email,
-      subject: `Account Authorization - ${settings.site_name}`,
-      html: renderOtpEmailHtml({
-        siteName: settings.site_name,
-        recipientName: user.firstname,
-        title: "Your resent 6-digit email verification code:",
-        code: rec.code,
-      }),
+    const token = String(body.token || "");
+    const result = await resendUserEmailVerification(user, token, settings);
+    if (!result.ok) {
+      return apiError(
+        result.error,
+        result.waitTime != null ? { wait_time: result.waitTime, token: result.token } : null,
+        result.status
+      );
+    }
+    return apiSuccess("Verification code resent successfully!", {
+      token: result.token,
+      wait_time: result.waitTime,
     });
-    return apiSuccess("Verification code resent.");
   }
 
   if (action === "2fa-verify") {
@@ -424,6 +427,9 @@ export async function POST(
     if (demoErr) return demoErr;
     const user = await getAuthenticatedUser(req);
     if (!user) return apiError("Unauthenticated", null, 401);
+    if (!user.email_verified) {
+      return apiError("Please verify your email address first.", { code: "EMAIL_UNVERIFIED" }, 403);
+    }
     if (!user.two_factor_secret) {
       user.two_factor_secret = generateTwoFactorSecret();
     }

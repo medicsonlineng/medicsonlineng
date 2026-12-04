@@ -2,7 +2,8 @@ import { notFound, redirect } from "next/navigation";
 import { connectDB } from "@/lib/db/mongoose";
 import { Doctor, DoctorBooking, DoctorSchedule, Hospital } from "@/lib/models";
 import { getAuthenticatedUser } from "@/lib/auth/helpers";
-import { getDefaultCurrency } from "@/lib/data/site-data";
+import { issueUserEmailVerification } from "@/lib/auth/email-verification";
+import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { PaymentGatewayConst, WEEKDAYS } from "@/lib/constants";
 import DoctorBookingFormClient from "@/components/frontend/DoctorBookingFormClient";
@@ -35,6 +36,13 @@ export default async function DoctorBookingPage({
   if (!user) redirect(`/login?redirect=${encodeURIComponent(`/get-service/${slug}`)}`);
 
   await connectDB();
+  if (!user.email_verified) {
+    const settings = await getBasicSettings();
+    const issued = await issueUserEmailVerification(user, settings, { reuseIfActive: true });
+    redirect(
+      `/authorize/mail/${issued.record.token}?redirect=${encodeURIComponent(`/get-service/${slug}`)}`
+    );
+  }
   const doctor = await Doctor.findOne({ slug, status: 1 }).lean();
   if (!doctor) notFound();
 

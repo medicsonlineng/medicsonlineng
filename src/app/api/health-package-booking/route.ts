@@ -16,6 +16,7 @@ import {
   generateTrxId,
   getAuthenticatedUser,
 } from "@/lib/auth/helpers";
+import { issueUserEmailVerification } from "@/lib/auth/email-verification";
 import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import {
@@ -51,10 +52,13 @@ export async function POST(req: NextRequest) {
 
   await connectDB();
   const basicSettings = await getBasicSettings();
-  if (basicSettings.email_verification && !user.email_verified) {
+  if (!user.email_verified) {
+    const issued = await issueUserEmailVerification(user, basicSettings, {
+      reuseIfActive: true,
+    });
     return apiError(
       "Please verify your email address before booking a health package.",
-      null,
+      { code: "EMAIL_UNVERIFIED", redirect: `/authorize/mail/${issued.record.token}` },
       403
     );
   }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import OtpInputs from "@/components/shared/OtpInputs";
+import OtpInputs, { OtpResendResult } from "@/components/shared/OtpInputs";
 import { useI18n } from "@/components/shared/I18nContext";
 
 export function PortalLoginRegisterClient({
@@ -13,12 +13,14 @@ export function PortalLoginRegisterClient({
   registrationEnabled = true,
   agreePolicy = false,
   securePassword = false,
+  redirectTo,
 }: {
   portal: "user" | "hospital";
   initialTab?: "login" | "register";
   registrationEnabled?: boolean;
   agreePolicy?: boolean;
   securePassword?: boolean;
+  redirectTo?: string;
 }) {
   const router = useRouter();
   const { t } = useI18n();
@@ -50,14 +52,18 @@ export function PortalLoginRegisterClient({
       const res = await fetch(`${apiBase}/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ credentials, password }),
+        body: JSON.stringify({ credentials, password, redirect: redirectTo }),
       });
       const json = await res.json();
       if (!res.ok) {
         toast.error(json?.message?.error?.[0] || "Login failed.");
         return;
       }
-      toast.success(json?.message?.success?.[0] || "Login successful!");
+      if (json?.data?.emailSent === false) {
+        toast.warning(json?.message?.success?.[0] || "Please verify your email address.");
+      } else {
+        toast.success(json?.message?.success?.[0] || "Login successful!");
+      }
       router.push(json?.data?.redirect || (portal === "hospital" ? "/hospitals/dashboard" : "/user/dashboard"));
       router.refresh();
     } finally {
@@ -75,8 +81,8 @@ export function PortalLoginRegisterClient({
     try {
       const payload =
         portal === "hospital"
-          ? { hospital_name: hospitalName, email: regEmail, password: regPassword, agree }
-          : { firstname, lastname, email: regEmail, password: regPassword, agree };
+          ? { hospital_name: hospitalName, email: regEmail, password: regPassword, agree, redirect: redirectTo }
+          : { firstname, lastname, email: regEmail, password: regPassword, agree, redirect: redirectTo };
       const res = await fetch(`${apiBase}/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -87,7 +93,11 @@ export function PortalLoginRegisterClient({
         toast.error(json?.message?.error?.[0] || "Registration failed.");
         return;
       }
-      toast.success(json?.message?.success?.[0] || "Registration successful!");
+      if (json?.data?.emailSent === false) {
+        toast.warning(json?.message?.success?.[0] || "Registration successful! Please click Resend Code.");
+      } else {
+        toast.success(json?.message?.success?.[0] || "Registration successful!");
+      }
       router.push(json?.data?.redirect || (portal === "hospital" ? "/hospitals/dashboard" : "/user/dashboard"));
       router.refresh();
     } finally {
@@ -333,12 +343,16 @@ export function PortalForgotResetClient({
   token,
   email,
   logoUrl,
+  initialCooldownSeconds,
+  redirectTo,
 }: {
   portal: "user" | "hospital";
   mode: "forgot" | "verify-forgot" | "reset" | "verify-mail" | "verify-2fa";
   token?: string;
   email?: string;
   logoUrl: string;
+  initialCooldownSeconds?: number;
+  redirectTo?: string;
 }) {
   const router = useRouter();
   const { t } = useI18n();
@@ -347,6 +361,8 @@ export function PortalForgotResetClient({
   const [password, setPassword] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
   const [loading, setLoading] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [cooldownSync, setCooldownSync] = useState<{ seconds: number; seq: number } | null>(null);
 
   const apiBase = portal === "hospital" ? "/api/auth/hospital" : "/api/auth/user";
 
@@ -373,6 +389,8 @@ export function PortalForgotResetClient({
           ? { credentials }
           : mode === "reset"
           ? { token, password, password_confirmation: passwordConfirm }
+          : mode === "verify-mail"
+          ? { token, code, redirect: redirectTo }
           : { token, code };
 
       const res = await fetch(`${apiBase}/${actionMap[mode]}`, {
@@ -383,6 +401,10 @@ export function PortalForgotResetClient({
       const json = await res.json();
       if (!res.ok) {
         toast.error(json?.message?.error?.[0] || t("Action failed."));
+        if (json?.data?.expired) {
+          setCode("");
+          setCooldownSync((prev) => ({ seconds: 0, seq: (prev?.seq || 0) + 1 }));
+        }
         return;
       }
       toast.success(json?.message?.success?.[0] || t("Success!"));
@@ -395,7 +417,7 @@ export function PortalForgotResetClient({
     }
   };
 
-  const handleResend = async (): Promise<boolean> => {
+  const handleResend = async (): Promise<OtpResendResult> => {
     const endpoint = mode === "verify-mail" ? `${apiBase}/mail-resend` : `${apiBase}/forgot-resend`;
     try {
       const res = await fetch(endpoint, {
@@ -405,14 +427,36 @@ export function PortalForgotResetClient({
       });
       const json = await res.json();
       if (res.ok) {
-        toast.success(t("Code resent!"));
-        return true;
+        if (json?.data?.redirect) {
+          toast.success(json?.message?.success?.[0] || t("Already verified!"));
+          router.push(json.data.redirect);
+          router.refresh();
+          return { ok: true, waitTime: 0 };
+        }
+        toast.success(json?.message?.success?.[0] || t("Verification code resent!"));
+        setCode("");
+        return {
+          ok: true,
+          waitTime: typeof json?.data?.wait_time === "number" ? json.data.wait_time : 60,
+        };
       }
       toast.error(json?.message?.error?.[0] || t("Could not resend."));
-      return false;
+      const waitTime = typeof json?.data?.wait_time === "number" ? json.data.wait_time : undefined;
+      return { ok: false, waitTime };
     } catch {
       toast.error(t("Network error while resending code."));
-      return false;
+      return { ok: false };
+    }
+  };
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    try {
+      await fetch(`${apiBase}/logout`, { method: "POST" });
+      router.push(portal === "hospital" ? "/hospitals/login" : "/login");
+      router.refresh();
+    } finally {
+      setSigningOut(false);
     }
   };
 
@@ -479,6 +523,8 @@ export function PortalForgotResetClient({
                       value={code}
                       onChange={setCode}
                       onResend={mode !== "verify-2fa" ? handleResend : undefined}
+                      initialCooldownSeconds={initialCooldownSeconds}
+                      cooldownSync={cooldownSync}
                     />
                   </div>
                 )}
@@ -512,12 +558,26 @@ export function PortalForgotResetClient({
                   {loading ? t("Processing...") : t("Submit")}
                 </button>
                 <div className="text-center mt-3 d-flex flex-column gap-1">
-                  <span className="small text-muted">
-                    {t("Already Have An Account?")}{" "}
-                    <Link href={loginHref} className="text--base fw-semibold">
-                      {t("Login Now")}
-                    </Link>
-                  </span>
+                  {mode === "verify-mail" ? (
+                    <span className="small text-muted">
+                      {t("Wrong email address?")}{" "}
+                      <button
+                        type="button"
+                        onClick={handleSignOut}
+                        disabled={signingOut}
+                        className="btn btn-link text--base fw-semibold p-0 align-baseline small"
+                      >
+                        {signingOut ? t("Signing out...") : t("Sign Out")}
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="small text-muted">
+                      {t("Already Have An Account?")}{" "}
+                      <Link href={loginHref} className="text--base fw-semibold">
+                        {t("Login Now")}
+                      </Link>
+                    </span>
+                  )}
                   <Link href="/" className="text--base small fw-semibold">
                     {t("Back To Home Page")}
                   </Link>

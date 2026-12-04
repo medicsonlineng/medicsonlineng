@@ -16,6 +16,7 @@ import {
   generateTrxId,
   getAuthenticatedUser,
 } from "@/lib/auth/helpers";
+import { issueUserEmailVerification } from "@/lib/auth/email-verification";
 import {
   calculateBookingCharges,
   getTransactionSettingBySlug,
@@ -70,8 +71,15 @@ export async function POST(req: NextRequest) {
 
   await connectDB();
   const basicSettings = await getBasicSettings();
-  if (basicSettings.email_verification && !user.email_verified) {
-    return apiError("Please verify your email address before booking a home service.", null, 403);
+  if (!user.email_verified) {
+    const issued = await issueUserEmailVerification(user, basicSettings, {
+      reuseIfActive: true,
+    });
+    return apiError(
+      "Please verify your email address before booking a home service.",
+      { code: "EMAIL_UNVERIFIED", redirect: `/authorize/mail/${issued.record.token}` },
+      403
+    );
   }
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const hospitalId = String(body.hospital_id || "");

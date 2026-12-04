@@ -106,6 +106,13 @@ export async function GET(
 ) {
   const hospital = await getAuthenticatedHospital(req);
   if (!hospital) return apiError("Unauthenticated", null, 401);
+  if (!hospital.email_verified) {
+    return apiError(
+      "Please verify your hospital email address to access the portal.",
+      { code: "EMAIL_UNVERIFIED" },
+      403
+    );
+  }
 
   const { resource } = await context.params;
   await connectDB();
@@ -452,6 +459,13 @@ async function handleHospitalPost(
 ) {
   const hospital = await getAuthenticatedHospital(req);
   if (!hospital) return apiError("Unauthenticated", null, 401);
+  if (!hospital.email_verified) {
+    return apiError(
+      "Please verify your hospital email address to access the portal.",
+      { code: "EMAIL_UNVERIFIED" },
+      403
+    );
+  }
   const { resource } = await context.params;
   await connectDB();
 

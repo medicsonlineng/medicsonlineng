@@ -1,14 +1,10 @@
 import { redirect } from "next/navigation";
-import {
-  generateOtpCode,
-  generateRandomToken,
-  getAuthenticatedUser,
-} from "@/lib/auth/helpers";
+import { getAuthenticatedUser } from "@/lib/auth/helpers";
+import { issueUserEmailVerification } from "@/lib/auth/email-verification";
 import { getSession } from "@/lib/auth/session";
 import { getBasicSettings } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
-import { UserAuthorization, UserNotification } from "@/lib/models";
-import { renderOtpEmailHtml, sendEmail } from "@/lib/mail/mailer";
+import { UserNotification } from "@/lib/models";
 import { extractPublicPusherConfig } from "@/lib/realtime/pusher";
 import PortalDashboardShell from "@/components/shared/PortalDashboardShell";
 
@@ -45,31 +41,16 @@ export default async function UserPortalLayout({
   ]);
   if (!user) redirect("/login");
 
-  if (user.two_factor_status && !session.twoFactorPassed) {
-    redirect("/authorize/google-2fa");
+  // Match Laravel RouteServiceProvider middleware order: verification.guard -> user.google.two.factor
+  if (!user.email_verified) {
+    const issued = await issueUserEmailVerification(user, settings, {
+      reuseIfActive: true,
+    });
+    redirect(`/authorize/mail/${issued.record.token}`);
   }
 
-  if (settings.email_verification && !user.email_verified) {
-    let authRec = await UserAuthorization.findOne({ user_id: user._id }).sort({ createdAt: -1 });
-    const expMs = (settings.otp_exp_seconds || 3600) * 1000;
-    const isExpired = authRec ? Date.now() - new Date(authRec.createdAt).getTime() > expMs : true;
-    if (!authRec || isExpired) {
-      await UserAuthorization.deleteMany({ user_id: user._id });
-      const code = generateOtpCode(6);
-      const token = generateRandomToken(80);
-      authRec = await UserAuthorization.create({ user_id: user._id, code, token });
-      await sendEmail({
-        to: user.email,
-        subject: `Account Authorization - ${settings.site_name}`,
-        html: renderOtpEmailHtml({
-          siteName: settings.site_name,
-          recipientName: user.firstname,
-          title: "Need to verify your account before accessing your dashboard. Use the 6-digit code below:",
-          code,
-        }),
-      });
-    }
-    redirect(`/authorize/mail/${authRec.token}`);
+  if (user.two_factor_status && !session.twoFactorPassed) {
+    redirect("/authorize/google-2fa");
   }
 
   const primary = settings.base_color || "#637DFE";

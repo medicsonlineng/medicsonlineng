@@ -1,15 +1,11 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import {
-  generateOtpCode,
-  generateRandomToken,
-  getAuthenticatedHospital,
-} from "@/lib/auth/helpers";
+import { getAuthenticatedHospital } from "@/lib/auth/helpers";
+import { issueHospitalEmailVerification } from "@/lib/auth/email-verification";
 import { getSession } from "@/lib/auth/session";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
-import { DoctorBooking, HospitalAuthorization, ServiceBooking } from "@/lib/models";
-import { renderOtpEmailHtml, sendEmail } from "@/lib/mail/mailer";
+import { DoctorBooking, ServiceBooking } from "@/lib/models";
 import { extractPublicPusherConfig } from "@/lib/realtime/pusher";
 import PortalDashboardShell from "@/components/shared/PortalDashboardShell";
 
@@ -72,31 +68,16 @@ export default async function HospitalPortalLayout({
   ]);
   if (!hospital) redirect("/hospitals/login");
 
-  if (hospital.two_factor_status && !session.twoFactorPassed) {
-    redirect("/hospitals/authorize/google-2fa");
+  // Match Laravel RouteServiceProvider middleware order: hospital.verification.guard -> hospital.google.two.factor
+  if (!hospital.email_verified) {
+    const issued = await issueHospitalEmailVerification(hospital, settings, {
+      reuseIfActive: true,
+    });
+    redirect(`/hospitals/authorize/mail/${issued.record.token}`);
   }
 
-  if (settings.hospital_email_verification && !hospital.email_verified) {
-    let authRec = await HospitalAuthorization.findOne({ hospital_id: hospital._id }).sort({ createdAt: -1 });
-    const expMs = (settings.otp_exp_seconds || 3600) * 1000;
-    const isExpired = authRec ? Date.now() - new Date(authRec.createdAt).getTime() > expMs : true;
-    if (!authRec || isExpired) {
-      await HospitalAuthorization.deleteMany({ hospital_id: hospital._id });
-      const code = generateOtpCode(6);
-      const token = generateRandomToken(80);
-      authRec = await HospitalAuthorization.create({ hospital_id: hospital._id, code, token });
-      await sendEmail({
-        to: hospital.email,
-        subject: `Account Authorization - ${settings.hospital_site_name}`,
-        html: renderOtpEmailHtml({
-          siteName: settings.hospital_site_name,
-          recipientName: hospital.hospital_name,
-          title: "Need to verify your hospital account before accessing your dashboard. Use this 6-digit code:",
-          code,
-        }),
-      });
-    }
-    redirect(`/hospitals/authorize/mail/${authRec.token}`);
+  if (hospital.two_factor_status && !session.twoFactorPassed) {
+    redirect("/hospitals/authorize/google-2fa");
   }
 
   const hPrimary = settings.hospital_base_color || "#7A3DDD";

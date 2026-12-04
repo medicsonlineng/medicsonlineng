@@ -55,6 +55,15 @@ import {
   verifyTwoFactorCode,
 } from "@/lib/auth/helpers";
 import { createApiBearerToken } from "@/lib/auth/session";
+import {
+  getAppBaseUrl,
+  issueHospitalEmailVerification,
+  issueUserEmailVerification,
+  resendHospitalEmailVerification,
+  resendUserEmailVerification,
+  verifyHospitalEmailOtp,
+  verifyUserEmailOtp,
+} from "@/lib/auth/email-verification";
 import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import {
   calculateBookingCharges,
@@ -237,6 +246,13 @@ async function handleV1(
       return apiError("Invalid credentials.", null, 401);
     }
     if (!user.status) return apiError("Account banned.", null, 403);
+    user.two_factor_verified = false;
+    await user.save();
+    let verifyToken = "";
+    if (!user.email_verified) {
+      const issued = await issueUserEmailVerification(user, settings);
+      verifyToken = issued.record.token;
+    }
     await recordLoginLog("user", user._id.toString(), req);
     const token = await createApiBearerToken({
       id: user._id.toString(),
@@ -244,7 +260,16 @@ async function handleV1(
       email: user.email,
       username: user.username,
     });
-    return apiSuccess("Login successful.", { token, user });
+    return apiSuccess("Login successful.", {
+      token,
+      user,
+      user_info: user,
+      authorization: {
+        status: !user.email_verified,
+        token: verifyToken,
+      },
+      authorization_token: verifyToken || undefined,
+    });
   }
 
   if (route === "register" && method === "POST") {
@@ -278,23 +303,12 @@ async function handleV1(
       email_verified: !settings.email_verification,
       sms_verified: true,
     });
-    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
-    let verifyToken: string | undefined;
-    if (settings.email_verification) {
-      const code = generateOtpCode(6);
-      verifyToken = generateRandomToken(80);
-      await UserAuthorization.create({ user_id: user._id, code, token: verifyToken });
-      await sendEmail({
-        to: user.email,
-        subject: `Account Authorization - ${settings.site_name}`,
-        html: renderOtpEmailHtml({
-          siteName: settings.site_name,
-          recipientName: user.firstname,
-          title: "Need to verify your account before accessing your dashboard. Use the 6-digit verification code below:",
-          code,
-        }),
-      });
-    } else {
+    const appUrl = getAppBaseUrl();
+    let verifyToken = "";
+    if (!user.email_verified) {
+      const issued = await issueUserEmailVerification(user, settings);
+      verifyToken = issued.record.token;
+    } else if (settings.email_notification !== false) {
       await sendEmail({
         to: user.email,
         subject: `Welcome to ${settings.site_name}!`,
@@ -305,7 +319,7 @@ async function handleV1(
           portalUrl: `${appUrl}/user/dashboard`,
           verified: false,
         }),
-      });
+      }).catch(() => {});
     }
     const token = await createApiBearerToken({
       id: user._id.toString(),
@@ -313,7 +327,16 @@ async function handleV1(
       email: user.email,
       username: user.username,
     });
-    return apiSuccess("User registered.", { token, user, authorization_token: verifyToken });
+    return apiSuccess("User successfully registered", {
+      token,
+      user,
+      user_info: user,
+      authorization: {
+        status: !user.email_verified,
+        token: verifyToken,
+      },
+      authorization_token: verifyToken || undefined,
+    });
   }
 
   if (route === "password/forgot/find/user" && method === "POST") {
@@ -358,9 +381,7 @@ async function handleV1(
     const rec = await UserPasswordReset.findOne({ token });
     if (!rec) return apiError("Reset session not found.", null, 404);
     const code = generateOtpCode(6);
-    rec.code = code;
-    await rec.save();
-    await sendEmail({
+    const mailRes = await sendEmail({
       to: rec.email || "",
       subject: "Password Reset OTP",
       html: renderOtpEmailHtml({
@@ -370,6 +391,12 @@ async function handleV1(
         code,
       }),
     });
+    if (!mailRes.sent) return apiError("Failed to resend OTP email.", null, 502);
+    const now = new Date();
+    await UserPasswordReset.collection.updateOne(
+      { _id: rec._id },
+      { $set: { code, createdAt: now, updatedAt: now } }
+    );
     return apiSuccess("OTP resent.", { token: rec.token });
   }
 
@@ -386,6 +413,13 @@ async function handleV1(
       return apiError("Invalid hospital credentials.", null, 401);
     }
     if (!hosp.status) return apiError("Hospital account suspended.", null, 403);
+    hosp.two_factor_verified = false;
+    await hosp.save();
+    let verifyToken = "";
+    if (!hosp.email_verified) {
+      const issued = await issueHospitalEmailVerification(hosp, settings);
+      verifyToken = issued.record.token;
+    }
     await recordLoginLog("hospital", hosp._id.toString(), req);
     const token = await createApiBearerToken({
       id: hosp._id.toString(),
@@ -393,7 +427,21 @@ async function handleV1(
       email: hosp.email,
       username: hosp.username,
     });
-    return apiSuccess("Hospital login successful.", { token, hospital: hosp });
+    return apiSuccess(
+      !hosp.email_verified
+        ? "Please check email and verify your account"
+        : "Hospital login successful.",
+      {
+        token,
+        hospital: hosp,
+        user: hosp,
+        authorization: {
+          status: !hosp.email_verified,
+          token: verifyToken,
+        },
+        authorization_token: verifyToken || undefined,
+      }
+    );
   }
 
   if (route === "hospitals/register" && method === "POST") {
@@ -430,23 +478,12 @@ async function handleV1(
       await HospitalWallet.create({ hospital_id: hosp._id, currency_id: c._id, balance: 0, status: true });
     }
     await HospitalOfflineWallet.create({ hospital_id: hosp._id, balance: 0, status: true });
-    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
-    let verifyToken: string | undefined;
-    if (settings.hospital_email_verification) {
-      const code = generateOtpCode(6);
-      verifyToken = generateRandomToken(80);
-      await HospitalAuthorization.create({ hospital_id: hosp._id, code, token: verifyToken });
-      await sendEmail({
-        to: hosp.email,
-        subject: `Account Authorization - ${settings.hospital_site_name}`,
-        html: renderOtpEmailHtml({
-          siteName: settings.hospital_site_name,
-          recipientName: hosp.hospital_name,
-          title: "Use this 6-digit verification code to verify your hospital account:",
-          code,
-        }),
-      });
-    } else {
+    const appUrl = getAppBaseUrl();
+    let verifyToken = "";
+    if (!hosp.email_verified) {
+      const issued = await issueHospitalEmailVerification(hosp, settings);
+      verifyToken = issued.record.token;
+    } else if (settings.hospital_email_notification !== false) {
       await sendEmail({
         to: hosp.email,
         subject: `Welcome to ${settings.hospital_site_name}!`,
@@ -457,7 +494,7 @@ async function handleV1(
           portalUrl: `${appUrl}/hospitals/dashboard`,
           verified: false,
         }),
-      });
+      }).catch(() => {});
     }
     const token = await createApiBearerToken({
       id: hosp._id.toString(),
@@ -465,7 +502,21 @@ async function handleV1(
       email: hosp.email,
       username: hosp.username,
     });
-    return apiSuccess("Hospital registered.", { token, hospital: hosp, authorization_token: verifyToken });
+    return apiSuccess(
+      !hosp.email_verified
+        ? "Please check email and verify your account"
+        : "Registration successful",
+      {
+        token,
+        hospital: hosp,
+        user: hosp,
+        authorization: {
+          status: !hosp.email_verified,
+          token: verifyToken,
+        },
+        authorization_token: verifyToken || undefined,
+      }
+    );
   }
 
   if (route === "hospitals/forgot/password/send/otp" && method === "POST") {
@@ -509,9 +560,7 @@ async function handleV1(
     const rec = await HospitalPasswordReset.findOne({ token: String(body.token || "") });
     if (!rec) return apiError("Reset session not found.", null, 404);
     const code = generateOtpCode(6);
-    rec.code = code;
-    await rec.save();
-    await sendEmail({
+    const mailRes = await sendEmail({
       to: rec.email || "",
       subject: "Hospital Password Reset OTP",
       html: renderOtpEmailHtml({
@@ -521,6 +570,12 @@ async function handleV1(
         code,
       }),
     });
+    if (!mailRes.sent) return apiError("Failed to resend OTP email.", null, 502);
+    const now = new Date();
+    await HospitalPasswordReset.collection.updateOne(
+      { _id: rec._id },
+      { $set: { code, createdAt: now, updatedAt: now } }
+    );
     return apiSuccess("OTP resent.", { token: rec.token });
   }
 
@@ -532,25 +587,16 @@ async function handleV1(
     if (!user) return apiError("Unauthenticated.", null, 401);
 
     if (route === "authorize/mail/verify/code" && method === "POST") {
-      const rec = await UserAuthorization.findOne({ user_id: user._id, code: Number(body.code) });
-      if (!rec) return apiError("Invalid code.", null, 400);
-      user.email_verified = true;
-      user.email_verified_at = new Date();
-      await user.save();
-      await UserAuthorization.deleteMany({ user_id: user._id });
-      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
-      await sendEmail({
-        to: user.email,
-        subject: `Welcome to ${settings.site_name} — Account Verified`,
-        html: renderWelcomeEmailHtml({
-          siteName: settings.site_name,
-          recipientName: user.firstname,
-          accountType: "Patient",
-          portalUrl: `${appUrl}/user/dashboard`,
-          verified: true,
-        }),
+      const result = await verifyUserEmailOtp({
+        user,
+        codeRaw: body.code ?? body.otp,
+        token: body.token ? String(body.token) : undefined,
+        settings,
       });
-      return apiSuccess("Email verified.");
+      if (!result.ok) {
+        return apiError(result.error, null, result.status);
+      }
+      return apiSuccess("Account successfully verified");
     }
     if (route === "authorize/google/2fa/status" && method === "GET") {
       if (!user.two_factor_secret) {
@@ -577,22 +623,32 @@ async function handleV1(
       await user.save();
       return apiSuccess("2FA verified.");
     }
-    if ((route === "authorize/mail/send/code" || route === "authorize/mail/resend/code") && method === "GET") {
-      const code = generateOtpCode(6);
-      const token = generateRandomToken(80);
-      await UserAuthorization.deleteMany({ user_id: user._id });
-      await UserAuthorization.create({ user_id: user._id, code, token });
-      await sendEmail({
-        to: user.email,
-        subject: "Verify Your Email Address",
-        html: renderOtpEmailHtml({
-          siteName: settings.site_name,
-          recipientName: user.firstname,
-          title: "Use the 6-digit code below to verify your email address:",
-          code,
-        }),
+    if (route === "authorize/mail/send/code" && (method === "GET" || method === "POST")) {
+      const issued = await issueUserEmailVerification(user, settings);
+      if (!issued.emailSent) {
+        return apiError("Something went wrong! Failed to send verification email.", null, 502);
+      }
+      return apiSuccess("Verification code sent.", {
+        token: issued.record.token,
       });
-      return apiSuccess("Verification code sent.", { token });
+    }
+    if (route === "authorize/mail/resend/code" && (method === "GET" || method === "POST")) {
+      const reqToken = String(body.token || req.nextUrl.searchParams.get("token") || "");
+      const result = await resendUserEmailVerification(user, reqToken, settings);
+      if (!result.ok) {
+        return apiError(
+          result.error,
+          {
+            token: result.token || reqToken,
+            wait_time: result.waitTime != null ? String(result.waitTime) : "",
+          },
+          result.status === 429 ? 400 : result.status
+        );
+      }
+      return apiSuccess("Verification code resend successfully!", {
+        token: result.token,
+        wait_time: "",
+      });
     }
     if (route === "authorize/kyc/input-fields" && method === "GET") {
       const kyc = await SetupKyc.findOne({ slug: "user" }).lean();
@@ -971,42 +1027,33 @@ async function handleV1(
       return apiSuccess("Notifications loaded.", { notifications: bookings });
     }
     if (route === "hospitals/email/otp/verify" && method === "POST") {
-      const rec = await HospitalAuthorization.findOne({ hospital_id: hospital._id, code: Number(body.code) });
-      if (!rec) return apiError("Invalid verification code.", null, 400);
-      hospital.email_verified = true;
-      hospital.email_verified_at = new Date();
-      await hospital.save();
-      await HospitalAuthorization.deleteMany({ hospital_id: hospital._id });
-      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
-      await sendEmail({
-        to: hospital.email,
-        subject: `Welcome to ${settings.hospital_site_name} — Account Verified`,
-        html: renderWelcomeEmailHtml({
-          siteName: settings.hospital_site_name,
-          recipientName: hospital.hospital_name,
-          accountType: "Hospital",
-          portalUrl: `${appUrl}/hospitals/dashboard`,
-          verified: true,
-        }),
+      const result = await verifyHospitalEmailOtp({
+        hospital,
+        codeRaw: body.otp ?? body.code,
+        token: body.token ? String(body.token) : undefined,
+        settings,
       });
-      return apiSuccess("Hospital email verified.");
+      if (!result.ok) {
+        return apiError(result.error, null, result.status);
+      }
+      return apiSuccess("Email successfully verified");
     }
-    if (route === "hospitals/email/resend/code" && method === "POST") {
-      const code = generateOtpCode(6);
-      const token = generateRandomToken(80);
-      await HospitalAuthorization.deleteMany({ hospital_id: hospital._id });
-      await HospitalAuthorization.create({ hospital_id: hospital._id, code, token });
-      await sendEmail({
-        to: hospital.email,
-        subject: "Verify Hospital Email Address",
-        html: renderOtpEmailHtml({
-          siteName: settings.hospital_site_name,
-          recipientName: hospital.hospital_name,
-          title: "Use this 6-digit code to verify your hospital email:",
-          code,
-        }),
+    if (route === "hospitals/email/resend/code" && (method === "POST" || method === "GET")) {
+      const reqToken = String(body.token || req.nextUrl.searchParams.get("token") || "");
+      const result = await resendHospitalEmailVerification(hospital, reqToken, settings);
+      if (!result.ok) {
+        return apiError(
+          result.error,
+          {
+            token: result.token || reqToken,
+            wait_time: result.waitTime != null ? String(result.waitTime) : "",
+          },
+          result.status === 429 ? 400 : result.status
+        );
+      }
+      return apiSuccess("Email verification code resend successfully", {
+        token: result.token,
       });
-      return apiSuccess("Verification code resent.", { token });
     }
     if (route === "hospitals/google-2fa/otp/status" && method === "GET") {
       if (!hospital.two_factor_secret) {

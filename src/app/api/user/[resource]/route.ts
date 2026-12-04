@@ -30,6 +30,13 @@ export async function GET(
 ) {
   const user = await getAuthenticatedUser(req);
   if (!user) return apiError("Unauthenticated", null, 401);
+  if (!user.email_verified) {
+    return apiError(
+      "Please verify your email address to access your account.",
+      { code: "EMAIL_UNVERIFIED" },
+      403
+    );
+  }
 
   const { resource } = await context.params;
   await connectDB();
@@ -189,6 +196,13 @@ export async function POST(
 ) {
   const user = await getAuthenticatedUser(req);
   if (!user) return apiError("Unauthenticated", null, 401);
+  if (!user.email_verified) {
+    return apiError(
+      "Please verify your email address to access your account.",
+      { code: "EMAIL_UNVERIFIED" },
+      403
+    );
+  }
   const { resource } = await context.params;
   await connectDB();
 

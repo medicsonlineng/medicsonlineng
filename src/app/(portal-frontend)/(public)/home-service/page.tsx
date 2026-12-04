@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { connectDB } from "@/lib/db/mongoose";
 import { Hospital } from "@/lib/models";
 import { getAuthenticatedUser } from "@/lib/auth/helpers";
-import { getDefaultCurrency, getSiteSection } from "@/lib/data/site-data";
+import { issueUserEmailVerification } from "@/lib/auth/email-verification";
+import { getBasicSettings, getDefaultCurrency, getSiteSection } from "@/lib/data/site-data";
 import { SiteSectionConst } from "@/lib/constants";
 import HomeServiceFormClient from "@/components/frontend/HomeServiceFormClient";
 
@@ -17,14 +18,21 @@ export default async function HomeServicePage({
     searchParams,
     getAuthenticatedUser(),
   ]);
+  const dest = preselectHospitalId
+    ? `/home-service?hospital=${encodeURIComponent(preselectHospitalId)}`
+    : "/home-service";
   if (!user) {
-    const dest = preselectHospitalId
-      ? `/home-service?hospital=${encodeURIComponent(preselectHospitalId)}`
-      : "/home-service";
     redirect(`/login?redirect=${encodeURIComponent(dest)}`);
   }
 
   await connectDB();
+  if (!user.email_verified) {
+    const settings = await getBasicSettings();
+    const issued = await issueUserEmailVerification(user, settings, { reuseIfActive: true });
+    redirect(
+      `/authorize/mail/${issued.record.token}?redirect=${encodeURIComponent(dest)}`
+    );
+  }
   const [hospitals, contact, currency] = await Promise.all([
     Hospital.find({ status: true, deleted_at: null }).select("hospital_name").lean(),
     getSiteSection(SiteSectionConst.CONTACT_SECTION),

@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { connectDB } from "@/lib/db/mongoose";
 import { HealthPackage, Hospital } from "@/lib/models";
 import { getAuthenticatedUser } from "@/lib/auth/helpers";
-import { getDefaultCurrency } from "@/lib/data/site-data";
+import { issueUserEmailVerification } from "@/lib/auth/email-verification";
+import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { calculateBookingCharges, getTransactionSettingBySlug } from "@/lib/payments";
 import HealthPackageBookingClient from "./HealthPackageBookingClient";
 
@@ -20,6 +21,13 @@ export default async function HealthPackageBookPage({
   }
 
   await connectDB();
+  if (!user.email_verified) {
+    const settings = await getBasicSettings();
+    const issued = await issueUserEmailVerification(user, settings, { reuseIfActive: true });
+    redirect(
+      `/authorize/mail/${issued.record.token}?redirect=${encodeURIComponent(`/health-package/book/${uuid}`)}`
+    );
+  }
   const pkg = await HealthPackage.findOne({ uuid, status: true }).lean();
   if (!pkg) {
     redirect("/health-package");
