@@ -33,25 +33,59 @@ export default function HospitalCreateSupportTicketPage() {
   };
 
   return (
-    <div className="custom-card p-4 bg-white rounded shadow-sm mt-10">
-      <h4 className="title mb-4">Add New Support Ticket</h4>
-      <form onSubmit={handleSubmit}>
-        <div className="mb-3">
-          <label className="form-label fw-semibold">Subject *</label>
-          <input className="form--control" required value={subject} onChange={(e) => setSubject(e.target.value)} />
+    <div className="row mb-20-none">
+      <div className="col-xl-12 col-lg-12 mb-20">
+        <div className="custom-card mt-10">
+          <div className="dashboard-header-wrapper">
+            <h4 className="title">Add New Ticket</h4>
+          </div>
+          <div className="card-body">
+            <form className="card-form" onSubmit={handleSubmit}>
+              <div className="row">
+                <div className="col-xl-12 col-lg-12 form-group">
+                  <label>
+                    Subject<span>*</span>
+                  </label>
+                  <input
+                    className="form--control"
+                    required
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder="Enter Subject..."
+                  />
+                </div>
+                <div className="col-xl-12 col-lg-12 form-group">
+                  <label>
+                    Message<span>*</span>
+                  </label>
+                  <textarea
+                    className="form--control"
+                    rows={5}
+                    required
+                    value={desc}
+                    onChange={(e) => setDesc(e.target.value)}
+                    placeholder="Write Here..."
+                  />
+                </div>
+                <div className="col-xl-12 col-lg-12 form-group">
+                  <label>Attachments (Optional)</label>
+                  <input
+                    type="file"
+                    className="form--control"
+                    multiple
+                    onChange={(e) => setFiles(e.target.files)}
+                  />
+                </div>
+              </div>
+              <div className="col-xl-12 col-lg-12">
+                <button type="submit" className="btn--base w-100" disabled={loading}>
+                  {loading ? "Submitting..." : "Add New"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
-        <div className="mb-3">
-          <label className="form-label fw-semibold">Message *</label>
-          <textarea className="form--control" required value={desc} onChange={(e) => setDesc(e.target.value)} />
-        </div>
-        <div className="mb-4">
-          <label className="form-label fw-semibold">Attachments (Optional)</label>
-          <input type="file" className="form--control" multiple onChange={(e) => setFiles(e.target.files)} />
-        </div>
-        <button type="submit" className="btn--base w-100" disabled={loading}>
-          {loading ? "Submitting..." : "Add New"}
-        </button>
-      </form>
+      </div>
     </div>
   );
 }

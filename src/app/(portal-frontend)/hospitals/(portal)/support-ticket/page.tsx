@@ -25,14 +25,18 @@ export default function HospitalSupportIndexPage() {
   return (
     <div className="table-area mt-10">
       <div className="table-wrapper">
-        <div className="d-flex justify-content-between align-items-center mb-3">
-          <h4 className="title mb-0">Hospital Support Tickets</h4>
-          <Link href="/hospitals/support-ticket/create" className="btn--base">
-            + Add New
-          </Link>
+        <div className="dashboard-header-wrapper">
+          <h4 className="title">Support Tickets</h4>
+          <div className="dashboard-btn-wrapper">
+            <div className="dashboard-btn">
+              <Link href="/hospitals/support-ticket/create" className="btn--base">
+                <i className="las la-plus me-1" /> Add New
+              </Link>
+            </div>
+          </div>
         </div>
         <div className="table-responsive">
-          <table className="custom-table">
+          <table className="table table-striped custom-table">
             <thead>
               <tr>
                 <th>Ticket ID</th>
@@ -40,27 +44,36 @@ export default function HospitalSupportIndexPage() {
                 <th>Message</th>
                 <th>Status</th>
                 <th>Last Reply</th>
-                <th>Action</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
               {tickets.length === 0 ? (
-                <tr><td colSpan={6} className="text-center py-4">No support tickets yet.</td></tr>
+                <tr>
+                  <td colSpan={6} className="text-center py-4">
+                    <div className="alert alert-primary w-100 text-center mb-0">
+                      No Record Found!
+                    </div>
+                  </td>
+                </tr>
               ) : (
                 tickets.map((t) => {
                   const badge = getTicketStatusInfo(t.status);
                   return (
                     <tr key={t._id}>
                       <td>#{t.token}</td>
-                      <td>{t.subject}</td>
+                      <td>
+                        <span className="text--info">{t.subject}</span>
+                      </td>
                       <td>{(t.desc || "").slice(0, 45)}</td>
-                      <td><span className={badge.class}>{badge.value}</span></td>
+                      <td>
+                        <span className={badge.class}>{badge.value}</span>
+                      </td>
                       <td>{new Date(t.updatedAt).toLocaleString()}</td>
                       <td>
                         <Link
                           href={`/hospitals/support-ticket/${t.token}`}
-                          className="btn--base"
-                          style={{ padding: "5px 12px", fontSize: "12px" }}
+                          className="btn--base btn-icon"
                         >
                           <i className="las la-comment" />
                         </Link>

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import SlidingSwitch from "@/components/shared/SlidingSwitch";
 import ConfirmModal from "@/components/shared/ConfirmModal";
 import AdminModal from "@/components/admin/AdminModal";
+import PaginationBar from "@/components/shared/PaginationBar";
 import { useI18n } from "@/components/shared/I18nContext";
 
 interface DeptRow {
@@ -141,7 +142,7 @@ export default function HospitalDepartmentPage() {
   const pageItems = items.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
-    <div className="mt-10">
+    <div className="table-area mt-10">
       <AdminModal
         open={formOpen}
         onClose={() => setFormOpen(false)}
@@ -181,21 +182,25 @@ export default function HospitalDepartmentPage() {
       </AdminModal>
 
       <div className="table-wrapper">
-        <div className="d-flex justify-content-between align-items-center mb-3">
-          <h4 className="title mb-0">{t("Hospital Departments")}</h4>
-          <button type="button" className="btn--base" onClick={openCreate}>
-            + {t("Add Department")}
-          </button>
+        <div className="table-header-title">
+          <div className="table-name mb-10">
+            <h3 className="title">{t("Hospital Department")}</h3>
+          </div>
+          <div className="add-btn text-end mb-10">
+            <button type="button" className="btn--base" onClick={openCreate}>
+              <i className="fas fa-plus me-1" /> {t("Add Department")}
+            </button>
+          </div>
         </div>
         <div className="table-responsive">
-          <table className="custom-table">
+          <table className="table table-striped custom-table">
             <thead>
               <tr>
                 <th>{t("Name")}</th>
                 <th>{t("Description")}</th>
                 <th>{t("Status")}</th>
                 <th>{t("Created At")}</th>
-                <th>{t("Action")}</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -220,12 +225,12 @@ export default function HospitalDepartmentPage() {
                       <SlidingSwitch checked={d.status} onChange={() => toggleStatus(d.uuid)} />
                     </td>
                     <td>{new Date(d.createdAt).toLocaleDateString()}</td>
-                    <td>
+                    <td className="status-btn">
                       <button type="button" className="btn-edit me-2" onClick={() => openEdit(d)}>
                         <i className="las la-pen" />
                       </button>
                       <button type="button" className="btn-cancel" onClick={() => setDeleteTarget(d)}>
-                        <i className="las la-trash" />
+                        <i className="las la-trash-alt" />
                       </button>
                     </td>
                   </tr>
@@ -234,32 +239,8 @@ export default function HospitalDepartmentPage() {
             </tbody>
           </table>
         </div>
-        {totalPages > 1 && (
-          <div className="d-flex justify-content-between align-items-center mt-3">
-            <span className="small text-muted">
-              {t("Page")} {safePage} / {totalPages}
-            </span>
-            <div className="d-flex gap-2">
-              <button
-                type="button"
-                className="btn-cancel"
-                disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                {t("Previous")}
-              </button>
-              <button
-                type="button"
-                className="btn--base"
-                disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              >
-                {t("Next")}
-              </button>
-            </div>
-          </div>
-        )}
       </div>
+      <PaginationBar page={safePage} totalPages={totalPages} onPageChange={setPage} />
 
       <ConfirmModal
         open={Boolean(deleteTarget)}

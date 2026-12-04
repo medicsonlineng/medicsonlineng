@@ -563,7 +563,7 @@ export default function AdminShell({
             <button
               type="button"
               title="Toggle Dark Mode"
-              className="header-version-bar header-link"
+              className="header-version-bar border-0"
               onClick={() => setDarkMode((v) => !v)}
               style={{
                 width: "30px",
@@ -572,9 +572,12 @@ export default function AdminShell({
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
+                backgroundColor: darkMode ? "#282e38" : "#6F6593",
+                color: "#ffffff",
+                cursor: "pointer",
               }}
             >
-              <i className={darkMode ? "las la-sun" : "las la-moon"} />
+              <i className={darkMode ? "las la-sun" : "las la-moon"} style={{ color: "#ffffff" }} />
             </button>
           </div>
 

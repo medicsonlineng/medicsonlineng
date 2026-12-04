@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Montserrat, Inter, Karla, Josefin_Sans } from "next/font/google";
+import { Montserrat, Outfit, Inter, Karla, Josefin_Sans } from "next/font/google";
 import { Toaster } from "sonner";
 import { getTranslator } from "@/lib/i18n";
 import { getBasicSettings } from "@/lib/data/site-data";
@@ -20,6 +20,14 @@ const montserrat = Montserrat({
   weight: ["300", "400", "500", "600", "700", "800"],
   variable: "--font-montserrat",
   display: "swap",
+});
+
+const outfit = Outfit({
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700", "800"],
+  variable: "--font-outfit",
+  display: "swap",
+  preload: false,
 });
 
 const inter = Inter({
@@ -64,7 +72,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const { locale, clientMessages } = await getTranslator();
-  const fontClasses = `${montserrat.variable} ${inter.variable} ${karla.variable} ${josefin.variable}`;
+  const fontClasses = `${montserrat.variable} ${outfit.variable} ${inter.variable} ${karla.variable} ${josefin.variable}`;
   const r2Origin = process.env.R2_PUBLIC_URL?.replace(/\/+$/, "");
 
   return (

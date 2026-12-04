@@ -64,11 +64,14 @@ export default function HospitalKycPage() {
   const showForm = status === GlobalConst.DEFAULT || status === GlobalConst.REJECTED;
 
   return (
-    <div className="custom-card p-4 bg-white rounded shadow-sm mt-10">
-      <div className="d-flex justify-content-between align-items-center mb-4">
-        <h4 className="title mb-0">{t("Hospital KYC Verification")}</h4>
-        <span className={badge.class}>{badge.value}</span>
-      </div>
+    <div className="row mb-20-none">
+      <div className="col-xl-12 col-lg-12 mb-20">
+        <div className="custom-card mt-10">
+          <div className="dashboard-header-wrapper">
+            <h4 className="title">{t("KYC Verification")}</h4>
+            <span className={badge.class}>{badge.value}</span>
+          </div>
+          <div className="card-body">
 
       {loading ? (
         <div className="py-4 text-center text-muted">{t("Loading KYC information...")}</div>
@@ -97,11 +100,12 @@ export default function HospitalKycPage() {
           )}
 
           {submitted?.data && submitted.data.length > 0 && (
-            <div
-              className="kyc-preview mb-4 p-3 rounded"
-              style={{ background: "#fcfcfc", border: "1px solid #eee" }}
-            >
-              <h5 className="mb-3">{t("Submitted KYC Information")}</h5>
+            <div className="kyc-preview mt-10 mb-4">
+              <div className="kyc-title">
+                <i className="las la-exclamation-circle" />
+                <h5 className="title mb-0">{t("Submitted KYC Information")}</h5>
+              </div>
+              <div className="kyc-preview-area">
               <div className="row g-3">
                 {submitted.data.map((item) => {
                   const valStr = String(item.value || "");
@@ -143,11 +147,12 @@ export default function HospitalKycPage() {
                   );
                 })}
               </div>
+              </div>
             </div>
           )}
 
           {showForm && (
-            <form onSubmit={handleSubmit}>
+            <form className="card-form" onSubmit={handleSubmit}>
               <div className="row">
                 {fields.map((f) => {
                   const mimes = Array.isArray(f.validation?.mimes) ? f.validation.mimes : [];
@@ -225,6 +230,9 @@ export default function HospitalKycPage() {
           )}
         </>
       )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

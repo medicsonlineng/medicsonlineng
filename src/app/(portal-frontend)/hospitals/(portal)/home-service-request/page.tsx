@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { getBookingStatusInfo, PaymentGatewayConst } from "@/lib/constants";
 import ConfirmModal from "@/components/shared/ConfirmModal";
 import AdminModal from "@/components/admin/AdminModal";
+import PaginationBar from "@/components/shared/PaginationBar";
 import { useI18n } from "@/components/shared/I18nContext";
 
 interface ServiceReqRow {
@@ -126,11 +127,13 @@ export default function HospitalHomeServiceRequestPage() {
   const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
-    <div className="mt-10">
+    <div className="table-area mt-10">
       <div className="table-wrapper">
-        <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
-          <h4 className="title mb-0">{t("Home Service Requests")}</h4>
-          <div className="d-flex flex-wrap align-items-center gap-2">
+        <div className="table-header-title">
+          <div className="table-name mb-10">
+            <h3 className="title">{t("Home Service Requests")}</h3>
+          </div>
+          <div className="d-flex flex-wrap align-items-center gap-2 mb-10">
             <div className="btn-group btn-group-sm" role="group">
               {[
                 ["all", "All"],
@@ -141,7 +144,7 @@ export default function HospitalHomeServiceRequestPage() {
                 <button
                   key={key}
                   type="button"
-                  className={statusFilter === key ? "btn--base" : "btn-cancel"}
+                  className={statusFilter === key ? "btn--base" : "btn btn-sm btn-outline-secondary"}
                   style={{ padding: "6px 12px", fontSize: "12px" }}
                   onClick={() => {
                     setStatusFilter(key);
@@ -167,7 +170,7 @@ export default function HospitalHomeServiceRequestPage() {
         </div>
 
         <div className="table-responsive">
-          <table className="custom-table">
+          <table className="table table-striped custom-table">
             <thead>
               <tr>
                 <th>{t("Patient Name")}</th>
@@ -176,7 +179,7 @@ export default function HospitalHomeServiceRequestPage() {
                 <th>{t("Shift")}</th>
                 <th>{t("Schedule Date")}</th>
                 <th>{t("Status")}</th>
-                <th>{t("Action")}</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -213,8 +216,7 @@ export default function HospitalHomeServiceRequestPage() {
                       <td>
                         <button
                           type="button"
-                          className="btn--base"
-                          style={{ padding: "5px 12px", fontSize: "12px" }}
+                          className="btn--base btn-icon"
                           onClick={() => setSelected(b)}
                         >
                           <i className="las la-eye" />
@@ -227,33 +229,8 @@ export default function HospitalHomeServiceRequestPage() {
             </tbody>
           </table>
         </div>
-
-        {totalPages > 1 && (
-          <div className="d-flex justify-content-between align-items-center mt-3">
-            <span className="small text-muted">
-              {t("Page")} {safePage} / {totalPages}
-            </span>
-            <div className="d-flex gap-2">
-              <button
-                type="button"
-                className="btn-cancel"
-                disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                {t("Previous")}
-              </button>
-              <button
-                type="button"
-                className="btn--base"
-                disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              >
-                {t("Next")}
-              </button>
-            </div>
-          </div>
-        )}
       </div>
+      <PaginationBar page={safePage} totalPages={totalPages} onPageChange={setPage} />
 
       <AdminModal
         open={Boolean(selected)}
@@ -262,42 +239,57 @@ export default function HospitalHomeServiceRequestPage() {
         size="lg"
       >
         {selected && (
-          <div>
+          <div className="booking-request-details p-0 shadow-none bg-transparent">
             <div className="preview-list-wrapper mb-4">
               {[
                 [
+                  "las la-hospital",
                   t("Hospital Name"),
                   selected.booking_data?.data?.hospital_name ||
                     selected.hospital_id?.hospital_name ||
                     "N/A",
                 ],
-                [t("Patient Name"), selected.booking_data?.data?.name || "N/A"],
-                [t("Email"), selected.booking_data?.data?.email || "N/A"],
-                [t("Mobile"), selected.booking_data?.data?.number || "N/A"],
+                ["las la-user", t("Patient Name"), selected.booking_data?.data?.name || "N/A"],
+                ["las la-envelope", t("Email"), selected.booking_data?.data?.email || "N/A"],
+                ["las la-mobile", t("Mobile"), selected.booking_data?.data?.number || "N/A"],
                 [
+                  "las la-venus-mars",
                   t("Age / Gender"),
                   `${selected.booking_data?.data?.age || "N/A"} ${selected.booking_data?.data?.age_type || ""} / ${selected.booking_data?.data?.gender || "N/A"}`.trim(),
                 ],
-                [t("Address"), selected.booking_data?.data?.address || "N/A"],
-                [t("Schedule Date"), selected.date],
+                ["las la-map-marker", t("Address"), selected.booking_data?.data?.address || "N/A"],
+                ["las la-calendar", t("Schedule Date"), selected.date],
                 [
+                  "las la-clock",
                   t("Shift / Time"),
                   `${selected.booking_data?.data?.shift || ""} (${selected.booking_data?.data?.time || ""})`,
                 ],
                 [
+                  "las la-vials",
                   t("Services"),
                   (selected.booking_data?.data?.investigations || [])
                     .map((i) => `${i.name} (${Number(i.price || 0).toFixed(2)} ${curCode})`)
                     .join(", ") || "N/A",
                 ],
-                [t("Patient Message"), selected.booking_data?.data?.message || selected.message || "-"],
-                [t("Payment Method"), selected.payment_method || "Cash on Visit"],
-                [t("Total Price"), `${Number(selected.price || 0).toFixed(2)} ${curCode}`],
-                [t("Status"), getBookingStatusInfo(selected.status).value],
-              ].map(([k, v]) => (
-                <div key={String(k)} className="preview-list-item d-flex justify-content-between py-2 border-bottom">
-                  <span className="fw-semibold">{k}</span>
-                  <span className="text-end">{v}</span>
+                ["las la-comment", t("Patient Message"), selected.booking_data?.data?.message || selected.message || "-"],
+                ["las la-credit-card", t("Payment Method"), selected.payment_method || "Cash on Visit"],
+                ["las la-money-bill-wave", t("Total Price"), `${Number(selected.price || 0).toFixed(2)} ${curCode}`],
+                ["las la-check-circle", t("Status"), getBookingStatusInfo(selected.status).value],
+              ].map(([icon, k, v]) => (
+                <div key={String(k)} className="preview-list-item">
+                  <div className="preview-list-left">
+                    <div className="preview-list-user-wrapper">
+                      <div className="preview-list-user-icon">
+                        <i className={icon} />
+                      </div>
+                      <div className="preview-list-user-content">
+                        <span>{k}:</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="preview-list-right">
+                    <span>{v}</span>
+                  </div>
                 </div>
               ))}
             </div>

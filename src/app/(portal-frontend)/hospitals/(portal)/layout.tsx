@@ -148,6 +148,117 @@ export default async function HospitalPortalLayout({
           --primary-color: ${hPrimary} !important;
           --secondary-color: ${hSecondary} !important;
         }
+        /* PHP Hospital Master loads Outfit typography cleanly across all hospital UI elements */
+        .hospital-theme-root,
+        .hospital-theme-root h1,
+        .hospital-theme-root h2,
+        .hospital-theme-root h3,
+        .hospital-theme-root h4,
+        .hospital-theme-root h5,
+        .hospital-theme-root h6,
+        .hospital-theme-root p,
+        .hospital-theme-root label,
+        .hospital-theme-root input,
+        .hospital-theme-root select,
+        .hospital-theme-root textarea,
+        .hospital-theme-root button,
+        .hospital-theme-root td,
+        .hospital-theme-root th,
+        .hospital-theme-root a,
+        .hospital-theme-root .submit-btn,
+        .hospital-theme-root span:not([class*="la"]):not([class*="fa"]):not([class*="fas"]):not([class*="fab"]) {
+          font-family: var(--font-outfit), "Outfit", var(--font-montserrat), sans-serif;
+        }
+        .hospital-theme-root .table-header-title {
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: space-between;
+          align-items: center;
+          gap: 12px;
+          margin-bottom: 18px;
+        }
+        .hospital-theme-root .table-header-title .table-name .title {
+          margin-bottom: 0;
+        }
+        /* Fix oversized padding on compact icon action buttons inside custom-table */
+        .hospital-theme-root .custom-table tbody tr td .btn-edit,
+        .hospital-theme-root .custom-table tbody tr td .btn-cancel,
+        .hospital-theme-root .custom-table tbody tr td .btn-done,
+        .hospital-theme-root .custom-table tbody tr td .status-action-btn {
+          padding: 6px 10px !important;
+          font-size: 14px;
+          border-radius: 5px;
+          border: none;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          line-height: 1;
+        }
+        .hospital-theme-root .custom-table tbody tr td .btn--base.btn-icon {
+          padding: 6px 12px !important;
+          font-size: 14px;
+          border-radius: 5px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          line-height: 1;
+        }
+        .hospital-theme-root .two-authentic {
+          background-color: #fcfcfc;
+          padding: 25px;
+          border-radius: 20px;
+          box-shadow: rgba(0, 0, 0, 0.15) 0px 3px 7px 0px;
+          height: 100%;
+        }
+        .hospital-theme-root .two-authentic .card-body {
+          padding: 0;
+          background: transparent;
+          box-shadow: none;
+        }
+        .hospital-theme-root .two-authentic .input-group-text.copytext {
+          cursor: pointer;
+          background: linear-gradient(90.88deg, var(--primary-color) 0%, var(--secondary-color) 100%);
+          color: #ffffff;
+          border: none;
+        }
+        .hospital-theme-root .kyc-preview {
+          background-color: #fcfcfc;
+          padding: 24px;
+          border-radius: 15px;
+          box-shadow: rgba(0, 0, 0, 0.08) 0px 2px 8px 0px;
+          border: 1px solid #ececec;
+        }
+        .hospital-theme-root .kyc-preview .kyc-title {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          margin-bottom: 14px;
+        }
+        .hospital-theme-root .kyc-preview .kyc-title i {
+          font-size: 26px;
+          color: var(--primary-color);
+        }
+        .hospital-theme-root .add-new-doctor {
+          background-color: #fcfcfc;
+          padding: 28px;
+          border-radius: 15px;
+          box-shadow: rgba(0, 0, 0, 0.15) 0px 3px 7px 0px;
+        }
+        .hospital-theme-root .pagination .page-link {
+          color: var(--primary-color);
+          border-color: #dfdfdf;
+          border-radius: 6px;
+          margin: 0 3px;
+          font-size: 13px;
+          font-weight: 500;
+        }
+        .hospital-theme-root .pagination .page-item.active .page-link,
+        .hospital-theme-root .pagination .page-link:hover {
+          background: linear-gradient(90.88deg, var(--primary-color) 0%, var(--secondary-color) 100%) !important;
+          border-color: transparent !important;
+          color: #ffffff !important;
+        }
       `}</style>
       <PortalDashboardShell
         portal="hospital"

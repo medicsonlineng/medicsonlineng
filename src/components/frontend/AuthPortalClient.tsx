@@ -254,7 +254,7 @@ export function PortalLoginRegisterClient({
                             </div>
                           </>
                         )}
-                        <div className="col-lg-6 form-group">
+                        <div className={`${portal === "hospital" ? "col-lg-12" : "col-lg-6"} form-group`}>
                           <label>{t("Email Address")}</label>
                           <input
                             type="email"
@@ -265,8 +265,8 @@ export function PortalLoginRegisterClient({
                             placeholder={t("Email")}
                           />
                         </div>
-                        <div className="col-lg-6 form-group show_hide_password-2">
-                          <label>{t("Password")}</label>
+                        <div className={`${portal === "hospital" ? "col-lg-12" : "col-lg-6"} form-group show_hide_password-2`}>
+                          <label>{portal === "hospital" ? t("Enter Password") : t("Password")}</label>
                           <input
                             type={showPass ? "text" : "password"}
                             className="form-control form--control"

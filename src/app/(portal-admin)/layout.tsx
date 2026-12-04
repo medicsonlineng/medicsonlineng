@@ -416,18 +416,39 @@ export default function PortalAdminLayout({
         body.dark-version .settings-sidebar-area {
           color: #f7f7f7 !important;
         }
+        /* Admin theme toggle button & layout switchers: high-contrast PHP parity in both light & dark modes */
+        .header-top .header-version-bar {
+          background-color: #6F6593 !important;
+          color: #ffffff !important;
+        }
+        .header-top .header-version-bar i {
+          color: #ffffff !important;
+        }
+        body.dark-version .header-top .header-version-bar,
+        body.dark-min-sidebar .header-top .header-version-bar {
+          background-color: #282e38 !important;
+          color: #ffffff !important;
+        }
+        .settings-sidebar-area .layout-area .layout-tab-switcher {
+          background: rgba(90, 82, 120, 0.3);
+        }
         body.dark-version .settings-sidebar-area .layout-area .layout-tab-switcher {
           background: rgba(144, 151, 167, 0.35);
         }
         body.dark-version .settings-sidebar-area .layout-area .layout-tab-switcher.active,
         .settings-sidebar-area .layout-area .layout-tab-switcher.active {
-          background: #7367f0;
+          background: #7367f0 !important;
+        }
+        .settings-sidebar-area .layout-area .layout-tab-switcher::before {
+          background: #5a5278;
         }
         body.dark-version .settings-sidebar-area .layout-area .layout-tab-switcher::before {
           background: #d0d5df;
         }
+        .settings-sidebar-area .layout-area .layout-tab-switcher.active::before,
         body.dark-version .settings-sidebar-area .layout-area .layout-tab-switcher.active::before {
-          background: #ffffff;
+          background: #ffffff !important;
+          border: 2px solid #7367f0;
         }
         .toggle-container .switch-toggles {
           overflow: hidden;

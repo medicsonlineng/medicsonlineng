@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/components/shared/I18nContext";
+import PaginationBar from "@/components/shared/PaginationBar";
 import { getBookingStatusInfo } from "@/lib/constants";
 
 interface WithdrawLog {
@@ -128,31 +129,7 @@ export default function HospitalWithdrawLogsPage() {
         )}
       </div>
 
-      {totalPages > 1 && (
-        <div className="d-flex justify-content-between align-items-center mt-3">
-          <span className="small text-muted">
-            Page {safePage} / {totalPages}
-          </span>
-          <div className="d-flex gap-2">
-            <button
-              type="button"
-              className="btn-cancel"
-              disabled={safePage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              {t("Previous")}
-            </button>
-            <button
-              type="button"
-              className="btn--base"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              {t("Next")}
-            </button>
-          </div>
-        </div>
-      )}
+      <PaginationBar page={safePage} totalPages={totalPages} onPageChange={setPage} />
     </div>
   );
 }
