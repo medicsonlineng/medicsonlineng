@@ -185,6 +185,71 @@ export default async function PortalFrontendLayout({
           background: linear-gradient(90.88deg, var(--primary-color) 0%, var(--secondary-color) 100%) !important;
           color: #ffffff !important;
         }
+        /* Match PHP Make Appointment & Home Service age-type inline select badge */
+        .appointment-area .age-select .age-input-wrap,
+        .booking-area .age-select .age-input-wrap {
+          position: relative;
+        }
+        .appointment-area .age-select .age-input-wrap input,
+        .booking-area .age-select .age-input-wrap input {
+          padding-right: 108px;
+        }
+        .appointment-area .age-select .age-input-wrap .age-type,
+        .booking-area .age-select .age-input-wrap .age-type {
+          position: absolute;
+          top: 0;
+          right: 0;
+          bottom: 0;
+          width: 100px;
+          background-color: var(--secondary-color);
+          border-radius: 0px 5px 5px 0px;
+          overflow: hidden;
+        }
+        .rtl .appointment-area .age-select .age-input-wrap .age-type,
+        .rtl .booking-area .age-select .age-input-wrap .age-type {
+          right: auto;
+          left: 0;
+          border-radius: 5px 0px 0px 5px;
+        }
+        .appointment-area .age-select .age-type select,
+        .booking-area .age-select .age-type select {
+          width: 100%;
+          height: 100%;
+          border: none !important;
+          border-radius: 0 !important;
+          background-color: var(--secondary-color) !important;
+          color: #ffffff !important;
+          font-weight: 500;
+          padding: 0 26px 0 12px !important;
+          cursor: pointer;
+          appearance: none;
+          -webkit-appearance: none;
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+          background-repeat: no-repeat;
+          background-position: right 10px center;
+          box-shadow: none !important;
+        }
+        .appointment-area .age-select .age-type select option,
+        .booking-area .age-select .age-type select option {
+          background-color: #ffffff;
+          color: #1f2937;
+        }
+        .appointment-area #datepicker {
+          background-color: #ffffff;
+          cursor: pointer;
+        }
+        .appointment-area #scheduleTime {
+          display: block;
+          margin-top: 6px;
+          font-size: 13px;
+          font-weight: 500;
+          color: #dc2626;
+        }
+        .appointment-area #availableSlots {
+          margin-top: 2px;
+          font-size: 13px;
+          font-weight: 600;
+        }
         /* Mobile hamburger menu & drawer overlay stacking */
         .mobile-nav-backdrop {
           position: fixed;

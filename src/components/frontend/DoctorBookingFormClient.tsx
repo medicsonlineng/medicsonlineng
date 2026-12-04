@@ -14,6 +14,11 @@ interface ScheduleItem {
   max_client: number;
 }
 
+interface ExistingBookingItem {
+  date: string;
+  schedule_id: string;
+}
+
 interface BookingFormProps {
   doctor: {
     _id: string;
@@ -27,6 +32,7 @@ interface BookingFormProps {
     imageUrl: string;
   };
   schedules: ScheduleItem[];
+  existingBookings?: ExistingBookingItem[];
   userEmail: string;
   currencyCode: string;
 }
@@ -34,6 +40,7 @@ interface BookingFormProps {
 export default function DoctorBookingFormClient({
   doctor,
   schedules,
+  existingBookings = [],
   userEmail,
   currencyCode,
 }: BookingFormProps) {
@@ -46,63 +53,82 @@ export default function DoctorBookingFormClient({
   const [ageType, setAgeType] = useState("Year");
   const [number, setNumber] = useState("");
   const [date, setDate] = useState("");
+  const [daySchedules, setDaySchedules] = useState<ScheduleItem[]>([]);
   const [scheduleId, setScheduleId] = useState("");
-  const [scheduleWindow, setScheduleWindow] = useState("");
+  const [scheduleText, setScheduleText] = useState("");
   const [availableSlots, setAvailableSlots] = useState<number | null>(null);
   const [visitType, setVisitType] = useState("New");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const selectScheduleSlot = async (matched: ScheduleItem, dateStr: string) => {
+    setScheduleId(matched._id);
+    setScheduleText(`${t("From")}: ${matched.from_time} - ${t("To")}: ${matched.to_time}`);
+
+    // Instant PHP-parity slot calculation from preloaded bookings
+    const preloadedBooked = existingBookings.filter(
+      (b) => b.date === dateStr && b.schedule_id === matched._id
+    ).length;
+    const maxClients = matched.max_client || 1;
+    setAvailableSlots(Math.max(maxClients - preloadedBooked, 0));
+
+    // Refresh live availability from API so concurrent bookings are caught
+    try {
+      const res = await fetch(
+        `/api/bookings?doctor_id=${doctor._id}&schedule_id=${matched._id}&date=${encodeURIComponent(dateStr)}`
+      );
+      const json = await res.json();
+      if (res.ok && json?.data && typeof json.data.available_slots === "number") {
+        setAvailableSlots(json.data.available_slots);
+      }
+    } catch {
+      // Keep preloaded count if network hiccups
+    }
+  };
+
   useEffect(() => {
     if (!dateInputRef.current) return;
-    const activeDays = new Set(schedules.map((s) => s.day));
     const fp = flatpickr(dateInputRef.current, {
       minDate: "today",
       dateFormat: "Y-m-d",
+      disableMobile: true,
       disable: [
-        (dt: Date) =>
-          doctor.off_days.includes(dt.getDay()) ||
-          (activeDays.size > 0 && !activeDays.has(dt.getDay())),
+        (dt: Date) => doctor.off_days.includes(dt.getDay()),
       ],
-      onChange: async (selectedDates, dateStr) => {
-        setDate(dateStr);
-        if (!selectedDates[0]) return;
-        const day = selectedDates[0].getDay();
-        const matched = schedules.find((s) => s.day === day);
-        if (!matched) {
+      onChange: async (selectedDates) => {
+        if (!selectedDates || selectedDates.length === 0) return;
+        const selectedDate = selectedDates[0];
+        const selectedDay = selectedDate.getDay();
+        const year = selectedDate.getFullYear();
+        const month = String(selectedDate.getMonth() + 1).padStart(2, "0");
+        const dayOfMonth = String(selectedDate.getDate()).padStart(2, "0");
+        const formattedDate = `${year}-${month}-${dayOfMonth}`;
+        setDate(formattedDate);
+
+        const matchedList = schedules.filter((entry) => Number(entry.day) === selectedDay);
+        setDaySchedules(matchedList);
+
+        if (matchedList.length > 0) {
+          await selectScheduleSlot(matchedList[0], formattedDate);
+        } else {
           setScheduleId("");
-          setScheduleWindow("No schedule on selected weekday");
-          setAvailableSlots(0);
-          return;
-        }
-        setScheduleId(matched._id);
-        setScheduleWindow(`${matched.from_time} - ${matched.to_time}`);
-        try {
-          const res = await fetch(
-            `/api/bookings?doctor_id=${doctor._id}&schedule_id=${matched._id}&date=${dateStr}`
-          );
-          const json = await res.json();
-          if (res.ok && json?.data) {
-            setAvailableSlots(json.data.available_slots);
-          } else {
-            setAvailableSlots(matched.max_client);
-          }
-        } catch {
-          setAvailableSlots(matched.max_client);
+          setScheduleText(t("No schedule available"));
+          setAvailableSlots(null);
         }
       },
     });
     return () => fp.destroy();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doctor._id, doctor.off_days, schedules]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!scheduleId || !date) {
+    if (!date || !scheduleId) {
       toast.error(t("Please select an available appointment date."));
       return;
     }
     if (availableSlots !== null && availableSlots <= 0) {
-      toast.error(t("No slots available for this date."));
+      toast.error(t("No available slots"));
       return;
     }
     setSubmitting(true);
@@ -126,7 +152,7 @@ export default function DoctorBookingFormClient({
       });
       const json = await res.json();
       if (!res.ok) {
-        toast.error(json?.message?.error?.[0] || t("Failed to proceed."));
+        toast.error(json?.message?.error?.[0] || t("Something went wrong! Please try again."));
         return;
       }
       router.push(json.data.redirect);
@@ -134,6 +160,10 @@ export default function DoctorBookingFormClient({
       setSubmitting(false);
     }
   };
+
+  // Match PHP: hide Proceed button when selected date has 0 available slots or no schedule
+  const canBook =
+    !(date && !scheduleId) && !(availableSlots !== null && availableSlots <= 0);
 
   return (
     <section className="make-appointment ptb-60">
@@ -159,7 +189,7 @@ export default function DoctorBookingFormClient({
                     <strong>{doctor.qualification}</strong>
                   </p>
                   <p>
-                    <strong>{doctor.specialty}</strong>
+                    <strong>{`{ ${doctor.specialty} }`}</strong>
                   </p>
                   <p>
                     <strong>{t("Address")} :</strong> {doctor.address}
@@ -171,6 +201,9 @@ export default function DoctorBookingFormClient({
               </div>
 
               <form onSubmit={handleSubmit} className="doc-form mt-20">
+                <input type="hidden" name="doctor_id" value={doctor._id} />
+                <input type="hidden" id="scheduleId" name="schedule_id" value={scheduleId} />
+
                 <div className="about-details pt-10">
                   <div className="shedule-title pt-4">
                     <h4 className="title">
@@ -183,6 +216,7 @@ export default function DoctorBookingFormClient({
                         <label>{t("Enter Name")}</label>
                         <input
                           type="text"
+                          name="name"
                           className="form--control"
                           required
                           value={name}
@@ -190,9 +224,11 @@ export default function DoctorBookingFormClient({
                           placeholder={t("Enter Name")}
                         />
                       </div>
+
                       <div className="col-lg-6 col-md-6 mb-10">
                         <label>{t("Enter Gender")}</label>
                         <select
+                          name="gender"
                           className="form--control"
                           value={gender}
                           onChange={(e) => setGender(e.target.value)}
@@ -202,33 +238,40 @@ export default function DoctorBookingFormClient({
                           <option value="other">{t("Other")}</option>
                         </select>
                       </div>
+
                       <div className="col-lg-6 col-md-6 mb-10 age-select">
                         <label>{t("Enter Age")}</label>
-                        <input
-                          type="number"
-                          className="form--control"
-                          required
-                          min={0}
-                          value={age}
-                          onChange={(e) => setAge(e.target.value)}
-                          placeholder={t("Enter Age")}
-                        />
-                        <div className="age-type">
-                          <select
-                            className="nice-select form--control"
-                            value={ageType}
-                            onChange={(e) => setAgeType(e.target.value)}
-                          >
-                            <option value="Year">{t("Year")}</option>
-                            <option value="Month">{t("Month")}</option>
-                            <option value="Days">{t("Days")}</option>
-                          </select>
+                        <div className="age-input-wrap">
+                          <input
+                            type="number"
+                            name="age"
+                            className="form--control"
+                            required
+                            min={0}
+                            max={150}
+                            value={age}
+                            onChange={(e) => setAge(e.target.value)}
+                            placeholder={t("Enter Age")}
+                          />
+                          <div className="age-type">
+                            <select
+                              name="age_type"
+                              value={ageType}
+                              onChange={(e) => setAgeType(e.target.value)}
+                            >
+                              <option value="Year">{t("Year")}</option>
+                              <option value="Month">{t("Month")}</option>
+                              <option value="Days">{t("Days")}</option>
+                            </select>
+                          </div>
                         </div>
                       </div>
+
                       <div className="col-lg-6 col-md-6 mb-10">
                         <label>{t("Mobile Number")}</label>
                         <input
                           type="tel"
+                          name="number"
                           className="form--control"
                           required
                           value={number}
@@ -236,42 +279,65 @@ export default function DoctorBookingFormClient({
                           placeholder={t("Enter Number")}
                         />
                       </div>
+
                       <div className="col-lg-6 col-md-6 mb-10">
                         <label>{t("Email Address")}</label>
                         <input
                           type="email"
+                          name="email"
                           className="form--control"
                           value={userEmail}
+                          placeholder={t("Enter Email")}
                           readOnly
                         />
                       </div>
+
                       <div className="col-lg-6 col-md-6 mb-10">
                         <label>{t("Available Schedule Date")}</label>
                         <input
                           ref={dateInputRef}
                           type="text"
+                          name="date"
                           id="datepicker"
                           className="form--control"
-                          placeholder={t("Select available date")}
-                          required
+                          placeholder={t("Select a date to see schedule")}
                           readOnly
                         />
-                        {scheduleWindow ? (
-                          <>
-                            <span id="scheduleTime">{t("Time")}: {scheduleWindow}</span>
-                            {availableSlots !== null && (
-                              <div id="availableSlots" className={availableSlots > 0 ? "text-success" : "text-danger"}>
-                                {availableSlots > 0 ? `${availableSlots} ${t("slot(s) available")}` : t("No available slots")}
-                              </div>
-                            )}
-                          </>
-                        ) : (
-                          <span id="scheduleTime">{t("Select a date to see schedule")}</span>
+                        {daySchedules.length > 1 && (
+                          <select
+                            className="form--control mt-2"
+                            value={scheduleId}
+                            onChange={(e) => {
+                              const picked = daySchedules.find((s) => s._id === e.target.value);
+                              if (picked && date) selectScheduleSlot(picked, date);
+                            }}
+                          >
+                            {daySchedules.map((s) => (
+                              <option key={s._id} value={s._id}>
+                                {`${t("From")}: ${s.from_time} - ${t("To")}: ${s.to_time}`}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <span id="scheduleTime">
+                          {scheduleText || t("Select a date to see schedule")}
+                        </span>
+                        {availableSlots !== null && (
+                          <div
+                            id="availableSlots"
+                            className={availableSlots > 0 ? "text-success" : "text-danger"}
+                          >
+                            {availableSlots > 0
+                              ? `${availableSlots} ${t("slot(s) available")}`
+                              : t("No available slots")}
+                          </div>
                         )}
                       </div>
+
                       <div className="col-lg-6 col-md-6 mb-10">
                         <label>{t("Visit Type")}</label>
                         <select
+                          name="visit_type"
                           className="form--control"
                           value={visitType}
                           onChange={(e) => setVisitType(e.target.value)}
@@ -281,11 +347,14 @@ export default function DoctorBookingFormClient({
                           <option value="Followup">{t("Followup")}</option>
                         </select>
                       </div>
+
                       <div className="col-xl-12 col-lg-12 mb-10">
                         <label>
-                          {t("Your Message")} <small className="text--warning">{t("optional")}</small>
+                          {t("Your Message")}{" "}
+                          <small className="text--warning">{t("optional")}</small>
                         </label>
                         <textarea
+                          name="message"
                           className="form--control"
                           value={message}
                           onChange={(e) => setMessage(e.target.value)}
@@ -294,7 +363,8 @@ export default function DoctorBookingFormClient({
                       </div>
                     </div>
                   </div>
-                  {availableSlots !== 0 && (
+
+                  {canBook && (
                     <div className="appointment-footer pt-5">
                       <div className="col-lg-12 form-group pt-3">
                         <button

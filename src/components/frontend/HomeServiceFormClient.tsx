@@ -212,24 +212,27 @@ export default function HomeServiceFormClient({
                   </div>
                   <div className="col-lg-6 col-md-6 mb-10 age-select">
                     <label>{t("Enter Age")}</label>
-                    <input
-                      type="number"
-                      className="form--control"
-                      required
-                      value={age}
-                      onChange={(e) => setAge(e.target.value)}
-                      placeholder={t("Enter Age")}
-                    />
-                    <div className="age-type">
-                      <select
-                        className="nice-select form--control"
-                        value={ageType}
-                        onChange={(e) => setAgeType(e.target.value)}
-                      >
-                        <option value="year">{t("Year")}</option>
-                        <option value="month">{t("Month")}</option>
-                        <option value="day">{t("Days")}</option>
-                      </select>
+                    <div className="age-input-wrap">
+                      <input
+                        type="number"
+                        className="form--control"
+                        required
+                        min={0}
+                        max={150}
+                        value={age}
+                        onChange={(e) => setAge(e.target.value)}
+                        placeholder={t("Enter Age")}
+                      />
+                      <div className="age-type">
+                        <select
+                          value={ageType}
+                          onChange={(e) => setAgeType(e.target.value)}
+                        >
+                          <option value="year">{t("Year")}</option>
+                          <option value="month">{t("Month")}</option>
+                          <option value="day">{t("Days")}</option>
+                        </select>
+                      </div>
                     </div>
                   </div>
                   <div className="col-lg-6 col-md-6 mb-10">
