@@ -777,7 +777,7 @@ export const DEFAULT_SITE_SECTIONS: Record<string, Record<string, unknown>> = {
     schedules: [{ schedule: "Monday - Friday: 9:00 AM - 6:00 PM" }],
     phone: "+1 (234) 567-8900",
     address: "1234 Health Avenue, Suite 507, Cityname, Country",
-    email: "support@medicsonline.com",
+    email: "support@medicsonline.ng",
     map_url: "https://maps.google.com/maps?q=Lagos,Nigeria&t=&z=13&ie=UTF8&iwloc=&output=embed",
     language: {
       en: {
@@ -1460,7 +1460,7 @@ export const DEFAULT_USEFUL_LINKS = [
 <h4>9. Contact Us</h4>
 <p>If you have privacy questions, data requests, or security concerns, please contact MedicsOnline:</p>
 <ul>
-  <li><strong>Email:</strong> <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a></li>
+  <li><strong>Email:</strong> <a href="mailto:support@medicsonline.ng">support@medicsonline.ng</a></li>
   <li><strong>Web Contact &amp; Support:</strong> Visit our <a href="/contact">Contact Page</a> or submit a Support Ticket inside your User or Hospital dashboard.</li>
 </ul>
 `,
@@ -1492,7 +1492,7 @@ export const DEFAULT_USEFUL_LINKS = [
 <p>Nous ne vendons jamais vos données personnelles ou médicales. Elles sont partagées uniquement avec l'hôpital sélectionné pour exécuter votre soin, nos prestataires de paiement et d'hébergement sécurisé (avec fichiers privés accessibles uniquement par liens signés temporaires), ou lorsque la loi l'exige.</p>
 
 <h4>4. Vos droits</h4>
-<p>Vous pouvez consulter, modifier ou supprimer votre compte depuis les paramètres de votre profil, gérer vos cookies dans votre navigateur, ou nous écrire à <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a> ou via la <a href="/contact">page Contact</a>.</p>
+<p>Vous pouvez consulter, modifier ou supprimer votre compte depuis les paramètres de votre profil, gérer vos cookies dans votre navigateur, ou nous écrire à <a href="mailto:support@medicsonline.ng">support@medicsonline.ng</a> ou via la <a href="/contact">page Contact</a>.</p>
 `,
         },
         es: {
@@ -1518,7 +1518,7 @@ export const DEFAULT_USEFUL_LINKS = [
 </ul>
 
 <h4>3. Tus derechos y contacto</h4>
-<p>Nunca vendemos tu información personal ni médica. Puedes actualizar tus datos o eliminar tu cuenta desde la configuración de tu perfil, o escribirnos a <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a> o mediante la <a href="/contact">página de Contacto</a>.</p>
+<p>Nunca vendemos tu información personal ni médica. Puedes actualizar tus datos o eliminar tu cuenta desde la configuración de tu perfil, o escribirnos a <a href="mailto:support@medicsonline.ng">support@medicsonline.ng</a> o mediante la <a href="/contact">página de Contacto</a>.</p>
 `,
         },
         ar: {
@@ -1543,7 +1543,7 @@ export const DEFAULT_USEFUL_LINKS = [
 </ul>
 
 <h4>3. حقوقك والتواصل معنا</h4>
-<p>لا نقوم ببيع بياناتك الشخصية أو الطبية مطلقًا. يمكنك تعديل بياناتك أو حذف حسابك من إعدادات الملف الشخصي، أو التواصل معنا عبر <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a> أو من خلال <a href="/contact">صفحة اتصل بنا</a>.</p>
+<p>لا نقوم ببيع بياناتك الشخصية أو الطبية مطلقًا. يمكنك تعديل بياناتك أو حذف حسابك من إعدادات الملف الشخصي، أو التواصل معنا عبر <a href="mailto:support@medicsonline.ng">support@medicsonline.ng</a> أو من خلال <a href="/contact">صفحة اتصل بنا</a>.</p>
 `,
         },
       },
@@ -1596,7 +1596,7 @@ export const DEFAULT_USEFUL_LINKS = [
 
 <h4>5. How to Request a Refund</h4>
 <ol>
-  <li><strong>Submit a Request:</strong> Open a support ticket from your <a href="/user/support-ticket">User Support Portal</a> or email <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a> within 48 hours of the issue. Include your <strong>Booking TRX ID</strong>, hospital name, reason for the request, and any supporting proof (screenshots or payment receipt).</li>
+  <li><strong>Submit a Request:</strong> Open a support ticket from your <a href="/user/support-ticket">User Support Portal</a> or email <a href="mailto:support@medicsonline.ng">support@medicsonline.ng</a> within 48 hours of the issue. Include your <strong>Booking TRX ID</strong>, hospital name, reason for the request, and any supporting proof (screenshots or payment receipt).</li>
   <li><strong>Verification (2–3 Business Days):</strong> Our billing and support team verifies the transaction status with the payment gateway and confirms service status with the Partner Hospital.</li>
   <li><strong>Payout Processing (5–10 Business Days):</strong> Once approved, you receive an email confirmation and funds are refunded to your original payment method within 5–10 business days, depending on your bank or card issuer.</li>
 </ol>
@@ -1613,7 +1613,7 @@ export const DEFAULT_USEFUL_LINKS = [
 <h4>8. Contact &amp; Dispute Resolution</h4>
 <p>For refund inquiries or escalations, please reach out anytime:</p>
 <ul>
-  <li><strong>Email:</strong> <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a></li>
+  <li><strong>Email:</strong> <a href="mailto:support@medicsonline.ng">support@medicsonline.ng</a></li>
   <li><strong>Contact Form &amp; Support Desk:</strong> <a href="/contact">Contact Page</a> or Support Tickets inside your portal dashboard.</li>
 </ul>
 `,
@@ -1641,7 +1641,7 @@ export const DEFAULT_USEFUL_LINKS = [
 <p>Les rendez-vous honorés et marqués comme terminés, ainsi que les absences non signalées au moins 24 heures à l'avance, ne sont pas remboursables sauf urgence médicale justifiée.</p>
 
 <h4>4. Procédure et délais</h4>
-<p>Ouvrez un ticket dans votre espace support ou écrivez à <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a> avec votre numéro <strong>TRX ID</strong>. Après vérification sous 2 à 3 jours ouvrables, les remboursements approuvés sont crédités sous <strong>5 à 10 jours ouvrables</strong>.</p>
+<p>Ouvrez un ticket dans votre espace support ou écrivez à <a href="mailto:support@medicsonline.ng">support@medicsonline.ng</a> avec votre numéro <strong>TRX ID</strong>. Après vérification sous 2 à 3 jours ouvrables, les remboursements approuvés sont crédités sous <strong>5 à 10 jours ouvrables</strong>.</p>
 `,
         },
         es: {
@@ -1667,7 +1667,7 @@ export const DEFAULT_USEFUL_LINKS = [
 <p>No aplican reembolsos por ausencias sin aviso previo de 24 horas ni por consultas o exámenes ya completados sin incidente reportado dentro de las 48 horas.</p>
 
 <h4>4. Cómo solicitarlo</h4>
-<p>Envía un ticket en tu portal o escribe a <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a> indicando tu <strong>TRX ID</strong> y motivo. Revisaremos tu caso en 2–3 días hábiles y, una vez aprobado, el abono se reflejará en <strong>5–10 días hábiles</strong>.</p>
+<p>Envía un ticket en tu portal o escribe a <a href="mailto:support@medicsonline.ng">support@medicsonline.ng</a> indicando tu <strong>TRX ID</strong> y motivo. Revisaremos tu caso en 2–3 días hábiles y, una vez aprobado, el abono se reflejará en <strong>5–10 días hábiles</strong>.</p>
 `,
         },
         ar: {
@@ -1695,7 +1695,7 @@ export const DEFAULT_USEFUL_LINKS = [
 </ul>
 
 <h4>4. خطوات تقديم طلب الاسترداد</h4>
-<p>تواصل معنا عبر تذاكر الدعم في حسابك أو أرسل رقم الحجز <strong>TRX ID</strong> وتفاصيل الطلب إلى <a href="mailto:medicsonlineng@gmail.com">medicsonlineng@gmail.com</a>. تتم المراجعة خلال 2–3 أيام عمل، ويُحول المبلغ المعتمد خلال <strong>5–10 أيام عمل</strong>.</p>
+<p>تواصل معنا عبر تذاكر الدعم في حسابك أو أرسل رقم الحجز <strong>TRX ID</strong> وتفاصيل الطلب إلى <a href="mailto:support@medicsonline.ng">support@medicsonline.ng</a>. تتم المراجعة خلال 2–3 أيام عمل، ويُحول المبلغ المعتمد خلال <strong>5–10 أيام عمل</strong>.</p>
 `,
         },
       },
