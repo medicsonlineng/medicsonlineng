@@ -19,6 +19,7 @@ import {
   verifyRazorpaySignature,
 } from "@/lib/payments";
 import { PaymentGatewayConst } from "@/lib/constants";
+import { getDefaultCurrency } from "@/lib/data/site-data";
 
 async function parseRequestParams(req: NextRequest): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
@@ -145,9 +146,14 @@ async function handlePaymentAction(
           (existing.details as Record<string, unknown> | null)?.wallet_credited
         );
         if (!alreadyCredited && existing.hospital_id) {
+          const defCur = await getDefaultCurrency();
           await HospitalWallet.findOneAndUpdate(
-            { hospital_id: existing.hospital_id },
-            { $inc: { balance: existing.price } }
+            {
+              hospital_id: existing.hospital_id,
+              ...(defCur._id ? { currency_id: defCur._id } : {}),
+            },
+            { $inc: { balance: existing.price } },
+            { upsert: true }
           );
           existing.details = { ...(existing.details || {}), wallet_credited: true, ipn: params };
           existing.markModified("details");

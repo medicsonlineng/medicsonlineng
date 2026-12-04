@@ -51,9 +51,37 @@ import {
   getPublicAssetUrl,
   uploadFileToStorage,
 } from "@/lib/storage/r2";
-import { broadcastSupportMessage } from "@/lib/realtime/pusher";
+import {
+  broadcastSupportMessage,
+  broadcastUserNotification,
+  notifyAdminEvent,
+} from "@/lib/realtime/pusher";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { renderBrandedEmailHtml, sendEmail } from "@/lib/mail/mailer";
+
+async function getHospitalDefaultWallet(hospitalId: Types.ObjectId) {
+  const defCur = await getDefaultCurrency();
+  const curId = defCur._id || (await Currency.findOne({ default: true }).select("_id").lean())?._id;
+  if (curId) {
+    let wallet = await HospitalWallet.findOne({ hospital_id: hospitalId, currency_id: curId })
+      .populate("currency_id")
+      .lean();
+    if (!wallet) {
+      await HospitalWallet.create({
+        hospital_id: hospitalId,
+        currency_id: curId,
+        balance: 0,
+        status: true,
+      }).catch(() => {});
+      wallet = await HospitalWallet.findOne({ hospital_id: hospitalId, currency_id: curId })
+        .populate("currency_id")
+        .lean();
+    }
+    if (wallet) return { wallet, defCur };
+  }
+  const fallback = await HospitalWallet.findOne({ hospital_id: hospitalId }).populate("currency_id").lean();
+  return { wallet: fallback, defCur };
+}
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -95,34 +123,43 @@ export async function GET(
   }
 
   if (resource === "dashboard") {
-    const [
-      wallet,
-      offlineWallet,
-      totalBranch,
-      totalDoctors,
-      totalDepartments,
-      totalServiceBooking,
-      totalService,
-      bookings,
-    ] = await Promise.all([
-      HospitalWallet.findOne({ hospital_id: hospital._id }).populate("currency_id").lean(),
-      HospitalOfflineWallet.findOne({ hospital_id: hospital._id }).lean(),
-      Branch.countDocuments({ hospital_id: hospital._id }),
-      Doctor.countDocuments({ hospital_id: hospital._id }),
-      Department.countDocuments({ hospital_id: hospital._id }),
-      ServiceBooking.countDocuments({ hospital_id: hospital._id }),
-      Investigation.countDocuments({ hospital_id: hospital._id }),
-      DoctorBooking.find({ hospital_id: hospital._id }).sort({ createdAt: -1 }).lean(),
-    ]);
+    const [{ wallet, defCur }, offlineWallet, totalBranch, totalDoctors, totalDepartments, totalServiceBooking, totalService, bookings] =
+      await Promise.all([
+        getHospitalDefaultWallet(hospital._id),
+        HospitalOfflineWallet.findOne({ hospital_id: hospital._id }).lean(),
+        Branch.countDocuments({ hospital_id: hospital._id }),
+        Doctor.countDocuments({ hospital_id: hospital._id }),
+        Department.countDocuments({ hospital_id: hospital._id }),
+        ServiceBooking.countDocuments({ hospital_id: hospital._id }),
+        Investigation.countDocuments({ hospital_id: hospital._id }),
+        DoctorBooking.find({ hospital_id: hospital._id })
+          .select("price status createdAt trx_id date")
+          .sort({ createdAt: -1 })
+          .lean(),
+      ]);
 
+    const now = new Date();
+    const thisYear = now.getFullYear();
+    const thisMonth = now.getMonth();
+    const daysInMonth = new Date(thisYear, thisMonth + 1, 0).getDate();
+    const monthDays = Array.from({ length: daysInMonth }, (_, i) => {
+      const m = String(thisMonth + 1).padStart(2, "0");
+      const d = String(i + 1).padStart(2, "0");
+      return `${thisYear}-${m}-${d}`;
+    });
+    const completeData = Array(daysInMonth).fill(0);
     const monthly = Array(12).fill(0);
-    const year = new Date().getFullYear();
+
     for (const b of bookings) {
       const dt = new Date(b.createdAt);
-      if (dt.getFullYear() === year) monthly[dt.getMonth()] += Number(b.price || 0);
+      if (dt.getFullYear() === thisYear) {
+        monthly[dt.getMonth()] += Number(b.price || 0);
+        if (dt.getMonth() === thisMonth && b.status === PaymentGatewayConst.STATUS_SUCCESS) {
+          completeData[dt.getDate() - 1] += 1;
+        }
+      }
     }
 
-    const defCur = await getDefaultCurrency();
     const walletCurrency = wallet?.currency_id as { code?: string; symbol?: string } | undefined;
     return apiSuccess("Hospital dashboard loaded", {
       kpis: {
@@ -137,6 +174,10 @@ export async function GET(
         totalService,
       },
       monthly,
+      chart: {
+        monthDays,
+        completeData,
+      },
       recentRequests: bookings.slice(0, 6),
     });
   }
@@ -254,8 +295,8 @@ export async function GET(
   }
 
   if (resource === "withdraw") {
-    const [wallet, gateways, currencies, logs] = await Promise.all([
-      HospitalWallet.findOne({ hospital_id: hospital._id }).populate("currency_id").lean(),
+    const [{ wallet, defCur }, gateways, currencies, logs] = await Promise.all([
+      getHospitalDefaultWallet(hospital._id),
       PaymentGateway.find({
         slug: PaymentGatewayConst.MONEYOUT_SLUG,
         type: PaymentGatewayConst.MANUAL,
@@ -276,6 +317,7 @@ export async function GET(
     );
     return apiSuccess("Withdraw info loaded", {
       wallet,
+      currency: defCur,
       gateways,
       gatewayCurrencies: withdrawCurrencies,
       logs,
@@ -839,15 +881,23 @@ export async function POST(
       const recipientEmail = bData?.email || uObj?.email || "";
 
       if (booking.user_id) {
-        await UserNotification.create({
-          user_id: uObj?._id || booking.user_id,
-          message: {
-            title: `Prescription shared for booking ${booking.trx_id}`,
-            doctor: drObj?.name || "",
-            date: booking.date,
-            success: "Prescription Available",
-          },
-        }).catch(() => {});
+        const uid = (uObj?._id || booking.user_id).toString();
+        await Promise.all([
+          UserNotification.create({
+            user_id: uObj?._id || booking.user_id,
+            message: {
+              title: `Prescription shared for booking ${booking.trx_id}`,
+              doctor: drObj?.name || "",
+              date: booking.date,
+              success: "Prescription Available",
+            },
+          }).catch(() => {}),
+          broadcastUserNotification(uid, {
+            title: `Prescription Shared (${booking.trx_id})`,
+            subtitle: drObj?.name || hospital.hospital_name,
+            href: "/user/my-booking",
+          }),
+        ]);
       }
 
       if (recipientEmail) {
@@ -946,17 +996,24 @@ export async function POST(
     const targetEmail = bEmail?.email || uObj?.email || "";
 
     if (updated.user_id) {
-      await UserNotification.create({
-        user_id: updated.user_id,
-        message: {
-          title: `Appointment ${updated.trx_id} ${statusLabel}`,
-          doctor: drName,
-          date: updated.date,
-          from_time: schedObj?.from_time || "",
-          to_time: schedObj?.to_time || "",
-          success: statusLabel,
-        },
-      }).catch(() => {});
+      await Promise.all([
+        UserNotification.create({
+          user_id: updated.user_id,
+          message: {
+            title: `Appointment ${updated.trx_id} ${statusLabel}`,
+            doctor: drName,
+            date: updated.date,
+            from_time: schedObj?.from_time || "",
+            to_time: schedObj?.to_time || "",
+            success: statusLabel,
+          },
+        }).catch(() => {}),
+        broadcastUserNotification(updated.user_id.toString(), {
+          title: `Appointment #${updated.trx_id} ${statusLabel}`,
+          subtitle: `${drName ? `${drName} · ` : ""}${updated.date}`,
+          href: "/user/my-booking",
+        }),
+      ]);
     }
 
     if (targetEmail && settings.email_notification) {
@@ -1053,14 +1110,21 @@ export async function POST(
       .join(", ");
 
     if (updated.user_id) {
-      await UserNotification.create({
-        user_id: updated.user_id,
-        message: {
-          title: `Home Service ${updated.trx_id} ${statusLabel}`,
-          date: updated.date,
-          success: statusLabel,
-        },
-      }).catch(() => {});
+      await Promise.all([
+        UserNotification.create({
+          user_id: updated.user_id,
+          message: {
+            title: `Home Service ${updated.trx_id} ${statusLabel}`,
+            date: updated.date,
+            success: statusLabel,
+          },
+        }).catch(() => {}),
+        broadcastUserNotification(updated.user_id.toString(), {
+          title: `Home Service #${updated.trx_id} ${statusLabel}`,
+          subtitle: `${hospital.hospital_name} · ${updated.date}`,
+          href: "/user/service-booking",
+        }),
+      ]);
     }
 
     if (targetEmail && settings.email_notification) {
@@ -1100,7 +1164,7 @@ export async function POST(
     }
     const gwCur = await PaymentGatewayCurrency.findOne({ alias: gatewayCurrencyAlias });
     if (!gwCur) return apiError("Invalid withdrawal gateway.", null, 404);
-    const wallet = await HospitalWallet.findOne({ hospital_id: hospital._id }).populate("currency_id");
+    const { wallet } = await getHospitalDefaultWallet(hospital._id);
     if (!wallet) return apiError("Hospital wallet not found.", null, 404);
     const walletCur = wallet.currency_id as unknown as { code: string; rate: number };
 
@@ -1206,6 +1270,14 @@ export async function POST(
 
       await TemporaryData.deleteOne({ _id: temp._id }).session(session || null);
       return createdTrx;
+    });
+
+    await notifyAdminEvent({
+      type: "WITHDRAW",
+      kind: "withdraw",
+      title: `Withdrawal Request #${trx.trx_id} (${hospital.hospital_name})`,
+      subtitle: `${Number(td.request_amount).toFixed(2)} ${String(td.sender_currency || "NGN")}`,
+      href: "/admin/money-out?status=pending",
     });
 
     return apiSuccess("Withdrawal request submitted successfully!", {
@@ -1366,6 +1438,14 @@ export async function POST(
       status: SupportTicketConst.PENDING,
       attachments,
     });
+    await notifyAdminEvent({
+      type: "SUPPORT_TICKET",
+      kind: "ticket",
+      title: `New Hospital Ticket (#${token})`,
+      subtitle: `${hospital.hospital_name}: ${subject}`,
+      image: getPublicAssetUrl(hospital.image, "hospital-profile"),
+      href: `/admin/support-ticket/${token}`,
+    });
     return apiSuccess("Support ticket created!", {
       ticket,
       redirect: `/hospitals/support-ticket/${token}`,
@@ -1389,7 +1469,19 @@ export async function POST(
       message,
       seen: false,
     });
-    await broadcastSupportMessage(ticket.token, { chat, sender_type: "VENDOR" });
+    await broadcastSupportMessage(ticket.token, {
+      chat,
+      sender_type: "VENDOR",
+      sender_image: getPublicAssetUrl(hospital.image, "hospital-profile"),
+    });
+    await notifyAdminEvent({
+      type: "SUPPORT_REPLY",
+      kind: "ticket",
+      title: `Hospital Reply on Ticket #${ticket.token}`,
+      subtitle: `${hospital.hospital_name}: ${message.slice(0, 70)}`,
+      image: getPublicAssetUrl(hospital.image, "hospital-profile"),
+      href: `/admin/support-ticket/${ticket.token}`,
+    });
     return apiSuccess("Message sent.", { chat });
   }
 

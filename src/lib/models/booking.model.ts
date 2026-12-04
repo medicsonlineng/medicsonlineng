@@ -112,6 +112,9 @@ const DoctorBookingSchema = new Schema<IDoctorBooking>(
   { timestamps: true }
 );
 DoctorBookingSchema.index({ doctor_id: 1, schedule_id: 1, date: 1 });
+DoctorBookingSchema.index({ hospital_id: 1, createdAt: -1 });
+DoctorBookingSchema.index({ user_id: 1, createdAt: -1 });
+DoctorBookingSchema.index({ status: 1, createdAt: -1 });
 
 export const DoctorBooking: Model<IDoctorBooking> =
   mongoose.models.DoctorBooking ||
@@ -160,6 +163,10 @@ const ServiceBookingSchema = new Schema<IServiceBooking>(
   },
   { timestamps: true }
 );
+
+ServiceBookingSchema.index({ hospital_id: 1, createdAt: -1 });
+ServiceBookingSchema.index({ user_id: 1, createdAt: -1 });
+ServiceBookingSchema.index({ hospital_id: 1, date: 1, status: 1 });
 
 export const ServiceBooking: Model<IServiceBooking> =
   mongoose.models.ServiceBooking ||
@@ -214,7 +221,7 @@ const TransactionSchema = new Schema<ITransaction>(
       default: null,
     },
     request_amount: { type: Number, required: true, default: 0 },
-    request_currency: { type: String, required: true, default: "USD" },
+    request_currency: { type: String, required: true, default: "NGN" },
     exchange_rate: { type: Number, default: 1 },
     percent_charge: { type: Number, default: 0 },
     fixed_charge: { type: Number, default: 0 },
@@ -233,6 +240,9 @@ const TransactionSchema = new Schema<ITransaction>(
   },
   { timestamps: true }
 );
+
+TransactionSchema.index({ hospital_id: 1, type: 1, createdAt: -1 });
+TransactionSchema.index({ type: 1, status: 1, createdAt: -1 });
 
 export const Transaction: Model<ITransaction> =
   mongoose.models.Transaction ||

@@ -19,14 +19,28 @@ import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { renderBookingConfirmationHtml, sendEmail } from "@/lib/mail/mailer";
 import { UserNotification } from "@/lib/models";
+import {
+  broadcastHospitalNotification,
+  broadcastUserNotification,
+  notifyAdminEvent,
+} from "@/lib/realtime/pusher";
 
 // GET /api/home-service?hospital_id=... -> Eligible home service investigations
 export async function GET(req: NextRequest) {
   await connectDB();
   const hospitalId = req.nextUrl.searchParams.get("hospital_id");
-  const homeCat = await InvestigationCategory.findOne({
+  let homeCat = await InvestigationCategory.findOne({
     numeric_id: GlobalConst.HOME_SERVICE_CATEGORY_ID,
   }).lean();
+  if (!homeCat) {
+    await InvestigationCategory.insertMany([
+      { numeric_id: 1, name: "Home Service", slug: "home-service", status: true },
+      { numeric_id: 2, name: "Investigation", slug: "investigation", status: true },
+    ]).catch(() => {});
+    homeCat = await InvestigationCategory.findOne({
+      numeric_id: GlobalConst.HOME_SERVICE_CATEGORY_ID,
+    }).lean();
+  }
   if (!homeCat) {
     return apiSuccess("Home services loaded", { investigations: [] });
   }
@@ -220,17 +234,36 @@ export async function PUT(req: NextRequest) {
     return apiError(err instanceof Error ? err.message : "Home service confirmation failed.", null, 400);
   }
 
-  await UserNotification.create({
-    user_id: user._id,
-    message: {
-      title: "Home Service Booking",
-      doctor: String(data.hospital_name || "Home Service"),
-      date: booking.date,
-      from_time: String(data.time || ""),
-      to_time: String(data.shift || ""),
-      success: "Successfully Booked.",
-    },
-  });
+  await Promise.all([
+    UserNotification.create({
+      user_id: user._id,
+      message: {
+        title: "Home Service Booking",
+        doctor: String(data.hospital_name || "Home Service"),
+        date: booking.date,
+        from_time: String(data.time || ""),
+        to_time: String(data.shift || ""),
+        success: "Successfully Booked.",
+      },
+    }),
+    broadcastUserNotification(user._id.toString(), {
+      title: `Home Service Confirmed (${booking.trx_id})`,
+      subtitle: `${String(data.hospital_name || "Home Service")} · ${booking.date}`,
+      href: "/user/service-booking",
+    }),
+    broadcastHospitalNotification(String(data.hospital_id || ""), {
+      title: `New Home Service Request (${booking.trx_id})`,
+      subtitle: `${String(data.name || user.firstname)} · ${booking.date} (${String(data.shift || "")})`,
+      href: "/hospitals/home-service-request",
+    }),
+    notifyAdminEvent({
+      type: "HOME_SERVICE",
+      kind: "home_service",
+      title: `New Home Service #${booking.trx_id}`,
+      subtitle: `${String(data.hospital_name || "")} · ${booking.date}`,
+      href: "/admin/booking-log",
+    }),
+  ]);
 
   const settings = await getBasicSettings();
   if (settings.email_notification && data.email) {

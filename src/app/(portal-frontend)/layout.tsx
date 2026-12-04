@@ -38,10 +38,8 @@ export default async function PortalFrontendLayout({
       <link rel="stylesheet" href="/frontend/css/fontawesome-all.css" precedence="default" />
       <link rel="stylesheet" href="/frontend/css/bootstrap.css" precedence="default" />
       <link rel="stylesheet" href="/frontend/css/swiper.css" precedence="default" />
-      <link rel="stylesheet" href="/frontend/css/odometer.css" precedence="default" />
       <link rel="stylesheet" href="/frontend/css/line-awesome.css" precedence="default" />
       <link rel="stylesheet" href="/frontend/css/animate.css" precedence="default" />
-      <link rel="stylesheet" href="/frontend/css/nice-select.css" precedence="default" />
       <link rel="stylesheet" href="/frontend/css/flatpickr.min.css" precedence="default" />
       <link rel="stylesheet" href="/frontend/css/style.css" precedence="default" />
       <style>{`
@@ -97,6 +95,112 @@ export default async function PortalFrontendLayout({
           justify-content: center;
           flex-shrink: 0;
           line-height: 1;
+        }
+        /* Portal Topbar & Notification Rounded Avatars */
+        .header-user-wrapper .header-user-thumb a {
+          display: inline-block;
+          border-radius: 50% !important;
+          overflow: hidden;
+        }
+        .header-user-wrapper .header-user-thumb img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          border-radius: 50% !important;
+        }
+        .notification-wrapper .notification-list li .thumb {
+          width: 32px !important;
+          height: 32px !important;
+          border-radius: 50% !important;
+          overflow: hidden;
+          flex-shrink: 0;
+        }
+        .notification-wrapper .notification-list li .thumb img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          border-radius: 50%;
+        }
+        /* About Us Client Feedback / Testimonial Section Parity Fixes */
+        .testimonial-section {
+          margin-left: 0 !important;
+        }
+        @media (min-width: 1320px) {
+          .testimonial-section .container {
+            left: auto !important;
+            max-width: 1320px !important;
+            padding-right: 12px !important;
+          }
+        }
+        .testimonial-section .customer-says .client-img .img-1 {
+          width: 70px;
+          height: 70px;
+          flex-shrink: 0;
+          overflow: hidden;
+          border-radius: 50%;
+          border: 2px solid #ffffff;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+        }
+        .testimonial-section .customer-says .client-img .img-1:not(:first-child) {
+          margin-left: -14px;
+        }
+        .testimonial-slider-box {
+          margin-left: 20px;
+        }
+        @media only screen and (max-width: 991px) {
+          .testimonial-slider-box {
+            margin-left: 0;
+          }
+        }
+        .testimonial-wrapper {
+          position: relative;
+          overflow: hidden;
+          flex-direction: column !important;
+          flex-wrap: nowrap !important;
+          width: 100%;
+        }
+        .testimonial-wrapper .testimonial-ratings,
+        .testimonial-wrapper > p {
+          width: 100%;
+        }
+        .testimonial-wrapper::after,
+        .testimonial-wrapper::before {
+          border-top-color: var(--primary-color) !important;
+        }
+        .testimonial-wrapper .client-details {
+          align-items: center;
+          gap: 14px;
+          margin-top: 12px;
+        }
+        .testimonial-wrapper .client-details .client-img {
+          width: 70px;
+          height: 70px;
+          flex-shrink: 0;
+          overflow: hidden;
+          border-radius: 50%;
+        }
+        .testimonial-wrapper .client-details p {
+          color: #525252 !important;
+        }
+        .testimonial-swiper-pagination {
+          position: static !important;
+          display: flex;
+          justify-content: center;
+          align-items: center;
+          gap: 6px;
+          margin-top: 18px;
+        }
+        .testimonial-swiper-pagination .swiper-pagination-bullet {
+          width: 10px;
+          height: 10px;
+          background: #cbd5e1 !important;
+          opacity: 1 !important;
+          transition: all 0.25s ease;
+        }
+        .testimonial-swiper-pagination .swiper-pagination-bullet-active {
+          background: var(--primary-color) !important;
+          width: 24px !important;
+          border-radius: 6px !important;
         }
         .rtl .sidebar {
           left: auto;

@@ -24,6 +24,11 @@ import {
 import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { renderBookingConfirmationHtml, sendEmail } from "@/lib/mail/mailer";
+import {
+  broadcastHospitalNotification,
+  broadcastUserNotification,
+  notifyAdminEvent,
+} from "@/lib/realtime/pusher";
 
 export async function GET(req: NextRequest) {
   await connectDB();
@@ -251,17 +256,36 @@ export async function PUT(req: NextRequest) {
       return booking;
     });
 
-    await UserNotification.create({
-      user_id: user._id,
-      message: {
-        title: "Your Booking",
-        doctor: doctor.name,
-        date: created.date,
-        from_time: schedule.from_time,
-        to_time: schedule.to_time,
-        success: "Successfully Booked.",
-      },
-    });
+    await Promise.all([
+      UserNotification.create({
+        user_id: user._id,
+        message: {
+          title: "Your Booking",
+          doctor: doctor.name,
+          date: created.date,
+          from_time: schedule.from_time,
+          to_time: schedule.to_time,
+          success: "Successfully Booked.",
+        },
+      }),
+      broadcastUserNotification(user._id.toString(), {
+        title: `Booking Confirmed (${created.trx_id})`,
+        subtitle: `${doctor.name} · ${created.date} (${schedule.from_time} - ${schedule.to_time})`,
+        href: "/user/my-booking",
+      }),
+      broadcastHospitalNotification(doctor.hospital_id.toString(), {
+        title: `New Doctor Booking (${created.trx_id})`,
+        subtitle: `${String(bData.name || user.firstname)} · ${doctor.name} · ${created.date}`,
+        href: "/hospitals/booking-request",
+      }),
+      notifyAdminEvent({
+        type: "BOOKING",
+        kind: "booking",
+        title: `New Cash Booking #${created.trx_id} (${doctor.name})`,
+        subtitle: `${String(bData.name || user.firstname)} · ${created.date}`,
+        href: "/admin/booking-log",
+      }),
+    ]);
 
     const settings = await getBasicSettings();
     if (settings.email_notification && bData.email) {

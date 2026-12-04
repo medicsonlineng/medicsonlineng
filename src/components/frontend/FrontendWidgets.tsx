@@ -5,6 +5,8 @@ import Script from "next/script";
 import { useEffect, useRef, useState } from "react";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { Autoplay, Navigation, Pagination } from "swiper/modules";
+import "swiper/css";
+import "swiper/css/pagination";
 import { useI18n } from "@/components/shared/I18nContext";
 
 export function ScrollToTop() {
@@ -261,7 +263,7 @@ export function TestimonialSlider({
   }>;
 }) {
   return (
-    <div className="testimonial-section">
+    <div className="testimonial-slider-box">
       <div className="testimonial-slider">
         <Swiper
           modules={[Autoplay, Pagination]}
@@ -281,7 +283,7 @@ export function TestimonialSlider({
                   ))}
                 </div>
                 <p>{item.comment}</p>
-                <div className="client-details d-flex justify-content-between">
+                <div className="client-details d-flex align-items-center justify-content-between">
                   <div className="client-img">
                     <img
                       src={item.imageUrl}

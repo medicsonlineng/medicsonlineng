@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import {
   generateOtpCode,
@@ -7,11 +8,23 @@ import {
 import { getSession } from "@/lib/auth/session";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
-import { DoctorBooking, HospitalAuthorization } from "@/lib/models";
+import { DoctorBooking, HospitalAuthorization, ServiceBooking } from "@/lib/models";
 import { renderOtpEmailHtml, sendEmail } from "@/lib/mail/mailer";
+import { extractPublicPusherConfig } from "@/lib/realtime/pusher";
 import PortalDashboardShell from "@/components/shared/PortalDashboardShell";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getBasicSettings();
+  const title = settings.hospital_site_name || settings.site_name || "DoctorHub Hospital";
+  const subtitle = settings.hospital_site_title || settings.site_title || "Hospital Portal";
+  const fav = getPublicAssetUrl(settings.hospital_site_fav || settings.site_fav, "image-assets");
+  return {
+    title: `${title} - ${subtitle}`,
+    icons: { icon: fav, shortcut: fav },
+  };
+}
 
 const HOSPITAL_NAV = [
   { href: "/hospitals/dashboard", label: "Dashboard", icon: "las la-tachometer-alt" },
@@ -27,6 +40,14 @@ const HOSPITAL_NAV = [
   { href: "/hospitals/security/google-2fa", label: "2FA", icon: "las la-shield-alt" },
 ];
 
+function formatRelativeTime(dt: Date | string): string {
+  const secs = Math.max(1, Math.floor((Date.now() - new Date(dt).getTime()) / 1000));
+  if (secs < 60) return `${secs}s ago`;
+  if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
+  if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`;
+  return `${Math.floor(secs / 86400)}d ago`;
+}
+
 export default async function HospitalPortalLayout({
   children,
 }: {
@@ -40,12 +61,16 @@ export default async function HospitalPortalLayout({
     redirect("/hospitals/authorize/google-2fa");
   }
 
-  const [settings, defCur, recentBookings] = await Promise.all([
+  const [settings, defCur, recentBookings, recentServices] = await Promise.all([
     getBasicSettings(),
     getDefaultCurrency(),
     DoctorBooking.find({ hospital_id: hospital._id })
       .sort({ createdAt: -1 })
-      .limit(8)
+      .limit(6)
+      .lean(),
+    ServiceBooking.find({ hospital_id: hospital._id })
+      .sort({ createdAt: -1 })
+      .limit(6)
       .lean(),
   ]);
 
@@ -72,12 +97,41 @@ export default async function HospitalPortalLayout({
     redirect(`/hospitals/authorize/mail/${authRec.token}`);
   }
 
-  const hPrimary = settings.hospital_base_color || "#7A5FFF";
-  const hSecondary = settings.hospital_secondary_color || "#552DD3";
+  const hPrimary = settings.hospital_base_color || "#7A3DDD";
+  const hSecondary = settings.hospital_secondary_color || "#D860EC";
   const kycRequired = Boolean(
     settings.hospital_kyc_verification && hospital.kyc_verified !== 1
   );
   const kycPending = hospital.kyc_verified === 2;
+  const { pusherKey, pusherCluster, beamsInstanceId } = extractPublicPusherConfig(settings);
+
+  const combinedNotifs = [
+    ...recentBookings.map((b) => {
+      const bData = (b.booking_data as { data?: { name?: string } } | null)?.data;
+      return {
+        _id: b._id.toString(),
+        createdAt: new Date(b.createdAt).getTime(),
+        title: `${bData?.name || "Patient"} (Doctor Booking)`,
+        subtitle: `${b.date} · Total: ${Number(b.payable_price || b.price || 0).toFixed(2)} ${defCur.code} · ${b.trx_id}`,
+        time: formatRelativeTime(b.createdAt),
+        href: "/hospitals/booking-request",
+      };
+    }),
+    ...recentServices.map((s) => {
+      const sData = (s.booking_data as { data?: { name?: string } } | null)?.data;
+      return {
+        _id: `srv-${s._id.toString()}`,
+        createdAt: new Date(s.createdAt).getTime(),
+        title: `${sData?.name || "Patient"} (Home Service)`,
+        subtitle: `${s.date} · Total: ${Number(s.payable_price || s.price || 0).toFixed(2)} ${defCur.code} · ${s.trx_id}`,
+        time: formatRelativeTime(s.createdAt),
+        href: "/hospitals/home-service-request",
+      };
+    }),
+  ]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, 10)
+    .map(({ _id, title, subtitle, time, href }) => ({ _id, title, subtitle, time, href }));
 
   return (
     <div
@@ -97,6 +151,10 @@ export default async function HospitalPortalLayout({
       `}</style>
       <PortalDashboardShell
         portal="hospital"
+        actorId={hospital._id.toString()}
+        pusherKey={pusherKey}
+        pusherCluster={pusherCluster}
+        beamsInstanceId={settings.hospital_push_notification ? beamsInstanceId : undefined}
         kycRequired={kycRequired}
         kycPending={kycPending}
         logoUrl={getPublicAssetUrl(settings.hospital_site_logo, "image-assets")}
@@ -106,25 +164,7 @@ export default async function HospitalPortalLayout({
         supportHref="/hospitals/support-ticket"
         supportHeading="Help Center?"
         navItems={HOSPITAL_NAV}
-        notifications={recentBookings.map((b) => {
-          const bData = (b.booking_data as { data?: { name?: string } } | null)?.data;
-          const secs = Math.max(1, Math.floor((Date.now() - new Date(b.createdAt).getTime()) / 1000));
-          const relTime =
-            secs < 60
-              ? `${secs}s ago`
-              : secs < 3600
-              ? `${Math.floor(secs / 60)}m ago`
-              : secs < 86400
-              ? `${Math.floor(secs / 3600)}h ago`
-              : `${Math.floor(secs / 86400)}d ago`;
-          return {
-            _id: b._id.toString(),
-            title: bData?.name || "Booking Request",
-            subtitle: `${b.date} · Total: ${Number(b.payable_price || b.price || 0).toFixed(2)} ${defCur.code} · ${b.trx_id}`,
-            time: relTime,
-            href: "/hospitals/booking-request",
-          };
-        })}
+        notifications={combinedNotifs}
       >
         {children}
       </PortalDashboardShell>

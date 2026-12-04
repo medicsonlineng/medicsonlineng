@@ -8,9 +8,11 @@ import { apiError, apiSuccess } from "@/lib/auth/helpers";
 import { DEFAULT_LANGUAGES } from "@/lib/data/defaults";
 import { getDefaultCurrency } from "@/lib/data/site-data";
 import { buildClientMessages, getTranslationsMap } from "@/lib/i18n";
+import { notifyAdminEvent } from "@/lib/realtime/pusher";
 
 let _countriesCache: Array<{ id: number; name: string; phone_code?: string; iso2?: string }> | null = null;
 let _statesCache: Array<{ id: number; name: string; country_id: number }> | null = null;
+let _citiesByStateCache: Map<number, Array<{ id: number; name: string; state_id: number }>> | null = null;
 
 function loadWorldJson<T>(filename: string): T {
   const filePath = path.join(process.cwd(), "data", "world", filename);
@@ -24,7 +26,9 @@ export async function GET(req: NextRequest) {
     if (!_countriesCache) {
       _countriesCache = loadWorldJson("countries.json");
     }
-    return apiSuccess("Countries loaded", { countries: _countriesCache });
+    const res = apiSuccess("Countries loaded", { countries: _countriesCache });
+    res.headers.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=86400");
+    return res;
   }
   if (type === "states") {
     const countryId = Number(req.nextUrl.searchParams.get("country_id"));
@@ -33,14 +37,31 @@ export async function GET(req: NextRequest) {
     const filtered = countryId
       ? states.filter((s) => Number(s.country_id) === countryId)
       : states.slice(0, 100);
-    return apiSuccess("States loaded", { states: filtered });
+    const res = apiSuccess("States loaded", { states: filtered });
+    res.headers.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=86400");
+    return res;
   }
   if (type === "cities") {
     const stateId = Number(req.nextUrl.searchParams.get("state_id"));
     if (!stateId) return apiSuccess("Cities loaded", { cities: [] });
-    const allCities = loadWorldJson<Array<{ id: number; name: string; state_id: number }>>("cities.json");
-    const filtered = allCities.filter((c) => Number(c.state_id) === stateId).slice(0, 500);
-    return apiSuccess("Cities loaded", { cities: filtered });
+    if (!_citiesByStateCache) {
+      const allCities = loadWorldJson<Array<{ id: number; name: string; state_id: number }>>("cities.json");
+      const map = new Map<number, Array<{ id: number; name: string; state_id: number }>>();
+      for (const c of allCities) {
+        const sid = Number(c.state_id);
+        let list = map.get(sid);
+        if (!list) {
+          list = [];
+          map.set(sid, list);
+        }
+        if (list.length < 500) list.push(c);
+      }
+      _citiesByStateCache = map;
+    }
+    const filtered = _citiesByStateCache.get(stateId) || [];
+    const res = apiSuccess("Cities loaded", { cities: filtered });
+    res.headers.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=86400");
+    return res;
   }
   if (type === "timezones") {
     const tzs = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : ["Africa/Lagos", "UTC", "America/New_York", "Europe/London", "Asia/Dhaka"];
@@ -105,6 +126,13 @@ export async function POST(req: NextRequest) {
     }
     await connectDB();
     await ContactRequest.create({ name, email, message, reply: false });
+    await notifyAdminEvent({
+      type: "CONTACT",
+      kind: "contact",
+      title: `New Contact Message from ${name}`,
+      subtitle: email,
+      href: "/admin/contact-messages",
+    });
     return apiSuccess("Your message has been sent successfully.");
   }
 

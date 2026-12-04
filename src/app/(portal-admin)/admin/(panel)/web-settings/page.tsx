@@ -149,10 +149,14 @@ function AdminWebSettingsInner() {
   ];
 
   const resolvePreview = (keyName: string) => {
-    const val = String(basic[keyName] || "");
+    const val = String(basic[keyName] || "").trim();
     if (!val) return "/backend/images/default/default.webp";
     if (val.startsWith("http") || val.startsWith("/")) return val;
-    return `/backend/images/web-settings/image-assets/${val}`;
+    const clean = val.replace(/^\/?image-assets\//, "");
+    const r2 = process.env.NEXT_PUBLIC_R2_PUBLIC_URL?.replace(/\/$/, "");
+    if (val.includes("/") && r2) return `${r2}/image-assets/${clean}`;
+    if (val.includes("/")) return `/api/files/local?key=${encodeURIComponent(val)}`;
+    return `/backend/images/web-settings/image-assets/${clean}`;
   };
 
   return (

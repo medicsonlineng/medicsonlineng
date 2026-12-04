@@ -76,9 +76,10 @@ function AdminUsersInner() {
   const initialTab =
     tabParam === "active" ||
     tabParam === "email-unverified" ||
-    tabParam === "banned" ||
-    tabParam === "email-to-users"
+    tabParam === "banned"
       ? tabParam
+      : tabParam === "email-to-users" || tabParam === "email-users"
+      ? "email-to-users"
       : "all";
 
   const [tab, setTab] = useState<"all" | "active" | "email-unverified" | "banned" | "email-to-users">(initialTab);

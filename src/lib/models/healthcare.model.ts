@@ -103,6 +103,10 @@ const DoctorSchema = new Schema<IDoctor>(
   { timestamps: true }
 );
 
+DoctorSchema.index({ status: 1, createdAt: -1 });
+DoctorSchema.index({ hospital_id: 1, status: 1 });
+DoctorSchema.index({ branch_id: 1, status: 1 });
+
 export const Doctor: Model<IDoctor> =
   mongoose.models.Doctor || mongoose.model<IDoctor>("Doctor", DoctorSchema);
 

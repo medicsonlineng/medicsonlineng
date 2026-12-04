@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useI18n } from "@/components/shared/I18nContext";
@@ -14,11 +14,13 @@ interface HomeServiceInvestigation {
 
 export default function HomeServiceFormClient({
   hospitals,
+  initialHospitalId = "",
   userEmail,
   contactInfo,
   currencyCode,
 }: {
   hospitals: Array<{ _id: string; hospital_name: string }>;
+  initialHospitalId?: string;
   userEmail: string;
   contactInfo: { address: string; email: string; phone: string };
   currencyCode: string;
@@ -65,6 +67,13 @@ export default function HomeServiceFormClient({
       setLoadingInvs(false);
     }
   };
+
+  useEffect(() => {
+    if (initialHospitalId && hospitals.some((h) => h._id === initialHospitalId)) {
+      void handleHospitalChange(initialHospitalId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialHospitalId]);
 
   const toggleInv = (id: string) => {
     setSelectedIds((prev) =>

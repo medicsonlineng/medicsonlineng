@@ -195,6 +195,8 @@ const AdminNotificationSchema = new Schema<IAdminNotification>(
   { timestamps: true }
 );
 
+AdminNotificationSchema.index({ createdAt: -1 });
+
 export const AdminNotification: Model<IAdminNotification> =
   mongoose.models.AdminNotification ||
   mongoose.model<IAdminNotification>("AdminNotification", AdminNotificationSchema);

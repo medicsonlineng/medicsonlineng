@@ -1,7 +1,42 @@
 import Pusher from "pusher";
 import PushNotifications from "@pusher/push-notifications-server";
 import { connectDB } from "@/lib/db/mongoose";
-import { BasicSettings } from "@/lib/models";
+import { AdminNotification, BasicSettings } from "@/lib/models";
+
+export interface PublicPusherConfig {
+  pusherKey: string;
+  pusherCluster: string;
+  beamsInstanceId: string;
+}
+
+export function extractPublicPusherConfig(settings?: {
+  broadcast_config?: {
+    method?: string;
+    app_id?: string;
+    primary_key?: string;
+    secret_key?: string;
+    cluster?: string;
+  } | null;
+  push_notification_config?: {
+    method?: string;
+    instance_id?: string;
+    primary_key?: string;
+  } | null;
+} | null): PublicPusherConfig {
+  const cfg = settings?.broadcast_config;
+  const hasDbBroadcast = Boolean(cfg?.app_id && cfg?.primary_key && cfg?.secret_key);
+  const pusherKey = (hasDbBroadcast ? cfg!.primary_key : process.env.PUSHER_KEY || process.env.NEXT_PUBLIC_PUSHER_KEY || cfg?.primary_key) || "";
+  const pusherCluster =
+    (hasDbBroadcast
+      ? cfg?.cluster || process.env.PUSHER_CLUSTER || process.env.NEXT_PUBLIC_PUSHER_CLUSTER || "ap2"
+      : process.env.PUSHER_CLUSTER || process.env.NEXT_PUBLIC_PUSHER_CLUSTER || cfg?.cluster || "ap2") || "ap2";
+  const beamsInstanceId =
+    settings?.push_notification_config?.instance_id ||
+    process.env.PUSHER_BEAMS_INSTANCE_ID ||
+    "";
+
+  return { pusherKey, pusherCluster, beamsInstanceId };
+}
 
 async function getPusherServer(): Promise<Pusher | null> {
   await connectDB();
@@ -48,11 +83,77 @@ export async function broadcastAdminNotification(
   }
 }
 
+export async function notifyAdminEvent(params: {
+  type?: string;
+  title: string;
+  subtitle?: string;
+  image?: string;
+  href?: string;
+  kind?: "ticket" | "booking" | "home_service" | "withdraw" | "kyc" | "contact" | "auth";
+}): Promise<void> {
+  try {
+    await connectDB();
+    const now = new Date();
+    const timeLabel = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const doc = await AdminNotification.create({
+      type: params.type || "SIDE_NAV",
+      message: {
+        title: params.title,
+        subtitle: params.subtitle || "",
+        time: timeLabel,
+        image: params.image || "",
+        href: params.href || "",
+        kind: params.kind || "booking",
+      },
+    });
+    await broadcastAdminNotification({
+      message: {
+        _id: doc._id.toString(),
+        title: params.title,
+        subtitle: params.subtitle || "",
+        time: timeLabel,
+        image: params.image || "",
+        href: params.href || "",
+        kind: params.kind || "booking",
+      },
+    });
+  } catch (err) {
+    console.error("[notify-admin-event-error]", err);
+  }
+}
+
+export async function broadcastUserNotification(
+  userId: string,
+  payload: Record<string, unknown>
+): Promise<void> {
+  try {
+    const pusher = await getPusherServer();
+    if (!pusher) return;
+    await pusher.trigger(`user.${userId}`, "user-push", payload);
+  } catch (err) {
+    console.error("[pusher-user-error]", err);
+  }
+}
+
+export async function broadcastHospitalNotification(
+  hospitalId: string,
+  payload: Record<string, unknown>
+): Promise<void> {
+  try {
+    const pusher = await getPusherServer();
+    if (!pusher) return;
+    await pusher.trigger(`hospital.${hospitalId}`, "hospital-push", payload);
+  } catch (err) {
+    console.error("[pusher-hospital-error]", err);
+  }
+}
+
 export function makePusherBeamsUserId(
-  role: "user" | "admin",
-  id: string
+  role: "user" | "hospital" | "admin",
+  id: string,
+  originOverride?: string
 ): string {
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "localhost")
+  const appUrl = (originOverride || process.env.NEXT_PUBLIC_APP_URL || "localhost")
     .replace(/^https?:\/\//, "")
     .replace(/[^a-zA-Z0-9-]/g, "-");
   return `${appUrl}-${role}-${id}`;

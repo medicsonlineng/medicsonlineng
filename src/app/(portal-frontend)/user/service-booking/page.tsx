@@ -38,7 +38,7 @@ export default function UserServiceBookingPage() {
   const { t } = useI18n();
   const [bookings, setBookings] = useState<ServiceBookingRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [curCode, setCurCode] = useState("");
+  const [curCode, setCurCode] = useState("NGN");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<ServiceBookingRow | null>(null);
   const [page, setPage] = useState(1);

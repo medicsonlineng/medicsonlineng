@@ -508,7 +508,7 @@ async function seed() {
     },
     {
       code: 10015, name: "Flutterwave", alias: "flutterwave", crypto: false,
-      image: "56069c39-b494-48e4-a938-98dc00561580.webp", currency: "USD", symbol: "$", rate: 1,
+      image: "56069c39-b494-48e4-a938-98dc00561580.webp", currency: "NGN", symbol: "₦", rate: 1,
       credentials: [
         { label: "Public Key", placeholder: "FLWPUBK_TEST-...", name: "public_key", value: "" },
         { label: "Secret Key", placeholder: "FLWSECK_TEST-...", name: "secret_key", value: "" },
@@ -571,8 +571,8 @@ async function seed() {
         currency_code: gw.currency,
         currency_symbol: gw.symbol,
         image: gw.image,
-        min_limit: 1,
-        max_limit: 10000,
+        min_limit: gw.currency === "NGN" ? 100 : 1,
+        max_limit: gw.currency === "NGN" ? 5000000 : 10000,
         percent_charge: 3,
         fixed_charge: 1,
         rate: gw.rate,
@@ -635,8 +635,8 @@ async function seed() {
         alias: curAlias,
         currency_code: gw.currency,
         currency_symbol: gw.symbol,
-        min_limit: 1,
-        max_limit: 10000,
+        min_limit: gw.currency === "NGN" ? 100 : 1,
+        max_limit: gw.currency === "NGN" ? 5000000 : 10000,
         percent_charge: 3,
         fixed_charge: 1,
         rate: gw.rate,
@@ -738,7 +738,7 @@ async function seed() {
     );
     await HospitalWallet.findOneAndUpdate(
       { hospital_id: h1._id, currency_id: usd._id },
-      { hospital_id: h1._id, currency_id: usd._id, balance: 100, status: true },
+      { hospital_id: h1._id, currency_id: usd._id, balance: 0, status: true },
       { upsert: true }
     );
     await HospitalOfflineWallet.findOneAndUpdate(

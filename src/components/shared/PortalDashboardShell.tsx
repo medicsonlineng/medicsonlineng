@@ -3,14 +3,24 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import PusherClient from "pusher-js";
 import { toast } from "sonner";
 import ConfirmModal from "@/components/shared/ConfirmModal";
+import PusherBeamsRegistrar from "@/components/shared/PusherBeamsRegistrar";
 import { useI18n } from "@/components/shared/I18nContext";
 
 interface NavItem {
   href: string;
   label: string;
   icon: string;
+}
+
+interface PortalNotifItem {
+  _id: string;
+  title: string;
+  subtitle: string;
+  time: string;
+  href?: string;
 }
 
 const HOSPITAL_KYC_GATED_PATHS = [
@@ -24,8 +34,21 @@ const HOSPITAL_KYC_GATED_PATHS = [
   "/hospitals/health-package",
 ];
 
+function resolveFallbackBreadcrumb(pathname: string): string | null {
+  if (pathname.endsWith("/profile")) return "Profile";
+  if (pathname.includes("/support-ticket/create")) return "Create Support Ticket";
+  if (pathname.includes("/support-ticket")) return "Support Ticket";
+  if (pathname.includes("/withdraw-money/instruction")) return "Withdraw Instructions";
+  if (pathname.includes("/withdraw-money/logs")) return "Withdraw Logs";
+  return null;
+}
+
 export default function PortalDashboardShell({
   portal,
+  actorId,
+  pusherKey,
+  pusherCluster = "ap2",
+  beamsInstanceId,
   kycRequired = false,
   kycPending = false,
   logoUrl,
@@ -39,6 +62,10 @@ export default function PortalDashboardShell({
   children,
 }: {
   portal: "user" | "hospital";
+  actorId?: string;
+  pusherKey?: string;
+  pusherCluster?: string;
+  beamsInstanceId?: string;
   kycRequired?: boolean;
   kycPending?: boolean;
   logoUrl: string;
@@ -48,7 +75,7 @@ export default function PortalDashboardShell({
   supportHref: string;
   supportHeading: string;
   navItems: NavItem[];
-  notifications: Array<{ _id: string; title: string; subtitle: string; time: string; href?: string }>;
+  notifications: PortalNotifItem[];
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -56,9 +83,49 @@ export default function PortalDashboardShell({
   const { t } = useI18n();
   const [collapsed, setCollapsed] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [hasUnread, setHasUnread] = useState(false);
+  const [notifList, setNotifList] = useState<PortalNotifItem[]>(notifications);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const notifRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setNotifList(notifications);
+  }, [notifications]);
+
+  useEffect(() => {
+    const key = pusherKey || process.env.NEXT_PUBLIC_PUSHER_KEY;
+    const cluster = pusherKey
+      ? pusherCluster || process.env.NEXT_PUBLIC_PUSHER_CLUSTER || "ap2"
+      : process.env.NEXT_PUBLIC_PUSHER_CLUSTER || pusherCluster || "ap2";
+    if (!key || !actorId) return;
+
+    const channelName = portal === "hospital" ? `hospital.${actorId}` : `user.${actorId}`;
+    const eventName = portal === "hospital" ? "hospital-push" : "user-push";
+    const pusher = new PusherClient(key, { cluster });
+    const channel = pusher.subscribe(channelName);
+
+    channel.bind(eventName, (data: { title?: string; subtitle?: string; href?: string }) => {
+      const nextItem: PortalNotifItem = {
+        _id: `live-${Date.now()}`,
+        title: data?.title || "New Notification",
+        subtitle: data?.subtitle || "",
+        time: "Just now",
+        href: data?.href,
+      };
+      setNotifList((prev) => [nextItem, ...prev.slice(0, 14)]);
+      setHasUnread(true);
+      toast.info(nextItem.title, {
+        description: nextItem.subtitle || undefined,
+      });
+    });
+
+    return () => {
+      channel.unbind_all();
+      pusher.unsubscribe(channelName);
+      pusher.disconnect();
+    };
+  }, [portal, actorId, pusherKey, pusherCluster]);
 
   const isKycBlocked =
     portal === "hospital" &&
@@ -93,7 +160,7 @@ export default function PortalDashboardShell({
       const endpoint =
         portal === "hospital" ? "/api/auth/hospital/logout" : "/api/auth/user/logout";
       await fetch(endpoint, { method: "POST" });
-      toast.success("Logged out successfully.");
+      toast.success(t("Logged out successfully."));
       router.push(portal === "hospital" ? "/hospitals/login" : "/login");
       router.refresh();
     } finally {
@@ -105,9 +172,11 @@ export default function PortalDashboardShell({
   const activeNav = navItems.find(
     (n) => pathname === n.href || pathname.startsWith(`${n.href}/`)
   );
+  const breadcrumbLabel = activeNav?.label || resolveFallbackBreadcrumb(pathname);
 
   return (
     <div className="page-wrapper">
+      <PusherBeamsRegistrar role={portal} actorId={actorId} instanceId={beamsInstanceId} />
       <div
         className={`body-overlay ${collapsed ? "active" : ""}`}
         onClick={() => setCollapsed(false)}
@@ -193,100 +262,117 @@ export default function PortalDashboardShell({
       <div className={`main-wrapper ${collapsed ? "active" : ""}`}>
         <div className="main-body-wrapper">
           <nav className={`navbar-wrapper ${collapsed ? "active" : ""}`}>
-          <div className="dashboard-title-part">
-            <div className="left">
-              <div className="icon">
-                <button
-                  type="button"
-                  className="sidebar-menu-bar"
-                  onClick={() => setCollapsed((v) => !v)}
-                >
-                  <i className="fas fa-exchange-alt" />
-                </button>
+            <div className="dashboard-title-part">
+              <div className="left">
+                <div className="icon">
+                  <button
+                    type="button"
+                    className="sidebar-menu-bar"
+                    onClick={() => setCollapsed((v) => !v)}
+                  >
+                    <i className="fas fa-exchange-alt" />
+                  </button>
+                </div>
+                <div className="dashboard-path">
+                  <span className="main-path">
+                    <Link href={portal === "hospital" ? "/hospitals/dashboard" : "/user/dashboard"}>
+                      {t("Dashboard")}
+                    </Link>
+                  </span>
+                  {breadcrumbLabel && breadcrumbLabel !== "Dashboard" && (
+                    <>
+                      <i className="las la-angle-right mx-1" />
+                      <span className="active-path">{t(breadcrumbLabel)}</span>
+                    </>
+                  )}
+                </div>
               </div>
-              <div className="dashboard-path">
-                <span className="main-path">
-                  <Link href={portal === "hospital" ? "/hospitals/dashboard" : "/user/dashboard"}>
-                    {t("Dashboard")}
-                  </Link>
-                </span>
-                {activeNav && activeNav.label !== "Dashboard" && (
-                  <>
-                    <i className="las la-angle-right mx-1" />
-                    <span className="active-path">{t(activeNav.label)}</span>
-                  </>
-                )}
-              </div>
-            </div>
 
-            <div className="right">
-              <div className="header-notification-wrapper" ref={notifRef}>
-                <button
-                  type="button"
-                  className="notification-icon"
-                  onClick={() => setNotifOpen((v) => !v)}
-                >
-                  <i className="las la-bell" />
-                </button>
-                {notifOpen && (
-                  <div className="notification-wrapper active" style={{ display: "block" }}>
-                    <div className="notification-header">
-                      <h5 className="title">{t("Notification")}</h5>
-                    </div>
-                    <ul className="notification-list">
-                      {notifications.length === 0 ? (
-                        <p className="text-center py-3 text-muted small mb-0">{t("No Notification Found!")}</p>
-                      ) : (
-                        notifications.map((n) => (
-                          <li
-                            key={n._id}
-                            style={n.href ? { cursor: "pointer" } : undefined}
-                            onClick={() => {
-                              if (n.href) {
-                                setNotifOpen(false);
-                                router.push(n.href);
-                              }
-                            }}
-                          >
-                            <div className="thumb">
-                              <img src={avatarUrl} alt="user" />
-                            </div>
-                            <div className="content">
-                              <div className="title-area">
-                                <h5 className="title">{n.title}</h5>
-                                <span className="time">{n.time}</span>
+              <div className="right">
+                <div className="header-notification-wrapper" ref={notifRef}>
+                  <button
+                    type="button"
+                    className="notification-icon position-relative"
+                    onClick={() => {
+                      setNotifOpen((v) => !v);
+                      setHasUnread(false);
+                    }}
+                  >
+                    <i className="las la-bell" />
+                    {hasUnread && (
+                      <span
+                        className="bg-danger rounded-circle"
+                        style={{
+                          position: "absolute",
+                          top: "6px",
+                          right: "6px",
+                          width: "8px",
+                          height: "8px",
+                        }}
+                      />
+                    )}
+                  </button>
+                  {notifOpen && (
+                    <div className="notification-wrapper active" style={{ display: "block" }}>
+                      <div className="notification-header">
+                        <h5 className="title">{t("Notification")}</h5>
+                      </div>
+                      <ul className="notification-list">
+                        {notifList.length === 0 ? (
+                          <p className="text-center py-3 text-muted small mb-0">
+                            {t("No Notification Found!")}
+                          </p>
+                        ) : (
+                          notifList.map((n) => (
+                            <li
+                              key={n._id}
+                              style={n.href ? { cursor: "pointer" } : undefined}
+                              onClick={() => {
+                                if (n.href) {
+                                  setNotifOpen(false);
+                                  router.push(n.href);
+                                }
+                              }}
+                            >
+                              <div className="thumb">
+                                <img src={avatarUrl} alt="user" />
                               </div>
-                              <span className="sub-title">{n.subtitle}</span>
-                            </div>
-                          </li>
-                        ))
-                      )}
-                    </ul>
-                  </div>
-                )}
-              </div>
+                              <div className="content">
+                                <div className="title-area">
+                                  <h5 className="title">{n.title}</h5>
+                                  <span className="time">{n.time}</span>
+                                </div>
+                                <span className="sub-title">{n.subtitle}</span>
+                              </div>
+                            </li>
+                          ))
+                        )}
+                      </ul>
+                    </div>
+                  )}
+                </div>
 
-              <div className="header-user-wrapper">
-                <div className="header-user-thumb">
-                  <Link href={profileHref}>
-                    <img src={avatarUrl} alt="client" />
-                  </Link>
+                <div className="header-user-wrapper">
+                  <div className="header-user-thumb">
+                    <Link href={profileHref}>
+                      <img src={avatarUrl} alt="client" />
+                    </Link>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        </nav>
+          </nav>
 
-        <div className={`body-wrapper ${collapsed ? "active" : ""}`}>
-          {isKycBlocked ? (
-            <div className="py-5 text-center text-muted">
-              <i className="las la-id-card la-2x d-block mb-2" />
-              {t("Redirecting to KYC verification...")}
-            </div>
-          ) : (
-            children
-          )}
-        </div>
+          <div className={`body-wrapper ${collapsed ? "active" : ""}`}>
+            {isKycBlocked ? (
+              <div className="py-5 text-center text-muted">
+                <i className="las la-id-card la-2x d-block mb-2" />
+                {t("Redirecting to KYC verification...")}
+              </div>
+            ) : (
+              children
+            )}
+          </div>
         </div>
       </div>
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import ApexChart from "@/components/shared/ApexChart";
+import { useI18n } from "@/components/shared/I18nContext";
 import { getBookingStatusInfo } from "@/lib/constants";
 
 interface DashboardPayload {
@@ -14,6 +15,10 @@ interface DashboardPayload {
     serviceCount: number;
   };
   monthly: number[];
+  chart?: {
+    monthDays: string[];
+    completeData: number[];
+  };
   recentBookings: Array<{
     _id: string;
     trx_id: string;
@@ -22,6 +27,7 @@ interface DashboardPayload {
     total_charge: number;
     payable_price: number;
     status: number;
+    doctor_image_url?: string;
     booking_data?: { data?: { name?: string; email?: string } };
     doctor_id?: { name?: string; image?: string };
     schedule_id?: { from_time?: string; to_time?: string };
@@ -29,6 +35,7 @@ interface DashboardPayload {
 }
 
 export default function UserDashboardPage() {
+  const { t } = useI18n();
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -54,12 +61,22 @@ export default function UserDashboardPage() {
   };
 
   const curCode = data?.currency?.code || "NGN";
+  const formattedDates = (data?.chart?.monthDays || []).map((iso) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    const dt = new Date(y, (m || 1) - 1, d || 1);
+    return dt
+      .toLocaleDateString("en-US", { year: "numeric", month: "short", day: "2-digit" })
+      .replace(",", "");
+  });
+  const completeData = data?.chart?.completeData || [];
+  const currentYear = new Date().getFullYear();
+
   const cards = [
-    { label: "Total Transactions", value: String(kpis.totalTransactions), icon: "las la-exchange-alt" },
-    { label: "Total Online Transactions", value: String(kpis.onlineCount), icon: "las la-credit-card" },
-    { label: "Total Cash Payments", value: String(kpis.cashCount), icon: "las la-money-bill-wave" },
-    { label: "Total Transactions Amount", value: `${kpis.totalAmount.toFixed(2)} ${curCode}`, icon: "las la-wallet" },
-    { label: "Total Service Booking", value: String(kpis.serviceCount), icon: "las la-briefcase-medical" },
+    { label: t("Total Transactions"), value: String(kpis.totalTransactions), icon: "las la-exchange-alt" },
+    { label: t("Total Online Transactions"), value: String(kpis.onlineCount), icon: "las la-credit-card" },
+    { label: t("Total Cash Payments"), value: String(kpis.cashCount), icon: "las la-money-bill-wave" },
+    { label: t("Total Transactions Amount"), value: `${kpis.totalAmount.toFixed(2)} ${curCode}`, icon: "las la-wallet" },
+    { label: t("Total Service Booking"), value: String(kpis.serviceCount), icon: "las la-briefcase-medical" },
   ];
 
   return (
@@ -86,38 +103,61 @@ export default function UserDashboardPage() {
       </div>
 
       <div className="chart-container pt-5">
-        <div className="chart-main" style={{ background: "var(--secondary-color)", borderRadius: "10px", padding: "20px" }}>
+        <div className="chart-main" id="chart" style={{ background: "var(--secondary-color)", borderRadius: "10px", padding: "20px" }}>
           <ApexChart
-            id="chart"
+            id="user-dashboard-chart"
             type="bar"
             height={350}
-            series={[{ name: "Amount", data: data?.monthly || Array(12).fill(0) }]}
+            series={[
+              {
+                name: t("Completed Transactions"),
+                color: "#FFFFFF",
+                data: completeData,
+              },
+            ]}
             options={{
-              colors: ["#FFFFFF"],
-              plotOptions: { bar: { borderRadius: 10, columnWidth: "45%" } },
+              chart: {
+                type: "bar",
+                height: 350,
+                stacked: true,
+                toolbar: { show: false },
+                zoom: { enabled: true },
+              },
+              plotOptions: { bar: { horizontal: false, borderRadius: 10 } },
               dataLabels: { enabled: false },
               xaxis: {
-                categories: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+                type: "category",
+                categories: formattedDates,
                 labels: { style: { colors: "#ffffff" } },
               },
               yaxis: { labels: { style: { colors: "#ffffff" } } },
+              legend: {
+                position: "bottom",
+                offsetX: 40,
+                labels: { colors: "#ffffff" },
+              },
+              title: {
+                text: `${t("Monthly Transactions")}, ${currentYear}`,
+                floating: true,
+                offsetY: 330,
+                align: "center",
+                style: { color: "#FFFFFF" },
+              },
+              fill: { opacity: 1 },
               grid: { borderColor: "rgba(255,255,255,0.15)" },
             }}
           />
-          <h5 className="text-center text-white mt-2">
-            Monthly Transactions, {new Date().getFullYear()}
-          </h5>
         </div>
       </div>
 
       <div className="booking-history pt-60">
         <div className="title-header pb-20">
-          <h3 className="title">Recent Bookings</h3>
+          <h3 className="title">{t("Recent Bookings")}</h3>
         </div>
         <div className="dashboard-list-wrapper">
           {!data || data.recentBookings.length === 0 ? (
             <div className="dashboard-list-item-wrapper">
-              <div className="alert alert-primary text-center mb-0">No recent doctor bookings found.</div>
+              <div className="alert alert-primary text-center mb-0">{t("No recent doctor bookings found.")}</div>
             </div>
           ) : (
             data.recentBookings.map((b) => {
@@ -134,11 +174,11 @@ export default function UserDashboardPage() {
                         <div className="dashboard-list-user-icon">
                           <img
                             src={
-                              b.doctor_id?.image
-                                ? `/frontend/images/doctor/${b.doctor_id.image}`
-                                : "/backend/images/default/profile-default.webp"
+                              b.doctor_image_url ||
+                              "/backend/images/default/profile-default.webp"
                             }
                             alt="doctor"
+                            style={{ width: "45px", height: "45px", borderRadius: "50%", objectFit: "cover" }}
                           />
                         </div>
                         <div className="dashboard-list-user-content">
@@ -155,13 +195,13 @@ export default function UserDashboardPage() {
                   {isOpen && (
                     <div className="preview-list-wrapper" style={{ display: "block" }}>
                       {[
-                        ["las la-user", "Patient Name", b.booking_data?.data?.name || "N/A"],
-                        ["las la-envelope", "Email", b.booking_data?.data?.email || "N/A"],
-                        ["las la-history", "Schedule Date", b.date],
-                        ["las la-clock", "Schedule Time", `${b.schedule_id?.from_time || ""} - ${b.schedule_id?.to_time || ""}`],
-                        ["las la-battery-half", "Charge", `${Number(b.total_charge || 0).toFixed(2)} USD`],
-                        ["las la-battery-full", "Total", `${Number(b.payable_price || 0).toFixed(2)} USD`],
-                        ["las la-smoking", "Status", badge.value],
+                        ["las la-user", t("Patient Name"), b.booking_data?.data?.name || "N/A"],
+                        ["las la-envelope", t("Email"), b.booking_data?.data?.email || "N/A"],
+                        ["las la-history", t("Schedule Date"), b.date],
+                        ["las la-clock", t("Schedule Time"), `${b.schedule_id?.from_time || ""} - ${b.schedule_id?.to_time || ""}`],
+                        ["las la-battery-half", t("Charge"), `${Number(b.total_charge || 0).toFixed(2)} ${curCode}`],
+                        ["las la-battery-full", t("Total"), `${Number(b.payable_price || 0).toFixed(2)} ${curCode}`],
+                        ["las la-smoking", t("Status"), badge.value],
                       ].map(([icon, k, v]) => (
                         <div key={k} className="preview-list-item">
                           <div className="preview-list-left">

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import ApexChart from "@/components/shared/ApexChart";
+import { useI18n } from "@/components/shared/I18nContext";
 
 interface HospitalDash {
   kpis: {
@@ -15,9 +16,14 @@ interface HospitalDash {
     totalService: number;
   };
   monthly: number[];
+  chart?: {
+    monthDays: string[];
+    completeData: number[];
+  };
 }
 
 export default function HospitalDashboardPage() {
+  const { t } = useI18n();
   const [data, setData] = useState<HospitalDash | null>(null);
 
   useEffect(() => {
@@ -37,14 +43,34 @@ export default function HospitalDashboardPage() {
     totalService: 0,
   };
 
+  const formattedDates = (data?.chart?.monthDays || []).map((iso) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    const dt = new Date(y, (m || 1) - 1, d || 1);
+    return dt
+      .toLocaleDateString("en-US", { year: "numeric", month: "short", day: "2-digit" })
+      .replace(",", "");
+  });
+  const completeData = data?.chart?.completeData || [];
+  const currentYear = new Date().getFullYear();
+
   const cards = [
-    { label: "Hospital Wallets", value: `${k.onlineBalance.toFixed(2)} ${k.currencyCode}`, icon: "las la-wallet" },
-    { label: "Hospital Offline Wallets", value: `${k.offlineBalance.toFixed(2)} ${k.currencyCode}`, icon: "las la-money-bill" },
-    { label: "Total Branch", value: String(k.totalBranch), icon: "las la-code-branch" },
-    { label: "Total Doctors", value: String(k.totalDoctors), icon: "las la-user-md" },
-    { label: "Total Departments", value: String(k.totalDepartments), icon: "las la-building" },
-    { label: "Total Service Booking", value: String(k.totalServiceBooking), icon: "las la-ambulance" },
-    { label: "Total Service", value: String(k.totalService), icon: "las la-vials" },
+    {
+      label: t("Hospital Wallets"),
+      value: Number(k.onlineBalance || 0).toFixed(2),
+      code: k.currencyCode || "NGN",
+      icon: "las la-dollar-sign",
+    },
+    {
+      label: t("Hospital Offline Wallets"),
+      value: Number(k.offlineBalance || 0).toFixed(2),
+      code: k.currencyCode || "NGN",
+      icon: "las la-dollar-sign",
+    },
+    { label: t("Total Branch"), value: String(k.totalBranch), icon: "menu-icon las la-history" },
+    { label: t("Total Doctors"), value: String(k.totalDoctors), icon: "las la-cloud-upload-alt" },
+    { label: t("Total Departments"), value: String(k.totalDepartments), icon: "menu-icon las la-history" },
+    { label: t("Total Service Booking"), value: String(k.totalServiceBooking), icon: "menu-icon las la-history" },
+    { label: t("Total Service"), value: String(k.totalService), icon: "menu-icon las la-history" },
   ];
 
   return (
@@ -59,7 +85,10 @@ export default function HospitalDashboardPage() {
               >
                 <div className="card-title">
                   <span className="title">{c.label}</span>
-                  <h4 className="sub-title text--base">{c.value}</h4>
+                  <h4 className="sub-title text--base">
+                    {c.value}
+                    {c.code ? <> <span>{c.code}</span></> : null}
+                  </h4>
                 </div>
                 <div className="card-icon">
                   <i className={c.icon} />
@@ -71,27 +100,61 @@ export default function HospitalDashboardPage() {
       </div>
 
       <div className="chart-container pt-5">
-        <div className="chart-main" style={{ background: "var(--secondary-color)", borderRadius: "10px", padding: "20px" }}>
+        <div
+          className="chart-main"
+          id="chart"
+          style={{ background: "var(--secondary-color)", borderRadius: "10px", padding: "20px" }}
+        >
           <ApexChart
-            id="chart"
+            id="hospital-dashboard-chart"
             type="bar"
             height={350}
-            series={[{ name: "Booking Revenue", data: data?.monthly || Array(12).fill(0) }]}
+            series={[
+              {
+                name: t("Completed Transactions"),
+                color: "#637DFE",
+                data: completeData,
+              },
+            ]}
             options={{
-              colors: ["#FFFFFF"],
-              plotOptions: { bar: { borderRadius: 10, columnWidth: "45%" } },
+              chart: {
+                type: "bar",
+                height: 350,
+                stacked: true,
+                toolbar: { show: false },
+                zoom: { enabled: true },
+              },
+              plotOptions: {
+                bar: {
+                  horizontal: false,
+                  borderRadius: 10,
+                },
+              },
               dataLabels: { enabled: false },
               xaxis: {
-                categories: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+                type: "category",
+                categories: formattedDates,
                 labels: { style: { colors: "#ffffff" } },
               },
-              yaxis: { labels: { style: { colors: "#ffffff" } } },
+              yaxis: {
+                labels: { style: { colors: "#ffffff" } },
+              },
+              legend: {
+                position: "bottom",
+                offsetX: 40,
+                labels: { colors: "#ffffff" },
+              },
+              title: {
+                text: `${t("Monthly Transactions")}, ${currentYear}`,
+                floating: true,
+                offsetY: 330,
+                align: "center",
+                style: { color: "#FFFFFF" },
+              },
+              fill: { opacity: 1 },
               grid: { borderColor: "rgba(255,255,255,0.15)" },
             }}
           />
-          <h5 className="text-center text-white mt-2">
-            Monthly Transactions, {new Date().getFullYear()}
-          </h5>
         </div>
       </div>
     </>

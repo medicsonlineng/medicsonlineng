@@ -21,6 +21,11 @@ import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import { generateRandomToken, generateTrxId } from "@/lib/auth/helpers";
 import { renderBookingConfirmationHtml, sendEmail } from "@/lib/mail/mailer";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
+import {
+  broadcastHospitalNotification,
+  broadcastUserNotification,
+  notifyAdminEvent,
+} from "@/lib/realtime/pusher";
 
 export function calculateDoctorBookingCharges(
   doctorFees: number,
@@ -604,7 +609,7 @@ export async function finalizeOnlineDoctorBooking(params: {
           gateway_payable_price: Number(td.gateway_payable_price || 0),
           message: String(bData.message || ""),
           type: GlobalConst.ONLINE_PAYMENT,
-          payment_currency: String(td.gateway_currency_code || "USD"),
+          payment_currency: String(td.gateway_currency_code || "NGN"),
           remark: String(td.gateway_alias || "online"),
           details: { gateway_response: params.gatewayResponse },
           status: PaymentGatewayConst.STATUS_PENDING,
@@ -640,17 +645,36 @@ export async function finalizeOnlineDoctorBooking(params: {
     return booking;
   });
 
-  await UserNotification.create({
-    user_id: bookingTemp.user_id,
-    message: {
-      title: "Your Booking",
-      doctor: doctor.name,
-      date: String(bData.date || ""),
-      from_time: schedule.from_time,
-      to_time: schedule.to_time,
-      success: "Successfully Booked.",
-    },
-  });
+  await Promise.all([
+    UserNotification.create({
+      user_id: bookingTemp.user_id,
+      message: {
+        title: "Your Booking",
+        doctor: doctor.name,
+        date: String(bData.date || ""),
+        from_time: schedule.from_time,
+        to_time: schedule.to_time,
+        success: "Successfully Booked.",
+      },
+    }),
+    broadcastUserNotification(bookingTemp.user_id.toString(), {
+      title: `Online Payment Confirmed (${createdBooking.trx_id})`,
+      subtitle: `${doctor.name} · ${createdBooking.date} (${schedule.from_time} - ${schedule.to_time})`,
+      href: "/user/my-booking",
+    }),
+    broadcastHospitalNotification(doctor.hospital_id.toString(), {
+      title: `Paid Booking Received (${createdBooking.trx_id})`,
+      subtitle: `${String(bData.name || "Patient")} · ${doctor.name} · ${createdBooking.date}`,
+      href: "/hospitals/booking-request",
+    }),
+    notifyAdminEvent({
+      type: "BOOKING",
+      kind: "booking",
+      title: `Online Booking #${createdBooking.trx_id} (${createdBooking.payment_method})`,
+      subtitle: `${doctor.name} · ${createdBooking.date}`,
+      href: "/admin/booking-log",
+    }),
+  ]);
 
   const settings = await getBasicSettings();
   if (settings.email_notification && bData.email) {

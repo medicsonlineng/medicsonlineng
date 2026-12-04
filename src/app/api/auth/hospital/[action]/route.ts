@@ -34,7 +34,7 @@ import {
   sendEmail,
 } from "@/lib/mail/mailer";
 import { GlobalConst, NotificationConst } from "@/lib/constants";
-import { broadcastAdminNotification } from "@/lib/realtime/pusher";
+import { broadcastAdminNotification, notifyAdminEvent } from "@/lib/realtime/pusher";
 import { processDynamicFormSubmission } from "@/lib/validators/dynamic-fields";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 
@@ -123,6 +123,14 @@ export async function POST(
     };
     hospital.kyc_verified = GlobalConst.PENDING;
     await hospital.save();
+    await notifyAdminEvent({
+      type: "KYC",
+      kind: "kyc",
+      title: `Hospital KYC Submitted: ${hospital.hospital_name}`,
+      subtitle: hospital.email,
+      image: getPublicAssetUrl(hospital.image, "hospital-profile"),
+      href: "/admin/hospitals?tab=kyc-unverified",
+    });
     return apiSuccess("KYC information submitted for review.", {
       kyc_verified: hospital.kyc_verified,
       kyc_data: hospital.kyc_data,

@@ -8,9 +8,21 @@ import HomeServiceFormClient from "@/components/frontend/HomeServiceFormClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function HomeServicePage() {
-  const user = await getAuthenticatedUser();
-  if (!user) redirect("/login");
+export default async function HomeServicePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ hospital?: string }>;
+}) {
+  const [{ hospital: preselectHospitalId }, user] = await Promise.all([
+    searchParams,
+    getAuthenticatedUser(),
+  ]);
+  if (!user) {
+    const dest = preselectHospitalId
+      ? `/home-service?hospital=${encodeURIComponent(preselectHospitalId)}`
+      : "/home-service";
+    redirect(`/login?redirect=${encodeURIComponent(dest)}`);
+  }
 
   await connectDB();
   const [hospitals, contact, currency] = await Promise.all([
@@ -25,6 +37,7 @@ export default async function HomeServicePage() {
         _id: h._id.toString(),
         hospital_name: h.hospital_name,
       }))}
+      initialHospitalId={preselectHospitalId || ""}
       userEmail={user.email}
       contactInfo={{
         address: String(contact?.address || ""),

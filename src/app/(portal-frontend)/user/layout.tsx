@@ -9,6 +9,7 @@ import { getBasicSettings } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { UserAuthorization, UserNotification } from "@/lib/models";
 import { renderOtpEmailHtml, sendEmail } from "@/lib/mail/mailer";
+import { extractPublicPusherConfig } from "@/lib/realtime/pusher";
 import PortalDashboardShell from "@/components/shared/PortalDashboardShell";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,14 @@ const USER_NAV = [
   { href: "/user/service-booking", label: "Service Bookings", icon: "las la-briefcase-medical" },
   { href: "/user/security/google-2fa", label: "Google 2FA", icon: "las la-shield-alt" },
 ];
+
+function formatRelativeTime(dt: Date | string): string {
+  const secs = Math.max(1, Math.floor((Date.now() - new Date(dt).getTime()) / 1000));
+  if (secs < 60) return `${secs}s ago`;
+  if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
+  if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`;
+  return `${Math.floor(secs / 86400)}d ago`;
+}
 
 export default async function UserPortalLayout({
   children,
@@ -36,7 +45,7 @@ export default async function UserPortalLayout({
 
   const [settings, notifs] = await Promise.all([
     getBasicSettings(),
-    UserNotification.find({ user_id: user._id }).sort({ createdAt: -1 }).limit(10).lean(),
+    UserNotification.find({ user_id: user._id }).sort({ createdAt: -1 }).limit(12).lean(),
   ]);
 
   if (settings.email_verification && !user.email_verified) {
@@ -64,6 +73,7 @@ export default async function UserPortalLayout({
 
   const primary = settings.base_color || "#637DFE";
   const secondary = settings.secondary_color || "#203499";
+  const { pusherKey, pusherCluster, beamsInstanceId } = extractPublicPusherConfig(settings);
 
   return (
     <div
@@ -83,6 +93,10 @@ export default async function UserPortalLayout({
       `}</style>
       <PortalDashboardShell
         portal="user"
+        actorId={user._id.toString()}
+        pusherKey={pusherKey}
+        pusherCluster={pusherCluster}
+        beamsInstanceId={settings.push_notification ? beamsInstanceId : undefined}
         logoUrl={getPublicAssetUrl(settings.site_logo, "image-assets")}
         favLogoUrl={getPublicAssetUrl(settings.site_fav, "image-assets")}
         avatarUrl={getPublicAssetUrl(user.image, "user-profile")}
@@ -90,12 +104,28 @@ export default async function UserPortalLayout({
         supportHref="/user/support-ticket"
         supportHeading="Need Help?"
         navItems={USER_NAV}
-        notifications={notifs.map((n) => ({
-          _id: n._id.toString(),
-          title: String(n.message?.title || "Notification"),
-          subtitle: `${String(n.message?.doctor || "")} ${String(n.message?.success || "")}`.trim(),
-          time: new Date(n.createdAt).toLocaleDateString(),
-        }))}
+        notifications={notifs.map((n) => {
+          const msg = (n.message || {}) as Record<string, unknown>;
+          const title = String(msg.title || "Notification");
+          const parts = [
+            msg.doctor ? String(msg.doctor) : "",
+            msg.date ? String(msg.date) : "",
+            msg.from_time && msg.to_time ? `${msg.from_time} - ${msg.to_time}` : String(msg.from_time || ""),
+            msg.success ? String(msg.success) : "",
+          ].filter(Boolean);
+          const href = title.toLowerCase().includes("home service")
+            ? "/user/service-booking"
+            : title.toLowerCase().includes("support")
+            ? "/user/support-ticket"
+            : "/user/my-booking";
+          return {
+            _id: n._id.toString(),
+            title,
+            subtitle: parts.join(" · "),
+            time: formatRelativeTime(n.createdAt),
+            href,
+          };
+        })}
       >
         {children}
       </PortalDashboardShell>

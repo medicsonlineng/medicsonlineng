@@ -51,7 +51,7 @@ function UserMyBookingsInner() {
   const { t } = useI18n();
   const [bookings, setBookings] = useState<DoctorBookingRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [curCode, setCurCode] = useState("");
+  const [curCode, setCurCode] = useState("NGN");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<DoctorBookingRow | null>(null);
   const [page, setPage] = useState(1);

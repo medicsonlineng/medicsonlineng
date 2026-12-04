@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
+import ConfirmModal from "@/components/shared/ConfirmModal";
 import { getBookingStatusInfo, PaymentGatewayConst } from "@/lib/constants";
 import AdminModal from "@/components/admin/AdminModal";
 
@@ -11,6 +12,7 @@ interface MoneyOutRow {
   trx_id: string;
   request_amount: number;
   request_currency: string;
+  exchange_rate?: number;
   total_charge: number;
   total_payable: number;
   receive_amount: number;
@@ -33,8 +35,11 @@ function AdminMoneyOutInner() {
       ? statusParam
       : "all";
   const [tab, setTab] = useState<"all" | "pending" | "complete" | "canceled">(initialTab);
+  const [search, setSearch] = useState("");
   const [logs, setLogs] = useState<MoneyOutRow[]>([]);
   const [selected, setSelected] = useState<MoneyOutRow | null>(null);
+  const [approveConfirmOpen, setApproveConfirmOpen] = useState(false);
+  const [approving, setApproving] = useState(false);
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
 
@@ -55,16 +60,22 @@ function AdminMoneyOutInner() {
   }, [tab]);
 
   const approve = async (id: string) => {
-    const res = await fetch("/api/admin/money-out", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ op: "approve", id }),
-    });
-    const json = await res.json();
-    if (!res.ok) return toast.error(json?.message?.error?.[0] || "Failed.");
-    toast.success("Withdrawal approved!");
-    setSelected(null);
-    load(tab);
+    setApproving(true);
+    try {
+      const res = await fetch("/api/admin/money-out", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ op: "approve", id }),
+      });
+      const json = await res.json();
+      if (!res.ok) return toast.error(json?.message?.error?.[0] || "Failed.");
+      toast.success("Withdrawal approved!");
+      setApproveConfirmOpen(false);
+      setSelected(null);
+      load(tab);
+    } finally {
+      setApproving(false);
+    }
   };
 
   const reject = async (id: string) => {
@@ -82,22 +93,42 @@ function AdminMoneyOutInner() {
     load(tab);
   };
 
+  const filtered = logs.filter((l) => {
+    if (!search.trim()) return true;
+    const q = search.trim().toLowerCase();
+    return (
+      l.trx_id?.toLowerCase().includes(q) ||
+      l.hospital_id?.hospital_name?.toLowerCase().includes(q) ||
+      l.hospital_id?.email?.toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div>
       <div className="table-area">
         <div className="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
           <h5 className="title mb-0">Hospital Money Out Logs</h5>
-          <div className="btn-group">
-            {(["all", "pending", "complete", "canceled"] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                className={`btn btn-sm ${tab === t ? "btn--base text-white" : "btn-outline-secondary"}`}
-                onClick={() => setTab(t)}
-              >
-                {t.toUpperCase()}
-              </button>
-            ))}
+          <div className="d-flex flex-wrap align-items-center gap-2">
+            <input
+              type="text"
+              className="form--control"
+              style={{ width: "220px", height: "34px" }}
+              placeholder="Search TRX ID, hospital..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <div className="btn-group">
+              {(["all", "pending", "complete", "canceled"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className={`btn btn-sm ${tab === t ? "btn--base text-white" : "btn-outline-secondary"}`}
+                  onClick={() => setTab(t)}
+                >
+                  {t.toUpperCase()}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
         <div className="table-responsive">
@@ -108,25 +139,36 @@ function AdminMoneyOutInner() {
                 <th>Hospital</th>
                 <th>Gateway</th>
                 <th>Amount</th>
+                <th>Charge</th>
                 <th>Payable</th>
+                <th>Will Get</th>
+                <th>Rate</th>
                 <th>Status</th>
+                <th>Created Time</th>
                 <th>Action</th>
               </tr>
             </thead>
             <tbody>
-              {logs.length === 0 ? (
-                <tr><td colSpan={7} className="text-center py-4">No withdrawal logs found.</td></tr>
+              {filtered.length === 0 ? (
+                <tr><td colSpan={11} className="text-center py-4">No withdrawal logs found.</td></tr>
               ) : (
-                logs.map((l) => {
+                filtered.map((l) => {
                   const badge = getBookingStatusInfo(l.status);
                   return (
                     <tr key={l._id}>
                       <td>{l.trx_id}</td>
-                      <td>{l.hospital_id?.hospital_name || "N/A"}</td>
+                      <td>
+                        <div className="fw-semibold">{l.hospital_id?.hospital_name || "N/A"}</div>
+                        {l.hospital_id?.email && <small className="text-muted">{l.hospital_id.email}</small>}
+                      </td>
                       <td>{l.payment_gateway_currency_id?.name || "Manual"}</td>
                       <td>{Number(l.request_amount).toFixed(2)} {l.request_currency}</td>
+                      <td>{Number(l.total_charge || 0).toFixed(2)} {l.request_currency}</td>
                       <td>{Number(l.total_payable).toFixed(2)} {l.request_currency}</td>
+                      <td>{Number(l.receive_amount || 0).toFixed(2)} {l.payment_currency}</td>
+                      <td>1 {l.request_currency} = {Number(l.exchange_rate || 1).toFixed(4)} {l.payment_currency}</td>
                       <td><span className={badge.class}>{badge.value}</span></td>
+                      <td>{l.createdAt ? new Date(l.createdAt).toLocaleString() : "-"}</td>
                       <td>
                         <button type="button" className="btn btn-sm btn--base" onClick={() => setSelected(l)}>
                           <i className="las la-info-circle" />
@@ -150,6 +192,13 @@ function AdminMoneyOutInner() {
           <div className="row g-3 mb-4">
             <div className="col-md-6"><strong>Hospital:</strong> {selected.hospital_id?.hospital_name} ({selected.hospital_id?.email})</div>
             <div className="col-md-6"><strong>Payout:</strong> {Number(selected.receive_amount).toFixed(2)} {selected.payment_currency}</div>
+            <div className="col-md-6"><strong>Fee / Charge:</strong> {Number(selected.total_charge || 0).toFixed(2)} {selected.request_currency}</div>
+            <div className="col-md-6"><strong>Total Deducted:</strong> {Number(selected.total_payable || 0).toFixed(2)} {selected.request_currency}</div>
+            {selected.reject_reason && (
+              <div className="col-12 alert alert-danger py-2 mb-0">
+                <strong>Rejection Reason:</strong> {selected.reject_reason}
+              </div>
+            )}
             {(selected.details?.input_values || []).map((f, idx) => (
               <div key={idx} className="col-md-6">
                 <strong>{f.label}:</strong>{" "}
@@ -166,7 +215,7 @@ function AdminMoneyOutInner() {
 
           {selected.status === PaymentGatewayConst.STATUS_PENDING && (
             <div className="border-top pt-3 d-flex flex-wrap gap-2">
-              <button type="button" className="btn btn--success" onClick={() => approve(selected._id)}>
+              <button type="button" className="btn btn--success" onClick={() => setApproveConfirmOpen(true)}>
                 <i className="las la-check-circle me-1" /> Approve Withdrawal
               </button>
               <button type="button" className="btn btn--danger" onClick={() => setRejectModalOpen(true)}>
@@ -176,6 +225,22 @@ function AdminMoneyOutInner() {
           )}
         </div>
       )}
+
+      <ConfirmModal
+        open={approveConfirmOpen && Boolean(selected)}
+        onOpenChange={setApproveConfirmOpen}
+        title="Confirm Withdrawal Approval"
+        description={
+          selected
+            ? `Approve payout of ${Number(selected.receive_amount).toFixed(2)} ${selected.payment_currency} to ${selected.hospital_id?.hospital_name}?`
+            : ""
+        }
+        confirmLabel="Approve Payout"
+        loading={approving}
+        onConfirm={async () => {
+          if (selected) await approve(selected._id);
+        }}
+      />
 
       <AdminModal
         open={rejectModalOpen && Boolean(selected)}

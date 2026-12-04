@@ -36,6 +36,8 @@ const CurrencySchema = new Schema<ICurrency>(
   { timestamps: true }
 );
 
+CurrencySchema.index({ default: 1, status: 1 });
+
 export const Currency: Model<ICurrency> =
   mongoose.models.Currency ||
   mongoose.model<ICurrency>("Currency", CurrencySchema);

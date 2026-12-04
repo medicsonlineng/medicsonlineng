@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { Fragment, useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Fragment, Suspense, useEffect, useState } from "react";
+import PusherClient from "pusher-js";
 import { toast } from "sonner";
+import PusherBeamsRegistrar from "@/components/shared/PusherBeamsRegistrar";
 import { useI18n } from "@/components/shared/I18nContext";
 
 interface SidebarLeaf {
@@ -22,6 +24,14 @@ interface SidebarEntry {
 interface SidebarGroup {
   header: string | null;
   items: SidebarEntry[];
+}
+
+interface AdminNotifItem {
+  _id: string;
+  title: string;
+  subtitle?: string;
+  time: string;
+  href?: string;
 }
 
 const SIDEBAR_GROUPS: SidebarGroup[] = [
@@ -47,6 +57,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
           { href: "/admin/booking-log?status=complete", label: "Completed Logs" },
           { href: "/admin/booking-log?status=canceled", label: "Canceled Logs" },
           { href: "/admin/booking-log", label: "All Logs" },
+          { href: "/admin/booking-log?type=home-service", label: "Home Service Logs" },
         ],
       },
       {
@@ -59,6 +70,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
           { href: "/admin/money-out", label: "All Logs" },
         ],
       },
+      { href: "/admin/hospitals?tab=earnings", label: "Hospital Earnings", icon: "las la-chart-line" },
     ],
   },
   {
@@ -71,7 +83,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
           { href: "/admin/users?tab=active", label: "Active Users" },
           { href: "/admin/users?tab=email-unverified", label: "Email Unverified" },
           { href: "/admin/users?tab=all", label: "All Users" },
-          { href: "/admin/users?tab=email-users", label: "Email To Users" },
+          { href: "/admin/users?tab=email-to-users", label: "Email To Users" },
           { href: "/admin/users?tab=banned", label: "Banned Users" },
         ],
       },
@@ -83,7 +95,8 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
           { href: "/admin/hospitals?tab=email-unverified", label: "Email Unverified" },
           { href: "/admin/hospitals?tab=kyc-unverified", label: "KYC Unverified" },
           { href: "/admin/hospitals?tab=all", label: "All Hospitals" },
-          { href: "/admin/hospitals?tab=email-hospitals", label: "Email To Hospitals" },
+          { href: "/admin/hospitals?tab=earnings", label: "Hospital Earnings" },
+          { href: "/admin/hospitals?tab=email-to-hospitals", label: "Email To Hospitals" },
           { href: "/admin/hospitals?tab=banned", label: "Banned Hospitals" },
         ],
       },
@@ -197,6 +210,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
       },
       { href: "/admin/subscribers", label: "Subscribers", icon: "las la-users" },
       { href: "/admin/contact-messages", label: "Contact Messages", icon: "las la-sms" },
+      { href: "/admin/support-ticket", label: "Support Tickets", icon: "las la-headset" },
     ],
   },
   {
@@ -224,7 +238,7 @@ const HREF_PERM_MAP: Record<string, string> = {
   "/admin/setup-email": "admin.setup.email.config",
   "/admin/setup-sections": "admin.setup.sections.section",
   "/admin/payment-gateways": "admin.payment.gateway.view",
-  "/admin/crypto-assets": "admin.crypto.assets.index",
+  "/admin/crypto-assets": "admin.crypto.assets.gateway.index",
   "/admin/push-notification": "admin.push.notification.config",
   "/admin/subscribers": "admin.subscriber.index",
   "/admin/contact-messages": "admin.contact.messages.index",
@@ -233,7 +247,17 @@ const HREF_PERM_MAP: Record<string, string> = {
   "/admin/support-ticket": "admin.support.ticket.index",
 };
 
+function QueryStringSync({ onChange }: { onChange: (qs: string) => void }) {
+  const sp = useSearchParams();
+  const s = sp.toString();
+  useEffect(() => {
+    onChange(s);
+  }, [s, onChange]);
+  return null;
+}
+
 interface AdminShellProps {
+  adminId: string;
   logoUrl: string;
   favUrl: string;
   darkLogoUrl: string;
@@ -246,11 +270,15 @@ interface AdminShellProps {
   pendingTickets: number;
   allowedRoutes?: string[] | null;
   languages?: Array<{ code: string; name: string }>;
-  notifications: Array<{ _id: string; title: string; time: string }>;
+  pusherKey?: string;
+  pusherCluster?: string;
+  beamsInstanceId?: string;
+  notifications: AdminNotifItem[];
   children: React.ReactNode;
 }
 
 export default function AdminShell({
+  adminId,
   logoUrl,
   favUrl,
   darkLogoUrl,
@@ -263,27 +291,43 @@ export default function AdminShell({
   pendingTickets,
   allowedRoutes = null,
   languages = [{ code: "en", name: "English" }],
+  pusherKey,
+  pusherCluster = "ap2",
+  beamsInstanceId,
   notifications,
   children,
 }: AdminShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t, dir, locale, switchLanguage } = useI18n();
+  const [queryStr, setQueryStr] = useState("");
   const [sidebarActive, setSidebarActive] = useState(false);
   const [openDropdowns, setOpenDropdowns] = useState<Record<string, boolean>>({});
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [hasUnreadNotif, setHasUnreadNotif] = useState(false);
+  const [notifList, setNotifList] = useState<AdminNotifItem[]>(notifications);
+  const [pendingCount, setPendingCount] = useState<number>(pendingTickets);
   const [ticketOpen, setTicketOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
 
-  // Independent Theme Toggles (fixing Laravel's inverted toggle bug)
+  // Independent Theme Toggles (hydrate from localStorage cleanly without wiping on mount)
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [lightTopbar, setLightTopbar] = useState(false);
   const [darkSidebar, setDarkSidebar] = useState(false);
   const [darkMinSidebar, setDarkMinSidebar] = useState(false);
   const [rtlDir, setRtlDir] = useState(dir === "rtl");
+
+  useEffect(() => {
+    setNotifList(notifications);
+  }, [notifications]);
+
+  useEffect(() => {
+    setPendingCount(pendingTickets);
+  }, [pendingTickets]);
 
   useEffect(() => {
     setDarkMode(localStorage.getItem("dh_admin_dark") === "1");
@@ -292,9 +336,15 @@ export default function AdminShell({
     setDarkMinSidebar(localStorage.getItem("dh_admin_dark_min") === "1");
     const savedRtl = localStorage.getItem("dh_admin_rtl");
     setRtlDir(savedRtl !== null ? savedRtl === "1" : dir === "rtl");
+    setPrefsLoaded(true);
+
+    return () => {
+      document.body.classList.remove("dark-version", "dark-topbar", "dark-sidebar", "dark-min-sidebar");
+    };
   }, [dir]);
 
   useEffect(() => {
+    if (!prefsLoaded) return;
     document.body.classList.toggle("dark-version", darkMode);
     document.body.classList.toggle("dark-topbar", lightTopbar);
     document.body.classList.toggle("dark-sidebar", darkSidebar);
@@ -305,7 +355,58 @@ export default function AdminShell({
     localStorage.setItem("dh_admin_light_topbar", lightTopbar ? "1" : "0");
     localStorage.setItem("dh_admin_dark_sidebar", darkSidebar ? "1" : "0");
     localStorage.setItem("dh_admin_dark_min", darkMinSidebar ? "1" : "0");
-  }, [darkMode, lightTopbar, darkSidebar, darkMinSidebar, rtlDir]);
+  }, [prefsLoaded, darkMode, lightTopbar, darkSidebar, darkMinSidebar, rtlDir]);
+
+  // Realtime Pusher Subscription on PHP-compatible channel "admin", event "dashbord-push"
+  useEffect(() => {
+    const key = pusherKey || process.env.NEXT_PUBLIC_PUSHER_KEY;
+    const cluster = pusherKey
+      ? pusherCluster || process.env.NEXT_PUBLIC_PUSHER_CLUSTER || "ap2"
+      : process.env.NEXT_PUBLIC_PUSHER_CLUSTER || pusherCluster || "ap2";
+    if (!key) return;
+
+    const pusher = new PusherClient(key, { cluster });
+    const channel = pusher.subscribe("admin");
+    channel.bind(
+      "dashbord-push",
+      (data: {
+        message?: {
+          _id?: string;
+          title?: string;
+          subtitle?: string;
+          time?: string;
+          href?: string;
+          kind?: string;
+        };
+      }) => {
+        const msg = data?.message;
+        if (!msg?.title) return;
+        const item: AdminNotifItem = {
+          _id: msg._id || `live-${Date.now()}`,
+          title: String(msg.title),
+          subtitle: msg.subtitle ? String(msg.subtitle) : undefined,
+          time: String(msg.time || "Just now"),
+          href: msg.href ? String(msg.href) : undefined,
+        };
+        setNotifList((prev) =>
+          prev.some((x) => x._id === item._id) ? prev : [item, ...prev.slice(0, 14)]
+        );
+        setHasUnreadNotif(true);
+        if (msg.kind === "ticket") {
+          setPendingCount((c) => c + 1);
+        }
+        toast.info(item.title, {
+          description: item.subtitle || undefined,
+        });
+      }
+    );
+
+    return () => {
+      channel.unbind_all();
+      pusher.unsubscribe("admin");
+      pusher.disconnect();
+    };
+  }, [pusherKey, pusherCluster]);
 
   const handleLogout = async () => {
     await fetch("/api/auth/admin/logout", { method: "POST" });
@@ -330,6 +431,8 @@ export default function AdminShell({
       body: JSON.stringify({}),
     });
     if (res.ok) {
+      setNotifList([]);
+      setHasUnreadNotif(false);
       toast.success("Notifications cleared.");
       router.refresh();
     }
@@ -341,6 +444,14 @@ export default function AdminShell({
     } else {
       document.exitFullscreen?.();
     }
+  };
+
+  const currentFullPath = queryStr ? `${pathname}?${queryStr}` : pathname;
+  const isLeafMatch = (leafHref: string) => {
+    if (leafHref.includes("?")) {
+      return currentFullPath === leafHref;
+    }
+    return pathname === leafHref && !queryStr;
   };
 
   const pageTitle = (() => {
@@ -355,6 +466,11 @@ export default function AdminShell({
 
   return (
     <div className="page-wrapper">
+      <Suspense fallback={null}>
+        <QueryStringSync onChange={setQueryStr} />
+      </Suspense>
+      <PusherBeamsRegistrar role="admin" actorId={adminId} instanceId={beamsInstanceId} />
+
       <div
         id="body-overlay"
         className={`body-overlay ${settingsOpen ? "active" : ""} ${sidebarActive ? "mobile-drawer-overlay" : ""}`}
@@ -443,45 +559,36 @@ export default function AdminShell({
       {/* Left Mini-Sidebar (40px icon rail) */}
       <div className={`header mini-sidebar ${sidebarActive ? "active" : ""}`}>
         <div className="header-top d-flex flex-column align-items-center gap-3">
-          <button
-            type="button"
-            title="Toggle Dark Mode"
-            onClick={() => setDarkMode((v) => !v)}
-            style={{
-              width: "30px",
-              height: "30px",
-              borderRadius: "50%",
-              background: "#6F6593",
-              color: "#fff",
-              border: "none",
-            }}
-          >
-            <i className={darkMode ? "las la-sun" : "las la-moon"} />
-          </button>
+          <div className="header-version-area header-btn">
+            <button
+              type="button"
+              title="Toggle Dark Mode"
+              className="header-version-bar header-link"
+              onClick={() => setDarkMode((v) => !v)}
+              style={{
+                width: "30px",
+                height: "30px",
+                borderRadius: "50%",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <i className={darkMode ? "las la-sun" : "las la-moon"} />
+            </button>
+          </div>
 
-          <div className="position-relative">
+          <div className="header-search-area header-btn position-relative">
             <button
               type="button"
               title="Search Menu"
-              className="border-0 bg-transparent"
+              className="header-search-bar header-link border-0 bg-transparent"
               onClick={() => setSearchOpen((v) => !v)}
             >
               <i className="las la-search fs-5" />
             </button>
             {searchOpen && (
-              <div
-                style={{
-                  position: "absolute",
-                  left: "36px",
-                  top: "-4px",
-                  width: "220px",
-                  background: "#fff",
-                  padding: "8px",
-                  borderRadius: "6px",
-                  boxShadow: "0 4px 14px rgba(0,0,0,0.18)",
-                  zIndex: 999,
-                }}
-              >
+              <div className="admin-mini-popover" style={{ left: "36px", top: "-4px", width: "220px", padding: "8px" }}>
                 <input
                   className="form--control"
                   placeholder="Filter sidebar..."
@@ -492,60 +599,68 @@ export default function AdminShell({
             )}
           </div>
 
-          <button
-            type="button"
-            title="Fullscreen"
-            className="border-0 bg-transparent"
-            onClick={toggleFullscreen}
-          >
-            <i className="las la-expand fs-5" />
-          </button>
+          <div className="header-fullscreen-area header-btn">
+            <button
+              type="button"
+              title="Fullscreen"
+              className="fullscreen-open header-link border-0 bg-transparent"
+              onClick={toggleFullscreen}
+            >
+              <i className="las la-expand fs-5" />
+            </button>
+          </div>
 
-          <div className="position-relative">
+          <div className="header-notification-area header-btn position-relative">
             <button
               type="button"
               title="Notifications"
-              className="border-0 bg-transparent position-relative"
+              className="header-notification-bar header-link border-0 bg-transparent position-relative"
               onClick={() => {
                 setNotifOpen((v) => !v);
+                setHasUnreadNotif(false);
                 setTicketOpen(false);
                 setProfileOpen(false);
               }}
             >
               <i className="las la-bell fs-5" />
-              {notifications.length > 0 && <span className="bling-area" />}
+              {(notifList.length > 0 || hasUnreadNotif) && (
+                <span className="bling-area">
+                  <span className="bling" />
+                </span>
+              )}
             </button>
             {notifOpen && (
-              <div
-                style={{
-                  position: "absolute",
-                  left: "36px",
-                  top: 0,
-                  width: "280px",
-                  background: "#fff",
-                  borderRadius: "8px",
-                  boxShadow: "0 6px 24px rgba(0,0,0,0.18)",
-                  padding: "12px",
-                  zIndex: 1000,
-                }}
-              >
+              <div className="admin-mini-popover" style={{ left: "36px", top: 0, width: "290px", padding: "12px" }}>
                 <div className="d-flex justify-content-between align-items-center mb-2 border-bottom pb-2">
-                  <strong className="small">Notifications</strong>
-                  <button
-                    type="button"
-                    className="btn btn-link btn-sm p-0 text-danger"
-                    onClick={handleClearNotifications}
-                  >
-                    Clear All
-                  </button>
+                  <strong className="small">{t("Notifications")}</strong>
+                  {notifList.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-link btn-sm p-0 text-danger"
+                      onClick={handleClearNotifications}
+                    >
+                      {t("Clear All")}
+                    </button>
+                  )}
                 </div>
-                <div style={{ maxHeight: "240px", overflowY: "auto" }}>
-                  {notifications.length === 0 ? (
-                    <p className="small text-muted mb-0">No notifications.</p>
+                <div style={{ maxHeight: "260px", overflowY: "auto" }}>
+                  {notifList.length === 0 ? (
+                    <p className="small text-muted mb-0">{t("No notifications.")}</p>
                   ) : (
-                    notifications.map((n) => (
-                      <div key={n._id} className="py-2 border-bottom small">
-                        <div>{n.title}</div>
+                    notifList.map((n) => (
+                      <div
+                        key={n._id}
+                        className="py-2 border-bottom small"
+                        style={n.href ? { cursor: "pointer" } : undefined}
+                        onClick={() => {
+                          if (n.href) {
+                            setNotifOpen(false);
+                            router.push(n.href);
+                          }
+                        }}
+                      >
+                        <div className="fw-semibold">{n.title}</div>
+                        {n.subtitle && <div className="text-muted" style={{ fontSize: "11px" }}>{n.subtitle}</div>}
                         <small className="text-muted">{n.time}</small>
                       </div>
                     ))
@@ -555,11 +670,11 @@ export default function AdminShell({
             )}
           </div>
 
-          <div className="position-relative">
+          <div className="header-support-area header-btn position-relative">
             <button
               type="button"
               title="Support Tickets"
-              className="border-0 bg-transparent position-relative"
+              className="header-support-bar header-link border-0 bg-transparent position-relative"
               onClick={() => {
                 setTicketOpen((v) => !v);
                 setNotifOpen(false);
@@ -567,53 +682,62 @@ export default function AdminShell({
               }}
             >
               <i className="las la-headset fs-5" />
-              {pendingTickets > 0 && (
+              {pendingCount > 0 && (
                 <span
                   className="badge bg-danger rounded-pill"
                   style={{ position: "absolute", top: "-6px", right: "-8px", fontSize: "9px" }}
                 >
-                  {pendingTickets}
+                  {pendingCount}
                 </span>
               )}
             </button>
             {ticketOpen && (
-              <div
-                style={{
-                  position: "absolute",
-                  left: "36px",
-                  top: 0,
-                  width: "210px",
-                  background: "#fff",
-                  borderRadius: "8px",
-                  boxShadow: "0 6px 24px rgba(0,0,0,0.18)",
-                  padding: "10px",
-                  zIndex: 1000,
-                }}
-              >
-                <strong className="small d-block border-bottom pb-1 mb-2">Support Tickets</strong>
-                <Link href="/admin/support-ticket?status=pending" className="d-block py-1 small" onClick={() => setTicketOpen(false)}>Pending ({pendingTickets})</Link>
-                <Link href="/admin/support-ticket?status=active" className="d-block py-1 small" onClick={() => setTicketOpen(false)}>Active Tickets</Link>
-                <Link href="/admin/support-ticket?status=solved" className="d-block py-1 small" onClick={() => setTicketOpen(false)}>Solved Tickets</Link>
-                <Link href="/admin/support-ticket" className="d-block py-1 small" onClick={() => setTicketOpen(false)}>All Tickets</Link>
+              <div className="admin-mini-popover" style={{ left: "36px", top: 0, width: "215px", padding: "10px" }}>
+                <strong className="small d-block border-bottom pb-1 mb-2">{t("Support Tickets")}</strong>
+                <Link href="/admin/support-ticket?status=pending" className="d-block py-1 small" onClick={() => setTicketOpen(false)}>
+                  {t("Pending")} ({pendingCount})
+                </Link>
+                <Link href="/admin/support-ticket?status=active" className="d-block py-1 small" onClick={() => setTicketOpen(false)}>
+                  {t("Active Tickets")}
+                </Link>
+                <Link href="/admin/support-ticket?status=solved" className="d-block py-1 small" onClick={() => setTicketOpen(false)}>
+                  {t("Solved Tickets")}
+                </Link>
+                <Link href="/admin/support-ticket" className="d-block py-1 small" onClick={() => setTicketOpen(false)}>
+                  {t("All Tickets")}
+                </Link>
               </div>
             )}
           </div>
         </div>
 
         <div className="header-bottom d-flex flex-column align-items-center gap-3 mt-auto">
-          <button
-            type="button"
-            title="Theme Settings"
-            className="border-0 bg-transparent"
-            onClick={() => setSettingsOpen(true)}
-          >
-            <i className="las la-cog fs-5" />
-          </button>
-
-          <div className="position-relative">
+          <div className="header-settings-area header-btn">
             <button
               type="button"
-              className="border-0 bg-transparent p-0"
+              title="Theme Settings"
+              className="header-settings-bar header-link border-0 bg-transparent"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <i className="las la-cog fs-5" />
+            </button>
+          </div>
+
+          <div className="header-user-area header-btn position-relative">
+            <button
+              type="button"
+              title="Admin Profile"
+              className="header-user-bar header-link border-0 bg-transparent p-0"
+              style={{
+                width: "30px",
+                height: "30px",
+                borderRadius: "50%",
+                overflow: "hidden",
+                flexShrink: 0,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
               onClick={() => {
                 setProfileOpen((v) => !v);
                 setNotifOpen(false);
@@ -623,41 +747,38 @@ export default function AdminShell({
               <img
                 src={adminAvatar}
                 alt={adminName}
-                style={{ width: "30px", height: "30px", borderRadius: "50%", objectFit: "cover" }}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  maxWidth: "none",
+                  borderRadius: "50%",
+                  objectFit: "cover",
+                  display: "block",
+                }}
               />
             </button>
             {profileOpen && (
-              <div
-                style={{
-                  position: "absolute",
-                  left: "36px",
-                  bottom: 0,
-                  width: "190px",
-                  background: "#fff",
-                  borderRadius: "8px",
-                  boxShadow: "0 6px 24px rgba(0,0,0,0.18)",
-                  padding: "10px",
-                  zIndex: 1000,
-                }}
-              >
-                <Link href="/admin/profile" className="d-block py-1 small" onClick={() => setProfileOpen(false)}>Admin Profile</Link>
-                <Link href="/admin/profile?tab=password" className="d-block py-1 small" onClick={() => setProfileOpen(false)}>Change Password</Link>
-                <Link href="/admin/profile?tab=2fa" className="d-block py-1 small" onClick={() => setProfileOpen(false)}>Google 2FA</Link>
+              <div className="admin-mini-popover" style={{ left: "36px", bottom: 0, width: "195px", padding: "10px" }}>
+                <Link href="/admin/profile" className="d-block py-1 small" onClick={() => setProfileOpen(false)}>{t("Admin Profile")}</Link>
+                <Link href="/admin/profile?tab=password" className="d-block py-1 small" onClick={() => setProfileOpen(false)}>{t("Change Password")}</Link>
+                <Link href="/admin/profile?tab=2fa" className="d-block py-1 small" onClick={() => setProfileOpen(false)}>{t("Google 2FA")}</Link>
                 <button type="button" className="btn btn-link btn-sm text-danger p-0 mt-1" onClick={handleLogout}>
-                  Logout
+                  {t("Logout")}
                 </button>
               </div>
             )}
           </div>
 
-          <button
-            type="button"
-            title="Logout"
-            className="border-0 bg-transparent text-danger"
-            onClick={handleLogout}
-          >
-            <i className="las la-power-off fs-5" />
-          </button>
+          <div className="header-power-area header-btn">
+            <button
+              type="button"
+              title="Logout"
+              className="logout-btn header-link border-0 bg-transparent text-danger"
+              onClick={handleLogout}
+            >
+              <i className="las la-power-off fs-5" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -741,8 +862,8 @@ export default function AdminShell({
                     )}
                     {filtered.map((item) => {
                       if (item.children && item.children.length > 0) {
-                        const childActive = item.children.some(
-                          (c) => pathname === c.href.split("?")[0]
+                        const childActive = item.children.some((c) =>
+                          isLeafMatch(c.href) || pathname === c.href.split("?")[0]
                         );
                         const isOpen =
                           Boolean(searchTerm) ||
@@ -767,7 +888,7 @@ export default function AdminShell({
                             </a>
                             <ul className={`sidebar-submenu ${isOpen ? "open" : ""}`}>
                               {item.children.map((sub) => {
-                                const subActive = pathname === sub.href.split("?")[0];
+                                const subActive = isLeafMatch(sub.href);
                                 return (
                                   <li key={sub.href} className="sidebar-menu-item">
                                     <Link
@@ -793,8 +914,7 @@ export default function AdminShell({
                         );
                       }
 
-                      const baseHref = (item.href || "/admin/dashboard").split("?")[0];
-                      const active = pathname === baseHref;
+                      const active = isLeafMatch(item.href || "/admin/dashboard");
                       return (
                         <li
                           key={item.href || item.label}
@@ -834,7 +954,7 @@ export default function AdminShell({
         </div>
       </div>
 
-      {/* Main Content Wrapper with overlapping #5a5278 Header Band */}
+      {/* Main Content Wrapper */}
       <div className={`main-wrapper ${sidebarActive ? "active" : ""}`}>
         <div className="main-body-wrapper">
           <nav className={`navbar-wrapper ${sidebarActive ? "active" : ""}`}>

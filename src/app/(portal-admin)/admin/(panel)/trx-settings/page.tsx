@@ -6,6 +6,8 @@ import { toast } from "sonner";
 export default function AdminTrxSettingsPage() {
   const [fixedCharge, setFixedCharge] = useState("500");
   const [percentCharge, setPercentCharge] = useState("1");
+  const [minLimit, setMinLimit] = useState("0");
+  const [maxLimit, setMaxLimit] = useState("1000000");
   const [curCode, setCurCode] = useState("NGN");
   const [saving, setSaving] = useState(false);
 
@@ -18,6 +20,8 @@ export default function AdminTrxSettingsPage() {
         if (doc) {
           setFixedCharge(String(doc.fixed_charge ?? 500));
           setPercentCharge(String(doc.percent_charge ?? 1));
+          setMinLimit(String(doc.min_limit ?? 0));
+          setMaxLimit(String(doc.max_limit ?? 1000000));
         }
       });
   }, []);
@@ -33,9 +37,11 @@ export default function AdminTrxSettingsPage() {
           slug: "doctor",
           fixed_charge: Number(fixedCharge),
           percent_charge: Number(percentCharge),
+          min_limit: Number(minLimit),
+          max_limit: Number(maxLimit),
         }),
       });
-      if (res.ok) toast.success("Doctor booking charges updated!");
+      if (res.ok) toast.success("Doctor booking charges & limits updated!");
       else toast.error("Failed to update charges.");
     } finally {
       setSaving(false);
@@ -44,7 +50,7 @@ export default function AdminTrxSettingsPage() {
 
   return (
     <div className="custom-card p-4 bg-white rounded">
-      <h5 className="title mb-4">Doctor Booking Charges</h5>
+      <h5 className="title mb-4">Doctor Booking Charges &amp; Limits</h5>
       <form onSubmit={handleSave}>
         <div className="row g-3">
           <div className="col-md-6">
@@ -52,6 +58,7 @@ export default function AdminTrxSettingsPage() {
             <input
               type="number"
               step="0.01"
+              min="0"
               className="form--control"
               required
               value={fixedCharge}
@@ -63,10 +70,35 @@ export default function AdminTrxSettingsPage() {
             <input
               type="number"
               step="0.01"
+              min="0"
               className="form--control"
               required
               value={percentCharge}
               onChange={(e) => setPercentCharge(e.target.value)}
+            />
+          </div>
+          <div className="col-md-6">
+            <label className="form-label fw-bold">Minimum Limit ({curCode})</label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              className="form--control"
+              required
+              value={minLimit}
+              onChange={(e) => setMinLimit(e.target.value)}
+            />
+          </div>
+          <div className="col-md-6">
+            <label className="form-label fw-bold">Maximum Limit ({curCode})</label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              className="form--control"
+              required
+              value={maxLimit}
+              onChange={(e) => setMaxLimit(e.target.value)}
             />
           </div>
           <div className="col-12 mt-3">

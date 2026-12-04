@@ -62,10 +62,33 @@ import {
   getTransactionDoctorSetting,
   initiateOnlineBookingPayment,
 } from "@/lib/payments";
-import { getBasicSettings } from "@/lib/data/site-data";
+import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { renderOtpEmailHtml, renderWelcomeEmailHtml, sendEmail } from "@/lib/mail/mailer";
 import { processDynamicFormSubmission } from "@/lib/validators/dynamic-fields";
 import { uploadFileToStorage } from "@/lib/storage/r2";
+
+async function getHospitalDefaultWalletV1(hospitalId: unknown) {
+  const defCur = await getDefaultCurrency();
+  if (defCur?._id) {
+    let w = await HospitalWallet.findOne({ hospital_id: hospitalId, currency_id: defCur._id })
+      .populate("currency_id")
+      .lean();
+    if (!w) {
+      await HospitalWallet.create({
+        hospital_id: hospitalId,
+        currency_id: defCur._id,
+        balance: 0,
+        status: true,
+      }).catch(() => {});
+      w = await HospitalWallet.findOne({ hospital_id: hospitalId, currency_id: defCur._id })
+        .populate("currency_id")
+        .lean();
+    }
+    if (w) return { wallet: w, defCur };
+  }
+  const fallback = await HospitalWallet.findOne({ hospital_id: hospitalId }).populate("currency_id").lean();
+  return { wallet: fallback, defCur };
+}
 
 async function handleV1(
   req: NextRequest,
@@ -946,16 +969,19 @@ async function handleV1(
       return apiSuccess("2FA verified.");
     }
     if (route === "hospitals/dashboard" && method === "GET") {
-      const [wallet, offlineWallet, doctors, branches, departments] = await Promise.all([
-        HospitalWallet.findOne({ hospital_id: hospital._id }).populate("currency_id").lean(),
+      const [{ wallet, defCur }, offlineWallet, doctors, branches, departments] = await Promise.all([
+        getHospitalDefaultWalletV1(hospital._id),
         HospitalOfflineWallet.findOne({ hospital_id: hospital._id }).lean(),
         Doctor.countDocuments({ hospital_id: hospital._id }),
         Branch.countDocuments({ hospital_id: hospital._id }),
         Department.countDocuments({ hospital_id: hospital._id }),
       ]);
+      const walletCur = wallet?.currency_id as { code?: string; symbol?: string } | undefined;
       return apiSuccess("Hospital dashboard fetched.", {
         online_balance: wallet?.balance || 0,
         offline_balance: offlineWallet?.balance || 0,
+        currency_code: walletCur?.code || defCur.code,
+        currency_symbol: walletCur?.symbol || defCur.symbol,
         total_doctors: doctors,
         total_branches: branches,
         total_departments: departments,
@@ -1362,12 +1388,12 @@ async function handleV1(
       return apiSuccess("Booking updated.", { booking: updated });
     }
     if (route === "hospitals/withdraw/wallet-gateways" && method === "GET") {
-      const [wallet, gateways, currencies] = await Promise.all([
-        HospitalWallet.findOne({ hospital_id: hospital._id }).populate("currency_id").lean(),
+      const [{ wallet, defCur }, gateways, currencies] = await Promise.all([
+        getHospitalDefaultWalletV1(hospital._id),
         PaymentGateway.find({ slug: PaymentGatewayConst.MONEYOUT_SLUG, type: PaymentGatewayConst.MANUAL, status: true }).lean(),
         PaymentGatewayCurrency.find().lean(),
       ]);
-      return apiSuccess("Withdraw gateways fetched.", { wallet, gateways, currencies });
+      return apiSuccess("Withdraw gateways fetched.", { wallet, currency: defCur, gateways, currencies });
     }
     if (route === "hospitals/withdraw/gateway/input-fields" && method === "GET") {
       const alias = req.nextUrl.searchParams.get("alias") || "";
@@ -1398,9 +1424,14 @@ async function handleV1(
       const gwCur = await PaymentGatewayCurrency.findOne({ alias });
       if (!gwCur) return apiError("Invalid gateway.", null, 404);
       const gw = await PaymentGateway.findById(gwCur.payment_gateway_id);
-      const wallet = await HospitalWallet.findOne({ hospital_id: hospital._id }).populate("currency_id");
+      const { wallet: defaultWalletLean, defCur } = await getHospitalDefaultWalletV1(hospital._id);
+      const wallet = defaultWalletLean
+        ? await HospitalWallet.findById(defaultWalletLean._id).populate("currency_id")
+        : null;
       if (!wallet || !gw) return apiError("Wallet or gateway missing.", null, 404);
-      const curRate = (wallet.currency_id as unknown as { rate?: number })?.rate || 1;
+      const walletCurObj = wallet.currency_id as unknown as { code?: string; rate?: number } | null;
+      const curRate = walletCurObj?.rate || 1;
+      const walletCurCode = walletCurObj?.code || defCur.code || "NGN";
       const charges = calculateMoneyOutCharges({
         amount,
         walletCurrencyRate: curRate,
@@ -1428,7 +1459,7 @@ async function handleV1(
               wallet_id: wallet._id,
               payment_gateway_currency_id: gwCur._id,
               request_amount: amount,
-              request_currency: "USD",
+              request_currency: walletCurCode,
               exchange_rate: charges.exchangeRate,
               fixed_charge: charges.fixedCharge,
               percent_charge: charges.percentCharge,

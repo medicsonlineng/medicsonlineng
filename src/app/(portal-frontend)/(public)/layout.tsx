@@ -9,8 +9,8 @@ import {
 import {
   getActiveLanguages,
   getBasicSettings,
+  getMultipleSiteSections,
   getSetupPages,
-  getSiteSection,
   getTawkExtension,
   getUsefulLinks,
 } from "@/lib/data/site-data";
@@ -31,8 +31,7 @@ export default async function PublicChromeLayout({
     pages,
     languages,
     locale,
-    footerSection,
-    cookieSection,
+    sectionsMap,
     usefulLinks,
     tawk,
     userSession,
@@ -43,14 +42,18 @@ export default async function PublicChromeLayout({
     getSetupPages(),
     getActiveLanguages(),
     getActiveLocale(),
-    getSiteSection(SiteSectionConst.FOOTER_SECTION),
-    getSiteSection(SiteSectionConst.SITE_COOKIE),
+    getMultipleSiteSections([
+      SiteSectionConst.FOOTER_SECTION,
+      SiteSectionConst.SITE_COOKIE,
+    ]),
     getUsefulLinks(),
     getTawkExtension(),
     getSession("user"),
     getSession("hospital"),
     cookies(),
   ]);
+  const footerSection = sectionsMap[SiteSectionConst.FOOTER_SECTION] || {};
+  const cookieSection = sectionsMap[SiteSectionConst.SITE_COOKIE] || {};
 
   const logoUrl = getPublicAssetUrl(settings.site_logo, "image-assets");
   const dashboardHref = hospitalSession

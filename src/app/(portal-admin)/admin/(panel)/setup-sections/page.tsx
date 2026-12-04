@@ -160,7 +160,7 @@ const SECTION_SCHEMAS: Record<string, SectionSchema> = {
       { key: "phone", label: "Phone" },
       { key: "email", label: "Support Email" },
       { key: "address", label: "Address" },
-      { key: "schedule", label: "Schedule Hours", nested: "schedules" },
+      { key: "map_url", label: "Google Map Embed URL / Location" },
     ],
     langFields: [
       { key: "title", label: "Heading" },
@@ -836,13 +836,22 @@ function AdminSetupSectionsInner() {
                           ? String(((sectionData[ef.nested] as JsonMap) || {})[ef.key] || "")
                           : String(sectionData[ef.key] || "");
                         return (
-                          <div key={ef.key} className="col-md-6">
+                          <div key={ef.key} className={ef.key === "map_url" ? "col-12" : "col-md-6"}>
                             <label className="small fw-bold">{ef.label}</label>
                             <input
                               className="form--control"
+                              placeholder={
+                                ef.key === "map_url"
+                                  ? "Paste Google Maps embed URL, <iframe> tag, or city/address (e.g. Victoria Island, Lagos)"
+                                  : ""
+                              }
                               value={val}
                               onChange={(e) => {
-                                const v = e.target.value;
+                                let v = e.target.value;
+                                if (ef.key === "map_url" && v.includes("<iframe")) {
+                                  const match = v.match(/src=["']([^"']+)["']/i);
+                                  if (match?.[1]) v = match[1];
+                                }
                                 if (ef.nested) {
                                   const sub = (sectionData[ef.nested] as JsonMap) || {};
                                   setSectionData({
@@ -854,11 +863,109 @@ function AdminSetupSectionsInner() {
                                 }
                               }}
                             />
+                            {ef.key === "map_url" && (
+                              <div className="mt-2">
+                                <small className="text-muted d-block mb-2">
+                                  Accepts a Google Maps Embed URL, pasted &lt;iframe&gt; snippet, or plain street/city address.
+                                  {val ? "" : " Leave blank to auto-locate from the Address field."}
+                                </small>
+                                {(val || String(sectionData.address || "").trim()) && (
+                                  <div className="border rounded overflow-hidden" style={{ height: "200px" }}>
+                                    <iframe
+                                      title="Map Preview"
+                                      width="100%"
+                                      height="200"
+                                      style={{ border: 0 }}
+                                      src={(() => {
+                                        const raw = (val || String(sectionData.address || "")).trim();
+                                        if (/^https?:\/\//i.test(raw)) {
+                                          return raw.includes("output=embed") || raw.includes("/maps/embed")
+                                            ? raw
+                                            : `https://maps.google.com/maps?q=${encodeURIComponent(raw)}&t=&z=13&ie=UTF8&iwloc=&output=embed`;
+                                        }
+                                        return `https://maps.google.com/maps?q=${encodeURIComponent(raw)}&t=&z=13&ie=UTF8&iwloc=&output=embed`;
+                                      })()}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
                     </div>
                   )}
+
+                  {activeKey === SiteSectionConst.CONTACT_SECTION && (() => {
+                    const rawScheds = sectionData.schedules;
+                    const scheduleList: Array<{ schedule: string }> = Array.isArray(rawScheds)
+                      ? rawScheds.map((s) =>
+                          typeof s === "string"
+                            ? { schedule: s }
+                            : { schedule: String((s as Record<string, unknown>)?.schedule || "") }
+                        )
+                      : rawScheds && typeof rawScheds === "object"
+                      ? Object.values(rawScheds as Record<string, unknown>)
+                          .map((v) =>
+                            typeof v === "string"
+                              ? { schedule: v }
+                              : { schedule: String((v as Record<string, unknown>)?.schedule || "") }
+                          )
+                          .filter((x) => x.schedule)
+                      : [{ schedule: "" }];
+                    const safeRows = scheduleList.length > 0 ? scheduleList : [{ schedule: "" }];
+
+                    return (
+                      <div className="p-3 mb-4 border rounded bg-light">
+                        <div className="d-flex justify-content-between align-items-center mb-2">
+                          <label className="small fw-bold mb-0">Office Hours / Schedules</label>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn--base"
+                            onClick={() =>
+                              setSectionData({
+                                ...sectionData,
+                                schedules: [...safeRows, { schedule: "" }],
+                              })
+                            }
+                          >
+                            <i className="las la-plus me-1" /> Add Schedule Row
+                          </button>
+                        </div>
+                        <div className="d-flex flex-column gap-2">
+                          {safeRows.map((row, idx) => (
+                            <div key={idx} className="d-flex gap-2 align-items-center">
+                              <input
+                                className="form--control"
+                                placeholder="e.g. Monday - Friday: 9:00 AM - 6:00 PM"
+                                value={row.schedule}
+                                onChange={(e) => {
+                                  const next = safeRows.map((r, i) =>
+                                    i === idx ? { schedule: e.target.value } : r
+                                  );
+                                  setSectionData({ ...sectionData, schedules: next });
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-sm btn--danger"
+                                title="Remove schedule row"
+                                onClick={() => {
+                                  const next = safeRows.filter((_, i) => i !== idx);
+                                  setSectionData({
+                                    ...sectionData,
+                                    schedules: next.length > 0 ? next : [{ schedule: "" }],
+                                  });
+                                }}
+                              >
+                                <i className="las la-times" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <ul className="nav nav-tabs mb-3">
                     {langs.map((l) => (

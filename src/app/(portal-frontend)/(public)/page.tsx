@@ -16,6 +16,21 @@ const DEFAULT_SEEDED_QR_IMAGES = new Set([
   "b787183e-c0f7-4f6a-9b07-16d2ae89ab6b.webp",
 ]);
 
+const _qrDataUrlCache = new Map<string, string>();
+
+async function getCachedQrDataUrl(url: string): Promise<string> {
+  const cached = _qrDataUrlCache.get(url);
+  if (cached) return cached;
+  const dataUrl = await QRCode.toDataURL(url, {
+    width: 240,
+    margin: 1,
+    color: { dark: "#111827", light: "#ffffff" },
+  });
+  if (_qrDataUrlCache.size > 50) _qrDataUrlCache.clear();
+  _qrDataUrlCache.set(url, dataUrl);
+  return dataUrl;
+}
+
 const DEFAULT_STORE_LINKS = new Set([
   "https://play.google.com",
   "https://apps.apple.com",
@@ -74,11 +89,7 @@ export default async function HomePage() {
       let qrSrc = getPublicAssetUrl(rawImg, "site-section");
       if (shouldAutoQr && effectiveLink && effectiveLink.startsWith("http")) {
         try {
-          qrSrc = await QRCode.toDataURL(effectiveLink, {
-            width: 240,
-            margin: 1,
-            color: { dark: "#111827", light: "#ffffff" },
-          });
+          qrSrc = await getCachedQrDataUrl(effectiveLink);
         } catch {
           qrSrc = getPublicAssetUrl(rawImg, "site-section");
         }

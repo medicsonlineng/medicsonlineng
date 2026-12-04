@@ -4,13 +4,12 @@ import {
   AdminNotification,
   AdminRole,
   AdminRolePermission,
-  Language,
   UserSupportTicket,
 } from "@/lib/models";
 import { getAuthenticatedAdmin, isSuperAdmin } from "@/lib/auth/helpers";
 import { getSession } from "@/lib/auth/session";
-import { getBasicSettings } from "@/lib/data/site-data";
-import { DEFAULT_LANGUAGES } from "@/lib/data/defaults";
+import { getActiveLanguages, getBasicSettings } from "@/lib/data/site-data";
+import { extractPublicPusherConfig } from "@/lib/realtime/pusher";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { SupportTicketConst } from "@/lib/constants";
 import AdminShell from "@/components/admin/AdminShell";
@@ -31,10 +30,16 @@ export default async function AdminPanelLayout({
   }
 
   await connectDB();
+  const notifFilter = admin.notification_clear_at
+    ? { createdAt: { $gt: admin.notification_clear_at } }
+    : {};
+
   const [settings, roles, superFlag, rolePerms, pendingTickets, notifications, dbLangs] =
     await Promise.all([
       getBasicSettings(),
-      AdminRole.find({ _id: { $in: admin.role_ids || [] } }).lean(),
+      admin.role_ids?.length
+        ? AdminRole.find({ _id: { $in: admin.role_ids } }).lean()
+        : Promise.resolve([]),
       isSuperAdmin(admin),
       admin.role_ids?.length
         ? AdminRolePermission.find({
@@ -43,8 +48,8 @@ export default async function AdminPanelLayout({
           }).lean()
         : Promise.resolve([]),
       UserSupportTicket.countDocuments({ status: SupportTicketConst.PENDING }),
-      AdminNotification.find().sort({ createdAt: -1 }).limit(12).lean(),
-      Language.find().sort({ createdAt: 1 }).lean(),
+      AdminNotification.find(notifFilter).sort({ createdAt: -1 }).limit(15).lean(),
+      getActiveLanguages(),
     ]);
 
   const allowedRoutes: string[] | null = superFlag
@@ -53,13 +58,12 @@ export default async function AdminPanelLayout({
         new Set(rolePerms.flatMap((p) => (p.permissions || []).map((x) => x.route)))
       );
 
-  const langList =
-    dbLangs.length > 0
-      ? dbLangs.map((l) => ({ code: l.code, name: l.name }))
-      : DEFAULT_LANGUAGES.map((l) => ({ code: l.code, name: l.name }));
+  const langList = dbLangs.map((l) => ({ code: l.code, name: l.name }));
+  const { pusherKey, pusherCluster, beamsInstanceId } = extractPublicPusherConfig(settings);
 
   return (
     <AdminShell
+      adminId={admin._id.toString()}
       logoUrl={getPublicAssetUrl(settings.site_logo, "image-assets")}
       favUrl={getPublicAssetUrl(settings.site_fav, "image-assets")}
       darkLogoUrl={getPublicAssetUrl(settings.site_logo_dark, "image-assets")}
@@ -72,10 +76,15 @@ export default async function AdminPanelLayout({
       pendingTickets={pendingTickets}
       allowedRoutes={allowedRoutes}
       languages={langList}
+      pusherKey={pusherKey}
+      pusherCluster={pusherCluster}
+      beamsInstanceId={beamsInstanceId}
       notifications={notifications.map((n) => ({
         _id: n._id.toString(),
         title: String(n.message?.title || "Admin Notice"),
+        subtitle: String(n.message?.subtitle || ""),
         time: String(n.message?.time || new Date(n.createdAt).toLocaleTimeString()),
+        href: n.message?.href ? String(n.message.href) : undefined,
       }))}
     >
       {children}

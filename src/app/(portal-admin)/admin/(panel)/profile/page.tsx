@@ -1,12 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 
-export default function AdminProfilePage() {
+function AdminProfileInner() {
   const router = useRouter();
-  const [tab, setTab] = useState<"profile" | "password" | "2fa">("profile");
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const initialTab: "profile" | "password" | "2fa" =
+    tabParam === "password" || tabParam === "2fa" ? tabParam : "profile";
+
+  const [tab, setTab] = useState<"profile" | "password" | "2fa">(initialTab);
   const [firstname, setFirstname] = useState("");
   const [lastname, setLastname] = useState("");
   const [phone, setPhone] = useState("");
@@ -22,6 +27,10 @@ export default function AdminProfilePage() {
   const [confirmPassword, setConfirmPassword] = useState("");
 
   const [twoFa, setTwoFa] = useState({ secret: "", qrSvg: "", status: false });
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     fetch("/api/auth/admin/me")
@@ -111,7 +120,7 @@ export default function AdminProfilePage() {
   return (
     <div className="custom-card p-4 bg-white rounded">
       <div className="d-flex justify-content-between align-items-center mb-4">
-        <h5 className="title mb-0">Admin Profile & Security</h5>
+        <h5 className="title mb-0">Admin Profile &amp; Security</h5>
         <div className="btn-group">
           {(["profile", "password", "2fa"] as const).map((t) => (
             <button key={t} type="button" className={`btn btn-sm ${tab === t ? "btn--base text-white" : "btn-outline-secondary"}`} onClick={() => setTab(t)}>
@@ -182,5 +191,13 @@ export default function AdminProfilePage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function AdminProfilePage() {
+  return (
+    <Suspense fallback={<div className="p-4">Loading profile...</div>}>
+      <AdminProfileInner />
+    </Suspense>
   );
 }

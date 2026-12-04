@@ -242,7 +242,82 @@ export default function PortalAdminLayout({
           color: #ffffff !important;
           background-color: #7367f0;
         }
-        /* Complete Dark Mode parity for cards, tables, forms & collapsed sidebar */
+        /* Prevent bottom-left mini-sidebar 30px circle avatar from being squished to 10px */
+        .header.mini-sidebar {
+          padding: 15px 5px;
+        }
+        .header.mini-sidebar .header-user-bar img {
+          border-radius: 50% !important;
+          object-fit: cover !important;
+        }
+        .sidebar-user-area .sidebar-user-thumb {
+          display: inline-block;
+          width: 60px;
+          height: 60px;
+          border-radius: 50%;
+          overflow: hidden;
+          transition: width 0.2s ease, height 0.2s ease;
+        }
+        .sidebar.active:not(:hover) .sidebar-user-area .sidebar-user-thumb {
+          width: 30px;
+          height: 30px;
+        }
+        .sidebar-user-area .sidebar-user-thumb img {
+          width: 100%;
+          height: 100%;
+          max-width: none;
+          object-fit: cover;
+          border-radius: 50%;
+        }
+        /* Mini-sidebar popovers light & dark theme */
+        .admin-mini-popover {
+          position: absolute;
+          background: #ffffff;
+          color: #343a40;
+          border: 1px solid #e5e7eb;
+          border-radius: 8px;
+          box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+          z-index: 1065;
+        }
+        .admin-mini-popover a {
+          color: inherit;
+          text-decoration: none;
+        }
+        .admin-mini-popover a:hover {
+          color: #7367f0;
+        }
+        body.dark-version .admin-mini-popover {
+          background: #282e38 !important;
+          color: #f7f7f7 !important;
+          border-color: #3a4250 !important;
+          box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+        }
+        /* Support ticket chat drawer & list layout (PHP parity + dark mode + closing UX) */
+        .support-profile-wrapper {
+          overflow-y: auto;
+        }
+        .support-profile-list li {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-start;
+          gap: 10px;
+        }
+        .support-profile-list li span {
+          float: none !important;
+          text-align: right;
+          word-break: break-word;
+        }
+        body.dark-version .support-profile-wrapper {
+          background-color: #313844 !important;
+          color: #f7f7f7 !important;
+          border-color: #3a4250 !important;
+        }
+        @media only screen and (max-width: 991px) {
+          .support-profile-wrapper {
+            z-index: 1060 !important;
+          }
+        }
+        /* Complete Dark Mode & Topbar/Sidebar parity */
         @media only screen and (min-width: 1200px) {
           body.dark-version .sidebar.active {
             width: 60px !important;
@@ -257,18 +332,31 @@ export default function PortalAdminLayout({
             width: 225px !important;
           }
         }
-        body.dark-version .navbar-wrapper {
+        body.dark-version .navbar-wrapper,
+        body.dark-version .dashboard-title-part {
           background: #313844 !important;
         }
-        body.dark-version.dark-topbar .navbar-wrapper {
+        body.dark-version.dark-sidebar .sidebar {
+          background-color: #1f2530 !important;
+        }
+        body.dark-topbar .navbar-wrapper,
+        body.dark-topbar .dashboard-title-part,
+        body.dark-version.dark-topbar .navbar-wrapper,
+        body.dark-version.dark-topbar .dashboard-title-part {
           background: #f1f1f1 !important;
         }
-        body.dark-version.dark-topbar .dashboard-title-part {
-          background-color: #f1f1f1 !important;
-        }
+        body.dark-topbar .dashboard-title-part .title,
+        body.dark-topbar .dashboard-title-part p,
+        body.dark-topbar .dashboard-title-part .dashboard-path,
+        body.dark-topbar .dashboard-title-part .dashboard-path a,
+        body.dark-topbar .dashboard-title-part .dashboard-path span,
+        body.dark-topbar .dashboard-title-part .sidebar-menu-bar,
         body.dark-version.dark-topbar .dashboard-title-part .title,
         body.dark-version.dark-topbar .dashboard-title-part p,
         body.dark-version.dark-topbar .dashboard-title-part .dashboard-path,
+        body.dark-version.dark-topbar .dashboard-title-part .dashboard-path a,
+        body.dark-version.dark-topbar .dashboard-title-part .dashboard-path span,
+        body.dark-version.dark-topbar .dashboard-title-part .sidebar-menu-bar,
         body.dark-version.dark-topbar .header-top .title,
         body.dark-version.dark-topbar .header-top .sub-title {
           color: #343a40 !important;
@@ -308,10 +396,15 @@ export default function PortalAdminLayout({
           color: #f7f7f7 !important;
           border-color: #3a4250 !important;
         }
-        body.dark-version .list-group-item {
+        body.dark-version .list-group-item:not(.active) {
           background-color: #282e38 !important;
           color: #d0d5df !important;
           border-color: #3a4250 !important;
+        }
+        body.dark-version .list-group-item.active {
+          background-color: #5a5278 !important;
+          border-color: #5a5278 !important;
+          color: #ffffff !important;
         }
         body.dark-version .table,
         body.dark-version .table th,

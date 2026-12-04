@@ -76,8 +76,11 @@ import {
 import { getDefaultCurrency, getSiteSection } from "@/lib/data/site-data";
 import { DEFAULT_SITE_SECTIONS } from "@/lib/data/defaults";
 import {
+  broadcastHospitalNotification,
   broadcastSupportMessage,
+  broadcastUserNotification,
   makePusherBeamsUserId,
+  notifyAdminEvent,
   sendChunkedBeamsPush,
 } from "@/lib/realtime/pusher";
 import { getPublicAssetUrl, uploadFileToStorage } from "@/lib/storage/r2";
@@ -140,14 +143,28 @@ export async function GET(
   }
 
   if (resource === "dashboard") {
+    const defCur = await getDefaultCurrency();
+    const now = new Date();
+    const thisMonth = now.getMonth();
+    const thisYear = now.getFullYear();
+    const daysInMonth = new Date(thisYear, thisMonth + 1, 0).getDate();
+    const lastMonthDate = new Date(thisYear, thisMonth - 1, 1);
+
     const [
       usersAll,
       usersActive,
       usersUnverified,
       usersBanned,
+      hospitalsAll,
+      hospitalsActive,
+      hospitalsKycPending,
       doctorsAll,
       doctorsActive,
       bookings,
+      serviceBookings,
+      onlineWallets,
+      offlineWallets,
+      withdrawals,
       blogCatsAll,
       blogCatsActive,
       blogsAll,
@@ -161,11 +178,23 @@ export async function GET(
       User.countDocuments({ status: true, deleted_at: null }),
       User.countDocuments({ email_verified: false, deleted_at: null }),
       User.countDocuments({ status: false, deleted_at: null }),
+      Hospital.countDocuments({ deleted_at: null }),
+      Hospital.countDocuments({ status: true, deleted_at: null }),
+      Hospital.countDocuments({ kyc_verified: { $ne: GlobalConst.APPROVED }, deleted_at: null }),
       Doctor.countDocuments(),
       Doctor.countDocuments({ status: 1 }),
       DoctorBooking.find()
         .populate("doctor_id", "name")
+        .populate("hospital_id", "hospital_name")
         .sort({ createdAt: -1 })
+        .lean(),
+      ServiceBooking.find()
+        .select("price payable_price status createdAt hospital_id")
+        .lean(),
+      HospitalWallet.find(defCur._id ? { currency_id: defCur._id } : {}).select("balance").lean(),
+      HospitalOfflineWallet.find().select("balance").lean(),
+      Transaction.find({ type: PaymentGatewayConst.TYPEWITHDRAW })
+        .select("request_amount total_charge status createdAt")
         .lean(),
       BlogCategory.countDocuments(),
       BlogCategory.countDocuments({ status: true }),
@@ -177,29 +206,38 @@ export async function GET(
       AdminNotification.find().sort({ createdAt: -1 }).limit(15).lean(),
     ]);
 
-    const now = new Date();
-    const thisMonth = now.getMonth();
-    const thisYear = now.getFullYear();
-    const lastMonthDate = new Date(thisYear, thisMonth - 1, 1);
-
     let totalBookingMoney = 0;
     let thisMonthMoney = 0;
     let lastMonthMoney = 0;
     let totalProfit = 0;
     let thisMonthProfit = 0;
     let lastMonthProfit = 0;
+    let onlineBookingEarnings = 0;
+    let cashBookingEarnings = 0;
 
     const pendingMonthly = Array(12).fill(0);
     const completeMonthly = Array(12).fill(0);
+    const dailyCompleteData = Array(daysInMonth).fill(0);
+    const dailyPendingData = Array(daysInMonth).fill(0);
     let confirmedBookings = 0;
     let pendingBookings = 0;
 
     for (const b of bookings) {
       const dt = new Date(b.createdAt);
-      const amt = Number(b.payable_price || 0);
-      const chg = Number(b.total_charge || 0);
+      const isCanceled = b.status === PaymentGatewayConst.STATUS_REJECTED;
+      const amt = isCanceled ? 0 : Number(b.price || b.payable_price || 0);
+      const chg = isCanceled ? 0 : Number(b.total_charge || 0);
+
       totalBookingMoney += amt;
       totalProfit += chg;
+      if (!isCanceled) {
+        if (b.payment_method === GlobalConst.ONLINE_PAYMENT) {
+          onlineBookingEarnings += amt;
+        } else {
+          cashBookingEarnings += amt;
+        }
+      }
+
       if (dt.getFullYear() === thisYear && dt.getMonth() === thisMonth) {
         thisMonthMoney += amt;
         thisMonthProfit += chg;
@@ -213,28 +251,84 @@ export async function GET(
       if (b.status === PaymentGatewayConst.STATUS_SUCCESS) {
         confirmedBookings++;
         if (dt.getFullYear() === thisYear) completeMonthly[dt.getMonth()]++;
+        if (dt.getFullYear() === thisYear && dt.getMonth() === thisMonth) {
+          dailyCompleteData[dt.getDate() - 1]++;
+        }
       } else if (b.status === PaymentGatewayConst.STATUS_PENDING) {
         pendingBookings++;
         if (dt.getFullYear() === thisYear) pendingMonthly[dt.getMonth()]++;
+        if (dt.getFullYear() === thisYear && dt.getMonth() === thisMonth) {
+          dailyPendingData[dt.getDate() - 1]++;
+        }
       }
     }
 
-    const defCur = await getDefaultCurrency();
+    let homeServiceTotalMoney = 0;
+    let homeServiceCompleted = 0;
+    let homeServicePending = 0;
+    for (const s of serviceBookings) {
+      const isCanceled = s.status === PaymentGatewayConst.STATUS_REJECTED;
+      if (!isCanceled) {
+        homeServiceTotalMoney += Number(s.payable_price || s.price || 0);
+      }
+      if (s.status === PaymentGatewayConst.STATUS_SUCCESS) homeServiceCompleted++;
+      else if (s.status === PaymentGatewayConst.STATUS_PENDING) homeServicePending++;
+    }
+
+    const totalHospitalOnlineBalance = onlineWallets.reduce((s, w) => s + Number(w.balance || 0), 0);
+    const totalHospitalOfflineBalance = offlineWallets.reduce((s, w) => s + Number(w.balance || 0), 0);
+
+    let withdrawalsApprovedTotal = 0;
+    let withdrawalsPendingTotal = 0;
+    let withdrawalFeeProfit = 0;
+    for (const w of withdrawals) {
+      if (w.status === PaymentGatewayConst.STATUS_SUCCESS) {
+        withdrawalsApprovedTotal += Number(w.request_amount || 0);
+        withdrawalFeeProfit += Number(w.total_charge || 0);
+      } else if (w.status === PaymentGatewayConst.STATUS_PENDING) {
+        withdrawalsPendingTotal += Number(w.request_amount || 0);
+      }
+    }
+
     return apiSuccess("Admin dashboard loaded", {
       currency: defCur,
       kpis: {
         users: { total: usersAll, active: usersActive, unverified: usersUnverified, banned: usersBanned },
+        hospitals: { total: hospitalsAll, active: hospitalsActive, kycPending: hospitalsKycPending },
         doctors: { total: doctorsAll, active: doctorsActive, inactive: doctorsAll - doctorsActive },
         bookings: { total: bookings.length, confirmed: confirmedBookings, pending: pendingBookings },
+        homeServices: {
+          total: serviceBookings.length,
+          completed: homeServiceCompleted,
+          pending: homeServicePending,
+          money: homeServiceTotalMoney,
+        },
+        hospitalEarnings: {
+          onlineWalletTotal: totalHospitalOnlineBalance,
+          offlineWalletTotal: totalHospitalOfflineBalance,
+          onlineBookingsTotal: onlineBookingEarnings,
+          cashBookingsTotal: cashBookingEarnings,
+          homeServiceTotal: homeServiceTotalMoney,
+          withdrawalsApproved: withdrawalsApprovedTotal,
+          withdrawalsPending: withdrawalsPendingTotal,
+          withdrawalFeeProfit,
+        },
         blogCategories: { total: blogCatsAll, active: blogCatsActive, inactive: blogCatsAll - blogCatsActive },
         blogs: { total: blogsAll, active: blogsActive, inactive: blogsAll - blogsActive },
         tickets: { total: ticketsAll, active: ticketsActive, pending: ticketsPending },
         money: { total: totalBookingMoney, thisMonth: thisMonthMoney, lastMonth: lastMonthMoney },
-        profit: { total: totalProfit, thisMonth: thisMonthProfit, lastMonth: lastMonthProfit },
+        profit: {
+          total: totalProfit + withdrawalFeeProfit,
+          thisMonth: thisMonthProfit,
+          lastMonth: lastMonthProfit,
+        },
       },
       charts: {
         pendingMonthly,
         completeMonthly,
+        monthDays: Array.from({ length: daysInMonth }, (_, i) => `${thisYear}-${String(thisMonth + 1).padStart(2, "0")}-${String(i + 1).padStart(2, "0")}`),
+        dailyCompleteData,
+        dailyPendingData,
         userAnalytics: [usersActive, usersUnverified, usersBanned, usersAll],
       },
       latestBookings: bookings.slice(0, 10),
@@ -260,8 +354,24 @@ export async function GET(
   }
 
   if (resource === "booking-logs") {
+    const typeParam = req.nextUrl.searchParams.get("type");
     const statusParam = req.nextUrl.searchParams.get("status");
     const trxId = req.nextUrl.searchParams.get("trx_id");
+    if (typeParam === "home-service") {
+      const filter: Record<string, unknown> = {};
+      if (statusParam === "pending") filter.status = PaymentGatewayConst.STATUS_PENDING;
+      if (statusParam === "complete") filter.status = PaymentGatewayConst.STATUS_SUCCESS;
+      if (statusParam === "canceled") filter.status = PaymentGatewayConst.STATUS_REJECTED;
+      const [serviceLogs, defCur] = await Promise.all([
+        ServiceBooking.find(filter)
+          .populate("user_id", "firstname lastname email")
+          .populate("hospital_id", "hospital_name email")
+          .sort({ createdAt: -1 })
+          .lean(),
+        getDefaultCurrency(),
+      ]);
+      return apiSuccess("Home service logs loaded", { serviceLogs, currency: defCur });
+    }
     if (trxId) {
       const booking = await DoctorBooking.findOne({ trx_id: trxId })
         .populate("doctor_id", "name specialty fees contact address")
@@ -420,6 +530,9 @@ export async function GET(
         bookingsCount,
         serviceBookingsCount,
         withdrawTrxs,
+        allTransactions,
+        doctorBookingsList,
+        serviceBookingsList,
         supportTicketsCount,
       ] = await Promise.all([
         HospitalOfflineWallet.findOne({ hospital_id: hospital._id }).lean(),
@@ -434,15 +547,52 @@ export async function GET(
           hospital_id: hospital._id,
           type: PaymentGatewayConst.TYPEWITHDRAW,
         })
-          .select("request_amount status")
+          .select("request_amount total_charge status")
+          .lean(),
+        Transaction.find({ hospital_id: hospital._id })
+          .sort({ createdAt: -1 })
+          .limit(30)
+          .lean(),
+        DoctorBooking.find({ hospital_id: hospital._id })
+          .populate("doctor_id", "name")
+          .sort({ createdAt: -1 })
+          .limit(30)
+          .lean(),
+        ServiceBooking.find({ hospital_id: hospital._id })
+          .sort({ createdAt: -1 })
+          .limit(20)
           .lean(),
         UserSupportTicket.countDocuments({ hospital_id: hospital._id }),
       ]);
-      const onlineBalance = wallets.reduce((sum, w) => sum + Number(w.balance || 0), 0);
+
+      // Use strict default-currency wallet (NGN unless changed) instead of blindly summing disparate currencies
+      const defCurIdStr = defCur._id ? String(defCur._id) : "";
+      const defaultWallet = wallets.find((w) => {
+        const wc = w.currency_id as unknown as { _id?: unknown; code?: string } | null;
+        return (wc?._id && String(wc._id) === defCurIdStr) || wc?.code === defCur.code;
+      });
+      const onlineBalance = Number(defaultWallet?.balance ?? wallets[0]?.balance ?? 0);
       const offlineBalance = Number(offlineWallet?.balance || 0);
       const withdrawalsTotal = withdrawTrxs
         .filter((t) => t.status === PaymentGatewayConst.STATUS_SUCCESS)
         .reduce((sum, t) => sum + Number(t.request_amount || 0), 0);
+      const withdrawalsPending = withdrawTrxs
+        .filter((t) => t.status === PaymentGatewayConst.STATUS_PENDING)
+        .reduce((sum, t) => sum + Number(t.request_amount || 0), 0);
+
+      let doctorOnlineEarnings = 0;
+      let doctorCashEarnings = 0;
+      let platformFeesGenerated = 0;
+      for (const b of doctorBookingsList) {
+        if (b.status === PaymentGatewayConst.STATUS_REJECTED) continue;
+        platformFeesGenerated += Number(b.total_charge || 0);
+        if (b.payment_method === GlobalConst.ONLINE_PAYMENT) doctorOnlineEarnings += Number(b.price || 0);
+        else doctorCashEarnings += Number(b.price || 0);
+      }
+      const homeServiceEarnings = serviceBookingsList
+        .filter((s) => s.status !== PaymentGatewayConst.STATUS_REJECTED)
+        .reduce((sum, s) => sum + Number(s.payable_price || s.price || 0), 0);
+
       return apiSuccess("Hospital details loaded", {
         hospital: { ...hospital, image_url: getPublicAssetUrl(hospital.image, "hospital-profile") },
         lastLogin: loginLogs[0]?.createdAt || null,
@@ -450,6 +600,9 @@ export async function GET(
         offlineWallet,
         loginLogs,
         mailLogs,
+        transactions: allTransactions,
+        recentBookings: doctorBookingsList.slice(0, 15),
+        recentServiceBookings: serviceBookingsList.slice(0, 15),
         currency: defCur,
         kpis: {
           onlineBalance,
@@ -460,8 +613,13 @@ export async function GET(
           bookingsCount,
           serviceBookingsCount,
           withdrawalsTotal,
+          withdrawalsPending,
           withdrawalsCount: withdrawTrxs.length,
           supportTicketsCount,
+          doctorOnlineEarnings,
+          doctorCashEarnings,
+          homeServiceEarnings,
+          platformFeesGenerated,
         },
       });
     }
@@ -482,12 +640,90 @@ export async function GET(
         { full_mobile: { $regex: safeQ, $options: "i" } },
       ];
     }
-    const rawHospitals = await Hospital.find(filter).sort({ createdAt: -1 }).lean();
-    const hospitals = rawHospitals.map((h) => ({
-      ...h,
-      image_url: getPublicAssetUrl(h.image, "hospital-profile"),
-    }));
-    return apiSuccess("Hospitals loaded", { hospitals });
+    const defCur = await getDefaultCurrency();
+    const [rawHospitals, onlineWallets, offlineWallets, bookingAgg, serviceAgg, withdrawAgg, doctorAgg] =
+      await Promise.all([
+        Hospital.find(filter).sort({ createdAt: -1 }).lean(),
+        HospitalWallet.find(defCur._id ? { currency_id: defCur._id } : {})
+          .select("hospital_id balance")
+          .lean(),
+        HospitalOfflineWallet.find().select("hospital_id balance").lean(),
+        DoctorBooking.aggregate([
+          { $match: { status: { $ne: PaymentGatewayConst.STATUS_REJECTED } } },
+          {
+            $group: {
+              _id: "$hospital_id",
+              doctorEarnings: { $sum: "$price" },
+              platformFees: { $sum: "$total_charge" },
+              bookingsCount: { $sum: 1 },
+            },
+          },
+        ]),
+        ServiceBooking.aggregate([
+          { $match: { status: { $ne: PaymentGatewayConst.STATUS_REJECTED } } },
+          {
+            $group: {
+              _id: "$hospital_id",
+              homeServiceEarnings: { $sum: "$price" },
+              serviceCount: { $sum: 1 },
+            },
+          },
+        ]),
+        Transaction.aggregate([
+          { $match: { type: PaymentGatewayConst.TYPEWITHDRAW } },
+          {
+            $group: {
+              _id: { hospital_id: "$hospital_id", status: "$status" },
+              total: { $sum: "$request_amount" },
+            },
+          },
+        ]),
+        Doctor.aggregate([{ $group: { _id: "$hospital_id", count: { $sum: 1 } } }]),
+      ]);
+
+    const onlineMap = new Map(onlineWallets.map((w) => [String(w.hospital_id), Number(w.balance || 0)]));
+    const offlineMap = new Map(offlineWallets.map((w) => [String(w.hospital_id), Number(w.balance || 0)]));
+    const bMap = new Map(bookingAgg.map((b) => [String(b._id), b]));
+    const sMap = new Map(serviceAgg.map((s) => [String(s._id), s]));
+    const dMap = new Map(doctorAgg.map((d) => [String(d._id), Number(d.count || 0)]));
+    const wMap = new Map<string, { approved: number; pending: number }>();
+    for (const w of withdrawAgg) {
+      const hid = String(w._id?.hospital_id || "");
+      if (!hid) continue;
+      const entry = wMap.get(hid) || { approved: 0, pending: 0 };
+      if (w._id.status === PaymentGatewayConst.STATUS_SUCCESS) entry.approved += Number(w.total || 0);
+      if (w._id.status === PaymentGatewayConst.STATUS_PENDING) entry.pending += Number(w.total || 0);
+      wMap.set(hid, entry);
+    }
+
+    const hospitals = rawHospitals.map((h) => {
+      const hid = String(h._id);
+      const bk = bMap.get(hid);
+      const sv = sMap.get(hid);
+      const wd = wMap.get(hid) || { approved: 0, pending: 0 };
+      const onlineBal = onlineMap.get(hid) || 0;
+      const offlineBal = offlineMap.get(hid) || 0;
+      const docEarn = Number(bk?.doctorEarnings || 0);
+      const srvEarn = Number(sv?.homeServiceEarnings || 0);
+      return {
+        ...h,
+        image_url: getPublicAssetUrl(h.image, "hospital-profile"),
+        earnings: {
+          onlineBalance: onlineBal,
+          offlineBalance: offlineBal,
+          doctorEarnings: docEarn,
+          homeServiceEarnings: srvEarn,
+          totalGross: docEarn + srvEarn,
+          platformFees: Number(bk?.platformFees || 0),
+          bookingsCount: Number(bk?.bookingsCount || 0),
+          serviceCount: Number(sv?.serviceCount || 0),
+          doctorsCount: dMap.get(hid) || 0,
+          withdrawalsApproved: wd.approved,
+          withdrawalsPending: wd.pending,
+        },
+      };
+    });
+    return apiSuccess("Hospitals loaded", { hospitals, currency: defCur });
   }
 
   if (resource === "admins") {
@@ -737,8 +973,21 @@ export async function GET(
     if (status === "pending") filter.status = SupportTicketConst.PENDING;
     if (status === "active") filter.status = SupportTicketConst.ACTIVE;
     if (status === "solved") filter.status = SupportTicketConst.SOLVED;
-    const tickets = await UserSupportTicket.find(filter).sort({ updatedAt: -1 }).lean();
-    return apiSuccess("Support tickets loaded", { tickets });
+    const [tickets, pendingCount, activeCount, solvedCount, allCount] = await Promise.all([
+      UserSupportTicket.find(filter)
+        .populate("user_id", "username")
+        .populate("hospital_id", "username hospital_name")
+        .sort({ updatedAt: -1 })
+        .lean(),
+      UserSupportTicket.countDocuments({ status: SupportTicketConst.PENDING }),
+      UserSupportTicket.countDocuments({ status: SupportTicketConst.ACTIVE }),
+      UserSupportTicket.countDocuments({ status: SupportTicketConst.SOLVED }),
+      UserSupportTicket.countDocuments(),
+    ]);
+    return apiSuccess("Support tickets loaded", {
+      tickets,
+      counts: { pending: pendingCount, active: activeCount, solved: solvedCount, all: allCount },
+    });
   }
 
   if (resource === "server-info") {
@@ -763,12 +1012,33 @@ function revalidateAll() {
   revalidatePath("/", "layout");
 }
 
+const REVALIDATE_RESOURCES = new Set([
+  "currencies",
+  "trx-settings",
+  "web-settings",
+  "web-settings-assets",
+  "app-settings",
+  "onboard-screens",
+  "languages",
+  "maintenance",
+  "sections",
+  "blogs",
+  "setup-pages",
+  "extensions",
+  "useful-links",
+  "setup-kyc",
+  "payment-gateways",
+  "cookie",
+  "cache-clear",
+]);
+
 export async function POST(
   req: NextRequest,
   context: { params: Promise<{ resource: string }> }
 ) {
+  const { resource } = await context.params;
   const res = await handleAdminPost(req, context);
-  if (res.ok) {
+  if (res.ok && REVALIDATE_RESOURCES.has(resource)) {
     revalidateAll();
   }
   return res;
@@ -1186,7 +1456,6 @@ async function handleAdminPost(
   if (resource === "notifications-clear") {
     admin.notification_clear_at = new Date();
     await admin.save();
-    await AdminNotification.deleteMany({});
     return apiSuccess("Notifications cleared.");
   }
 
@@ -1208,6 +1477,19 @@ async function handleAdminPost(
       cur.status = true;
       cur.rate = 1;
       await cur.save();
+      const allHospitals = await Hospital.find({ deleted_at: null }).select("_id").lean();
+      if (allHospitals.length > 0) {
+        const existingWallets = await HospitalWallet.find({ currency_id: cur._id })
+          .select("hospital_id")
+          .lean();
+        const hasSet = new Set(existingWallets.map((w) => String(w.hospital_id)));
+        const missing = allHospitals
+          .filter((h) => !hasSet.has(String(h._id)))
+          .map((h) => ({ hospital_id: h._id, currency_id: cur._id, balance: 0, status: true }));
+        if (missing.length > 0) {
+          await HospitalWallet.insertMany(missing, { ordered: false }).catch(() => {});
+        }
+      }
       revalidatePath("/", "layout");
       return apiSuccess(`${cur.code} (${cur.symbol}) is now the default currency!`);
     }
@@ -1253,6 +1535,64 @@ async function handleAdminPost(
   }
 
   if (resource === "booking-logs") {
+    const op = String(body.op || "doctor-status");
+    if (op === "home-service-status") {
+      const trxId = String(body.trx_id || "");
+      const status = Number(body.status);
+      const allowedStatuses: number[] = [
+        PaymentGatewayConst.STATUS_SUCCESS,
+        PaymentGatewayConst.STATUS_PENDING,
+        PaymentGatewayConst.STATUS_REJECTED,
+      ];
+      if (!allowedStatuses.includes(status)) {
+        return apiError("Invalid home service status.", null, 422);
+      }
+      const existing = await ServiceBooking.findOne({ trx_id: trxId })
+        .populate("user_id", "email firstname")
+        .populate("hospital_id", "hospital_name");
+      if (!existing) return apiError("Home service booking not found.", null, 404);
+      const prevStatus = existing.status;
+      existing.status = status;
+      await existing.save();
+
+      if (
+        prevStatus !== PaymentGatewayConst.STATUS_SUCCESS &&
+        status === PaymentGatewayConst.STATUS_SUCCESS &&
+        existing.payment_method === GlobalConst.CASH_PAYMENT &&
+        existing.hospital_id
+      ) {
+        const hid = (existing.hospital_id as unknown as { _id?: unknown })?._id || existing.hospital_id;
+        await HospitalOfflineWallet.findOneAndUpdate(
+          { hospital_id: hid },
+          { $inc: { balance: existing.price } },
+          { upsert: true }
+        );
+      }
+      const statusLabel =
+        status === PaymentGatewayConst.STATUS_SUCCESS
+          ? "Completed"
+          : status === PaymentGatewayConst.STATUS_PENDING
+          ? "Pending"
+          : "Canceled";
+      if (existing.user_id) {
+        const uid = (existing.user_id as unknown as { _id?: unknown })?._id || existing.user_id;
+        await UserNotification.create({
+          user_id: uid,
+          message: {
+            title: `Home Service ${existing.trx_id} ${statusLabel}`,
+            date: existing.date,
+            success: statusLabel,
+          },
+        }).catch(() => {});
+        await broadcastUserNotification(String(uid), {
+          title: `Home Service #${existing.trx_id} ${statusLabel}`,
+          subtitle: `${existing.date}`,
+          href: "/user/service-booking",
+        });
+      }
+      return apiSuccess("Home service booking status updated!", { booking: existing });
+    }
+
     const trxId = String(body.trx_id || "");
     const status = Number(body.status);
     const allowedStatuses: number[] = [
@@ -1616,6 +1956,40 @@ async function handleAdminPost(
       const defCur = await getDefaultCurrency();
       try {
         const trx = await withTransaction(async (session) => {
+          const delta = type === "subtract" ? -amount : amount;
+          if (walletId === "offline") {
+            if (!targetHospital) throw new Error("Hospital not found.");
+            let offWallet = await HospitalOfflineWallet.findOne({ hospital_id: targetHospital._id }).session(session || null);
+            if (!offWallet) {
+              const [createdOff] = await HospitalOfflineWallet.create(
+                [{ hospital_id: targetHospital._id, balance: 0 }],
+                { session }
+              );
+              offWallet = createdOff;
+            }
+            if (offWallet.balance + delta < 0) {
+              throw new Error("Resulting offline wallet balance cannot be negative.");
+            }
+            offWallet.balance = Number((offWallet.balance + delta).toFixed(8));
+            await offWallet.save({ session });
+            const [created] = await Transaction.create(
+              [
+                {
+                  type: PaymentGatewayConst.TYPEADDSUBTRACTBALANCE,
+                  trx_id: generateTrxId("AB", 10),
+                  user_type: GlobalConst.ADMIN,
+                  hospital_id: targetHospital._id,
+                  request_amount: amount,
+                  request_currency: defCur.code,
+                  available_balance: offWallet.balance,
+                  remark: `${remark} (Offline Wallet)`,
+                  status: PaymentGatewayConst.STATUS_SUCCESS,
+                },
+              ],
+              { session }
+            );
+            return created;
+          }
           const wallet = await HospitalWallet.findOne({
             _id: walletId,
             ...(targetHospital ? { hospital_id: targetHospital._id } : {}),
@@ -1623,7 +1997,6 @@ async function handleAdminPost(
             .populate("currency_id")
             .session(session || null);
           if (!wallet) throw new Error("Hospital wallet not found.");
-          const delta = type === "subtract" ? -amount : amount;
           if (wallet.balance + delta < 0) throw new Error("Resulting wallet balance cannot be negative.");
           wallet.balance = Number((wallet.balance + delta).toFixed(8));
           await wallet.save({ session });
@@ -2350,8 +2723,11 @@ async function handleAdminPost(
       return apiSuccess("Automatic payment gateway updated!");
     }
     if (op === "create-manual") {
+      const defCur = await getDefaultCurrency();
       const name = String(body.name || "").trim();
-      const alias = slugify(`${name}-${body.currency_code || "usd"}-manual`, { lower: true, strict: true });
+      const gwCode = String(body.currency_code || defCur.code || "NGN").toUpperCase();
+      const gwSym = String(body.currency_symbol || defCur.symbol || "₦");
+      const alias = slugify(`${name}-${gwCode}-manual`, { lower: true, strict: true });
       const maxCode = await PaymentGateway.findOne().sort({ code: -1 }).lean();
       const gw = await PaymentGateway.create({
         slug: PaymentGatewayConst.MONEYOUT_SLUG,
@@ -2362,20 +2738,20 @@ async function handleAdminPost(
         alias,
         desc: String(body.desc || ""),
         input_fields: body.input_fields || [],
-        supported_currencies: [String(body.currency_code || "USD").toUpperCase()],
+        supported_currencies: [gwCode],
         status: true,
         last_edit_by: admin._id,
       });
       await PaymentGatewayCurrency.create({
         payment_gateway_id: gw._id,
-        name: `${name} ${String(body.currency_code || "USD").toUpperCase()}`,
+        name: `${name} ${gwCode}`,
         alias: `money-out-${alias}`,
-        currency_code: String(body.currency_code || "USD").toUpperCase(),
-        currency_symbol: String(body.currency_symbol || "$"),
+        currency_code: gwCode,
+        currency_symbol: gwSym,
         min_limit: Number(body.min_limit || 1),
-        max_limit: Number(body.max_limit || 10000),
-        fixed_charge: Number(body.fixed_charge || 1),
-        percent_charge: Number(body.percent_charge || 3),
+        max_limit: Number(body.max_limit || 1000000),
+        fixed_charge: Number(body.fixed_charge || 0),
+        percent_charge: Number(body.percent_charge || 0),
         rate: Number(body.rate || 1),
       });
       return apiSuccess("Manual payout gateway created!");
@@ -2424,13 +2800,32 @@ async function handleAdminPost(
     if (body.op === "send") {
       const title = String(body.title || "").trim();
       const messageBody = String(body.body || "").trim();
-      const users = await User.find({ status: true, deleted_at: null }).select("_id").lean();
-      const ids = users.map((u) => makePusherBeamsUserId("user", u._id.toString()));
+      const audience = String(body.audience || "all");
+      const [users, hospitals] = await Promise.all([
+        audience === "hospitals"
+          ? Promise.resolve([])
+          : User.find({ status: true, deleted_at: null }).select("_id").lean(),
+        audience === "users"
+          ? Promise.resolve([])
+          : Hospital.find({ status: true, deleted_at: null }).select("_id").lean(),
+      ]);
+      const ids = [
+        ...users.map((u) => makePusherBeamsUserId("user", u._id.toString())),
+        ...hospitals.map((h) => makePusherBeamsUserId("hospital", h._id.toString())),
+      ];
       const result = await sendChunkedBeamsPush({
         userIds: ids,
         title,
         body: messageBody,
       });
+      await Promise.all([
+        ...users.slice(0, 50).map((u) =>
+          broadcastUserNotification(u._id.toString(), { title, subtitle: messageBody })
+        ),
+        ...hospitals.slice(0, 50).map((h) =>
+          broadcastHospitalNotification(h._id.toString(), { title, subtitle: messageBody })
+        ),
+      ]);
       await PushNotificationRecord.create({
         user_ids: JSON.stringify(ids.slice(0, 50)),
         method: "pusher",
@@ -2441,7 +2836,7 @@ async function handleAdminPost(
       return apiSuccess(
         result.ok
           ? `Push notification sent across ${result.batches} batch(es)!`
-          : `Saved notification record (${result.error}).`
+          : `Live notification dispatched (${result.error}).`
       );
     }
   }
@@ -2501,7 +2896,36 @@ async function handleAdminPost(
     if (op === "solve") {
       ticket.status = SupportTicketConst.SOLVED;
       await ticket.save();
+      await broadcastSupportMessage(ticket.token, {
+        solved: true,
+        status: SupportTicketConst.SOLVED,
+        ticket: { token: ticket.token, status: SupportTicketConst.SOLVED },
+      });
+      if (ticket.user_id) {
+        await UserNotification.create({
+          user_id: ticket.user_id,
+          message: {
+            title: `Support Ticket #${ticket.token} Closed`,
+            success: "Your support ticket has been marked as solved.",
+          },
+        }).catch(() => {});
+        await broadcastUserNotification(ticket.user_id.toString(), {
+          title: `Support Ticket #${ticket.token} Solved`,
+          subtitle: ticket.subject,
+          href: `/user/support-ticket/${ticket.token}`,
+        });
+      }
+      if (ticket.hospital_id) {
+        await broadcastHospitalNotification(ticket.hospital_id.toString(), {
+          title: `Support Ticket #${ticket.token} Solved`,
+          subtitle: ticket.subject,
+          href: `/hospitals/support-ticket/${ticket.token}`,
+        });
+      }
       return apiSuccess("Support ticket marked as solved!");
+    }
+    if (ticket.status === SupportTicketConst.SOLVED) {
+      return apiError("This support ticket is already solved and closed.", null, 400);
     }
     const message = String(body.message || "").trim();
     if (!message) return apiError("Reply cannot be empty.", null, 422);
@@ -2521,6 +2945,27 @@ async function handleAdminPost(
       sender_type: "ADMIN",
       sender_image: getPublicAssetUrl(admin.image, "admin-profile"),
     });
+    if (ticket.user_id) {
+      await UserNotification.create({
+        user_id: ticket.user_id,
+        message: {
+          title: `Support Reply (#${ticket.token})`,
+          success: message.slice(0, 80),
+        },
+      }).catch(() => {});
+      await broadcastUserNotification(ticket.user_id.toString(), {
+        title: `New Support Reply (#${ticket.token})`,
+        subtitle: message.slice(0, 80),
+        href: `/user/support-ticket/${ticket.token}`,
+      });
+    }
+    if (ticket.hospital_id) {
+      await broadcastHospitalNotification(ticket.hospital_id.toString(), {
+        title: `New Support Reply (#${ticket.token})`,
+        subtitle: message.slice(0, 80),
+        href: `/hospitals/support-ticket/${ticket.token}`,
+      });
+    }
     if (ticket.email) {
       await sendEmail({
         to: ticket.email,

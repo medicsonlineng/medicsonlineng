@@ -19,10 +19,10 @@ import {
   verifyPassword,
 } from "@/lib/auth/helpers";
 import { clearSessionCookie } from "@/lib/auth/session";
-import { GlobalConst, SupportTicketConst } from "@/lib/constants";
+import { GlobalConst, PaymentGatewayConst, SupportTicketConst } from "@/lib/constants";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { getPublicAssetUrl, uploadFileToStorage } from "@/lib/storage/r2";
-import { broadcastSupportMessage } from "@/lib/realtime/pusher";
+import { broadcastSupportMessage, notifyAdminEvent } from "@/lib/realtime/pusher";
 
 export async function GET(
   req: NextRequest,
@@ -50,14 +50,34 @@ export async function GET(
     const cashCount = bookings.filter((b) => b.type === GlobalConst.CASH_PAYMENT).length;
     const totalAmount = bookings.reduce((s, b) => s + Number(b.payable_price || 0), 0);
 
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth();
+    const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+    const monthDays = Array.from({ length: daysInMonth }, (_, i) => {
+      const m = String(currentMonth + 1).padStart(2, "0");
+      const d = String(i + 1).padStart(2, "0");
+      return `${currentYear}-${m}-${d}`;
+    });
+    const completeData = Array(daysInMonth).fill(0);
     const monthly = Array(12).fill(0);
-    const currentYear = new Date().getFullYear();
     for (const b of bookings) {
       const dt = new Date(b.createdAt);
       if (dt.getFullYear() === currentYear) {
         monthly[dt.getMonth()] += Number(b.payable_price || 0);
+        if (dt.getMonth() === currentMonth && b.status === PaymentGatewayConst.STATUS_SUCCESS) {
+          completeData[dt.getDate() - 1] += 1;
+        }
       }
     }
+
+    const enrichedBookings = bookings.slice(0, 6).map((b) => {
+      const docObj = b.doctor_id as { name?: string; image?: string; specialty?: string; fees?: number } | null;
+      return {
+        ...b,
+        doctor_image_url: getPublicAssetUrl(docObj?.image, "doctor"),
+      };
+    });
 
     const defCur = await getDefaultCurrency();
     return apiSuccess("Dashboard loaded", {
@@ -70,7 +90,11 @@ export async function GET(
         serviceCount,
       },
       monthly,
-      recentBookings: bookings.slice(0, 6),
+      chart: {
+        monthDays,
+        completeData,
+      },
+      recentBookings: enrichedBookings,
       notifications,
     });
   }
@@ -328,6 +352,14 @@ export async function POST(
       status: SupportTicketConst.PENDING,
       attachments,
     });
+    await notifyAdminEvent({
+      type: "SUPPORT_TICKET",
+      kind: "ticket",
+      title: `New User Support Ticket (#${token})`,
+      subtitle: subject,
+      image: getPublicAssetUrl(user.image, "user-profile"),
+      href: `/admin/support-ticket/${token}`,
+    });
     return apiSuccess("Support ticket created!", {
       ticket,
       redirect: `/user/support-ticket/${token}`,
@@ -354,6 +386,15 @@ export async function POST(
     await broadcastSupportMessage(ticket.token, {
       chat,
       sender_type: "USER",
+      sender_image: getPublicAssetUrl(user.image, "user-profile"),
+    });
+    await notifyAdminEvent({
+      type: "SUPPORT_REPLY",
+      kind: "ticket",
+      title: `User Reply on Ticket #${ticket.token}`,
+      subtitle: message.slice(0, 80),
+      image: getPublicAssetUrl(user.image, "user-profile"),
+      href: `/admin/support-ticket/${ticket.token}`,
     });
     return apiSuccess("Message sent.", { chat });
   }

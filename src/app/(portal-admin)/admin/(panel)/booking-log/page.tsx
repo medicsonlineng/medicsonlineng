@@ -41,6 +41,10 @@ interface BookingLog {
       age_type?: string;
       visit_type?: string;
       message?: string;
+      address?: string;
+      shift?: string;
+      time?: string;
+      investigations?: Array<{ name?: string; price?: number }>;
     };
   };
 }
@@ -49,16 +53,22 @@ const PAGE_SIZE = 20;
 
 function AdminBookingLogInner() {
   const searchParams = useSearchParams();
+  const typeParam = searchParams.get("type");
   const statusParam = searchParams.get("status");
   const trxParam = searchParams.get("trx");
+  const initialMode: "doctor" | "home-service" = typeParam === "home-service" ? "home-service" : "doctor";
   const initialTab =
     statusParam === "pending" || statusParam === "complete" || statusParam === "canceled"
       ? statusParam
       : "all";
+
+  const [mode, setMode] = useState<"doctor" | "home-service">(initialMode);
   const [tab, setTab] = useState<"all" | "pending" | "complete" | "canceled">(initialTab);
   const [logs, setLogs] = useState<BookingLog[]>([]);
+  const [serviceLogs, setServiceLogs] = useState<BookingLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<BookingLog | null>(null);
+  const [selectedService, setSelectedService] = useState<BookingLog | null>(null);
   const [curSymbol, setCurSymbol] = useState("₦");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -70,24 +80,38 @@ function AdminBookingLogInner() {
   const [sendingRx, setSendingRx] = useState(false);
 
   useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
+
+  useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
 
-  const load = async (t = tab) => {
+  const load = async (t = tab, m = mode) => {
     setLoading(true);
     try {
-      const qs = t === "all" ? "" : `?status=${t}`;
+      const params = new URLSearchParams();
+      if (t !== "all") params.set("status", t);
+      if (m === "home-service") params.set("type", "home-service");
+      const qs = params.toString() ? `?${params.toString()}` : "";
       const r = await fetch(`/api/admin/booking-logs${qs}`);
       const j = await r.json();
-      const list: BookingLog[] = j?.data?.logs || [];
-      setLogs(list);
       if (j?.data?.currency?.symbol) setCurSymbol(j.data.currency.symbol);
-      setSelected((prev) => (prev ? list.find((item) => item.trx_id === prev.trx_id) || prev : null));
-      if (trxParam) {
-        const hit = list.find((item) => item.trx_id === trxParam);
-        if (hit) {
-          setSelected(hit);
-          setRxNotes(hit.prescription?.notes || "");
+
+      if (m === "home-service") {
+        const list: BookingLog[] = j?.data?.serviceLogs || [];
+        setServiceLogs(list);
+        setSelectedService((prev) => (prev ? list.find((item) => item.trx_id === prev.trx_id) || prev : null));
+      } else {
+        const list: BookingLog[] = j?.data?.logs || [];
+        setLogs(list);
+        setSelected((prev) => (prev ? list.find((item) => item.trx_id === prev.trx_id) || prev : null));
+        if (trxParam) {
+          const hit = list.find((item) => item.trx_id === trxParam);
+          if (hit) {
+            setSelected(hit);
+            setRxNotes(hit.prescription?.notes || "");
+          }
         }
       }
     } finally {
@@ -96,10 +120,10 @@ function AdminBookingLogInner() {
   };
 
   useEffect(() => {
-    load(tab);
+    load(tab, mode);
     setPage(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab]);
+  }, [tab, mode]);
 
   const openDetails = (l: BookingLog) => {
     setSelected(l);
@@ -107,19 +131,27 @@ function AdminBookingLogInner() {
     setRxFile(null);
   };
 
-  const updateStatus = async (trxId: string, status: number) => {
+  const updateStatus = async (trxId: string, status: number, isHomeService = false) => {
     setUpdating(true);
     try {
       const res = await fetch("/api/admin/booking-logs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ trx_id: trxId, status }),
+        body: JSON.stringify(
+          isHomeService
+            ? { op: "home-service-status", trx_id: trxId, status }
+            : { trx_id: trxId, status }
+        ),
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok) {
-        toast.success("Booking status updated & patient notified!");
-        setSelected((prev) => (prev ? { ...prev, status } : null));
-        load(tab);
+        toast.success(json?.message?.success?.[0] || "Booking status updated!");
+        if (isHomeService) {
+          setSelectedService((prev) => (prev ? { ...prev, status } : null));
+        } else {
+          setSelected((prev) => (prev ? { ...prev, status } : null));
+        }
+        load(tab, mode);
       } else {
         toast.error(json?.message?.error?.[0] || "Failed to update status.");
       }
@@ -149,13 +181,14 @@ function AdminBookingLogInner() {
       }
       toast.success(json?.message?.success?.[0] || "Prescription shared!");
       setRxFile(null);
-      await load(tab);
+      await load(tab, mode);
     } finally {
       setSendingRx(false);
     }
   };
 
-  const filtered = logs.filter((l) => {
+  const activeList = mode === "home-service" ? serviceLogs : logs;
+  const filtered = activeList.filter((l) => {
     if (!search.trim()) return true;
     const q = search.trim().toLowerCase();
     const hay = [
@@ -182,13 +215,34 @@ function AdminBookingLogInner() {
     <div>
       <div className="table-area">
         <div className="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-          <h5 className="title mb-0">Doctor Booking Logs</h5>
+          <div className="d-flex align-items-center gap-2 flex-wrap">
+            <h5 className="title mb-0">
+              {mode === "home-service" ? "Home Service Booking Logs" : "Doctor Booking Logs"}
+            </h5>
+            <div className="btn-group">
+              <button
+                type="button"
+                className={`btn btn-sm ${mode === "doctor" ? "btn--primary" : "btn-outline-primary"}`}
+                onClick={() => setMode("doctor")}
+              >
+                Doctor Bookings
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${mode === "home-service" ? "btn--primary" : "btn-outline-primary"}`}
+                onClick={() => setMode("home-service")}
+              >
+                Home Service Bookings
+              </button>
+            </div>
+          </div>
+
           <div className="d-flex flex-wrap align-items-center gap-2">
             <input
               type="text"
               className="form--control"
               style={{ maxWidth: "240px", height: "34px" }}
-              placeholder="Search ID, patient, doctor..."
+              placeholder="Search ID, patient, hospital..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -215,7 +269,7 @@ function AdminBookingLogInner() {
             <thead>
               <tr>
                 <th>Booking ID</th>
-                <th>Doctor</th>
+                <th>{mode === "home-service" ? "Hospital" : "Doctor"}</th>
                 <th>Patient</th>
                 <th>Email</th>
                 <th>Phone</th>
@@ -231,7 +285,7 @@ function AdminBookingLogInner() {
               {loading ? (
                 <tr>
                   <td colSpan={11} className="text-center py-4 text-muted">
-                    Loading booking logs...
+                    Loading logs...
                   </td>
                 </tr>
               ) : pageItems.length === 0 ? (
@@ -246,14 +300,18 @@ function AdminBookingLogInner() {
                   return (
                     <tr key={l._id}>
                       <td>{l.trx_id}</td>
-                      <td>{l.doctor_id?.name || "N/A"}</td>
+                      <td>
+                        {mode === "home-service"
+                          ? l.hospital_id?.hospital_name || "N/A"
+                          : l.doctor_id?.name || "N/A"}
+                      </td>
                       <td>{l.booking_data?.data?.name || l.user_id?.firstname || "N/A"}</td>
                       <td>{l.booking_data?.data?.email || l.user_id?.email || "N/A"}</td>
                       <td>{l.booking_data?.data?.number || "N/A"}</td>
                       <td>{l.date}</td>
                       <td>
                         {curSymbol}
-                        {Number(l.payable_price).toFixed(2)}
+                        {Number(l.payable_price || l.price || 0).toFixed(2)}
                       </td>
                       <td className="text-capitalize">{l.payment_method}</td>
                       <td>
@@ -264,14 +322,14 @@ function AdminBookingLogInner() {
                           </span>
                         )}
                       </td>
-                      <td>
-                        {l.createdAt ? new Date(l.createdAt).toLocaleString() : "-"}
-                      </td>
+                      <td>{l.createdAt ? new Date(l.createdAt).toLocaleString() : "-"}</td>
                       <td>
                         <button
                           type="button"
                           className="btn btn-sm btn--base"
-                          onClick={() => openDetails(l)}
+                          onClick={() =>
+                            mode === "home-service" ? setSelectedService(l) : openDetails(l)
+                          }
                         >
                           <i className="las la-info-circle" />
                         </button>
@@ -311,10 +369,11 @@ function AdminBookingLogInner() {
         )}
       </div>
 
+      {/* Doctor Booking Modal */}
       <AdminModal
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
-        title={selected ? `Booking Details — ${selected.trx_id}` : ""}
+        title={selected ? `Doctor Booking Details — ${selected.trx_id}` : ""}
         size="xl"
       >
         {selected && (
@@ -337,7 +396,7 @@ function AdminBookingLogInner() {
                 </p>
               </div>
               <div className="col-md-4 transaction-area p-3 rounded border">
-                <h6 className="fw-bold mb-2">Hospital, Doctor & Schedule</h6>
+                <h6 className="fw-bold mb-2">Hospital, Doctor &amp; Schedule</h6>
                 <p className="mb-1 small">
                   Hospital: {selected.hospital_id?.hospital_name || "N/A"}
                 </p>
@@ -353,7 +412,7 @@ function AdminBookingLogInner() {
                 </p>
               </div>
               <div className="col-md-4 transaction-area p-3 rounded border">
-                <h6 className="fw-bold mb-2">Payment & Status</h6>
+                <h6 className="fw-bold mb-2">Payment &amp; Status</h6>
                 <p className="mb-1 small">
                   Doctor Fee: {curSymbol}
                   {Number(selected.price).toFixed(2)}
@@ -453,6 +512,89 @@ function AdminBookingLogInner() {
                   {sendingRx ? "Sharing..." : "Share Prescription & Notify Patient"}
                 </button>
               </form>
+            </div>
+          </div>
+        )}
+      </AdminModal>
+
+      {/* Home Service Booking Details Modal */}
+      <AdminModal
+        open={Boolean(selectedService)}
+        onClose={() => setSelectedService(null)}
+        title={selectedService ? `Home Service Details — ${selectedService.trx_id}` : ""}
+        size="lg"
+      >
+        {selectedService && (
+          <div>
+            <div className="row g-3 mb-3">
+              <div className="col-md-6 p-3 rounded border">
+                <h6 className="fw-bold mb-2">Patient &amp; Location</h6>
+                <p className="mb-1 small">Name: {selectedService.booking_data?.data?.name || "N/A"}</p>
+                <p className="mb-1 small">Email: {selectedService.booking_data?.data?.email || selectedService.user_id?.email || "N/A"}</p>
+                <p className="mb-1 small">Mobile: {selectedService.booking_data?.data?.number || "N/A"}</p>
+                <p className="mb-1 small">
+                  Age / Gender: {selectedService.booking_data?.data?.age || "N/A"}{" "}
+                  {selectedService.booking_data?.data?.age_type || ""} /{" "}
+                  {selectedService.booking_data?.data?.gender || "N/A"}
+                </p>
+                <p className="mb-0 small">Address: {selectedService.booking_data?.data?.address || "N/A"}</p>
+              </div>
+              <div className="col-md-6 p-3 rounded border">
+                <h6 className="fw-bold mb-2">Hospital, Schedule &amp; Payment</h6>
+                <p className="mb-1 small">Hospital: {selectedService.hospital_id?.hospital_name || "N/A"}</p>
+                <p className="mb-1 small">Date: {selectedService.date}</p>
+                <p className="mb-1 small text-capitalize">
+                  Shift / Time: {selectedService.booking_data?.data?.shift || "-"} {selectedService.booking_data?.data?.time || ""}
+                </p>
+                <p className="mb-1 small fw-bold">
+                  Payable: {curSymbol}{Number(selectedService.payable_price || selectedService.price || 0).toFixed(2)} (Cash)
+                </p>
+                <p className="mb-0 small">
+                  Status: <span className={getBookingStatusInfo(selectedService.status).class}>{getBookingStatusInfo(selectedService.status).value}</span>
+                </p>
+              </div>
+              <div className="col-12 p-3 rounded border">
+                <h6 className="fw-bold mb-2">Requested Home Investigations</h6>
+                <div className="d-flex flex-wrap gap-2">
+                  {(selectedService.booking_data?.data?.investigations || []).map((inv, idx) => (
+                    <span key={idx} className="badge bg-info text-dark p-2">
+                      {inv.name} — {curSymbol}{Number(inv.price || 0).toFixed(2)}
+                    </span>
+                  ))}
+                </div>
+                {(selectedService.booking_data?.data?.message || selectedService.message) && (
+                  <p className="small text-muted mt-2 mb-0">
+                    Note: {selectedService.booking_data?.data?.message || selectedService.message}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="d-flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn btn-sm btn--success"
+                disabled={updating}
+                onClick={() => updateStatus(selectedService.trx_id, PaymentGatewayConst.STATUS_SUCCESS, true)}
+              >
+                Mark Complete (Credit Offline Wallet)
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn--warning"
+                disabled={updating}
+                onClick={() => updateStatus(selectedService.trx_id, PaymentGatewayConst.STATUS_PENDING, true)}
+              >
+                Mark Pending
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn--danger"
+                disabled={updating}
+                onClick={() => updateStatus(selectedService.trx_id, PaymentGatewayConst.STATUS_REJECTED, true)}
+              >
+                Mark Canceled
+              </button>
             </div>
           </div>
         )}

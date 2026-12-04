@@ -9,6 +9,20 @@ import ConfirmModal from "@/components/shared/ConfirmModal";
 import AdminModal from "@/components/admin/AdminModal";
 import RichTextEditor from "@/components/admin/RichTextEditor";
 
+interface HospitalEarningsSummary {
+  onlineBalance: number;
+  offlineBalance: number;
+  doctorEarnings: number;
+  homeServiceEarnings: number;
+  totalGross: number;
+  platformFees: number;
+  bookingsCount: number;
+  serviceCount: number;
+  doctorsCount: number;
+  withdrawalsApproved: number;
+  withdrawalsPending: number;
+}
+
 interface HospitalRow {
   _id: string;
   hospital_name: string;
@@ -29,6 +43,7 @@ interface HospitalRow {
     data?: Array<{ type: string; label: string; value?: string | string[] }>;
     reject_reason?: string;
   };
+  earnings?: HospitalEarningsSummary;
 }
 
 interface WalletRow {
@@ -65,8 +80,13 @@ interface HospitalKpis {
   bookingsCount: number;
   serviceBookingsCount: number;
   withdrawalsTotal: number;
+  withdrawalsPending?: number;
   withdrawalsCount: number;
   supportTicketsCount: number;
+  doctorOnlineEarnings?: number;
+  doctorCashEarnings?: number;
+  homeServiceEarnings?: number;
+  platformFeesGenerated?: number;
 }
 
 interface CountryOpt {
@@ -90,13 +110,19 @@ function AdminHospitalsInner() {
     tabParam === "email-unverified" ||
     tabParam === "kyc-unverified" ||
     tabParam === "banned" ||
-    tabParam === "email-to-hospitals"
+    tabParam === "earnings"
       ? tabParam
+      : tabParam === "email-to-hospitals" || tabParam === "email-hospitals"
+      ? "email-to-hospitals"
       : "all";
 
   const [tab, setTab] = useState<
-    "all" | "active" | "email-unverified" | "kyc-unverified" | "banned" | "email-to-hospitals"
+    "all" | "active" | "email-unverified" | "kyc-unverified" | "banned" | "earnings" | "email-to-hospitals"
   >(initialTab);
+  const [ledgerTab, setLedgerTab] = useState<"transactions" | "bookings" | "services">("transactions");
+  const [detailTransactions, setDetailTransactions] = useState<Array<{ _id: string; trx_id: string; type: string; request_amount: number; request_currency: string; available_balance?: number; remark?: string; status: number; createdAt: string }>>([]);
+  const [detailBookings, setDetailBookings] = useState<Array<{ _id: string; trx_id: string; date: string; price: number; total_charge: number; payment_method: string; status: number; doctor_id?: { name?: string } }>>([]);
+  const [detailServices, setDetailServices] = useState<Array<{ _id: string; trx_id: string; date: string; price: number; status: number }>>([]);
   const [q, setQ] = useState("");
   const [hospitals, setHospitals] = useState<HospitalRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -158,6 +184,7 @@ function AdminHospitalsInner() {
     try {
       const r = await fetch(`/api/admin/hospitals?tab=${activeTab}&q=${encodeURIComponent(query)}`);
       const j = await r.json();
+      if (j?.data?.currency?.symbol) setCurSymbol(j.data.currency.symbol);
       setHospitals(j?.data?.hospitals || []);
       setPage(1);
     } finally {
@@ -184,9 +211,12 @@ function AdminHospitalsInner() {
       if (json.data.currency?.symbol) setCurSymbol(json.data.currency.symbol);
       const ws: WalletRow[] = json.data.wallets || [];
       setWallets(ws);
-      setWalletId(ws[0]?._id || "");
+      setWalletId(ws[0]?._id || "offline");
       setLoginLogs(json.data.loginLogs || []);
       setMailLogs(json.data.mailLogs || []);
+      setDetailTransactions(json.data.transactions || []);
+      setDetailBookings(json.data.recentBookings || []);
+      setDetailServices(json.data.recentServiceBookings || []);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
@@ -812,6 +842,107 @@ function AdminHospitalsInner() {
               </div>
             )}
           </div>
+
+          {/* Hospital Earnings & Activity Ledger */}
+          <div className="custom-card p-4 bg-white rounded">
+            <div className="d-flex flex-wrap justify-content-between align-items-center mb-3 pb-2 border-bottom gap-2">
+              <div>
+                <h5 className="mb-1">Hospital Earnings Breakdown &amp; Ledger</h5>
+                <div className="d-flex flex-wrap gap-3 small text-muted">
+                  <span>Doctor Online: <strong>{curSymbol}{Number(kpis?.doctorOnlineEarnings || 0).toFixed(2)}</strong></span>
+                  <span>Doctor Cash: <strong>{curSymbol}{Number(kpis?.doctorCashEarnings || 0).toFixed(2)}</strong></span>
+                  <span>Home Service: <strong>{curSymbol}{Number(kpis?.homeServiceEarnings || 0).toFixed(2)}</strong></span>
+                  <span>Platform Fees: <strong>{curSymbol}{Number(kpis?.platformFeesGenerated || 0).toFixed(2)}</strong></span>
+                </div>
+              </div>
+              <div className="btn-group">
+                {([
+                  ["transactions", `Wallet & Payouts (${detailTransactions.length})`],
+                  ["bookings", `Doctor Bookings (${detailBookings.length})`],
+                  ["services", `Home Services (${detailServices.length})`],
+                ] as const).map(([tk, tl]) => (
+                  <button
+                    key={tk}
+                    type="button"
+                    className={`btn btn-sm ${ledgerTab === tk ? "btn--base text-white" : "btn-outline-secondary"}`}
+                    onClick={() => setLedgerTab(tk)}
+                  >
+                    {tl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {ledgerTab === "transactions" && (
+              <div className="table-responsive">
+                <table className="custom-table">
+                  <thead>
+                    <tr><th>TRX ID</th><th>Type</th><th>Amount</th><th>Balance After</th><th>Remark</th><th>Date</th></tr>
+                  </thead>
+                  <tbody>
+                    {detailTransactions.length === 0 ? (
+                      <tr><td colSpan={6} className="text-center py-3 text-muted">No wallet transactions yet.</td></tr>
+                    ) : detailTransactions.map((tr) => (
+                      <tr key={tr._id}>
+                        <td>{tr.trx_id}</td>
+                        <td>{tr.type}</td>
+                        <td>{Number(tr.request_amount).toFixed(2)} {tr.request_currency}</td>
+                        <td>{tr.available_balance !== undefined ? `${Number(tr.available_balance).toFixed(2)} ${tr.request_currency}` : "-"}</td>
+                        <td>{tr.remark || "-"}</td>
+                        <td>{new Date(tr.createdAt).toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {ledgerTab === "bookings" && (
+              <div className="table-responsive">
+                <table className="custom-table">
+                  <thead>
+                    <tr><th>Booking ID</th><th>Doctor</th><th>Date</th><th>Hospital Fee</th><th>Platform Charge</th><th>Method</th></tr>
+                  </thead>
+                  <tbody>
+                    {detailBookings.length === 0 ? (
+                      <tr><td colSpan={6} className="text-center py-3 text-muted">No doctor bookings yet.</td></tr>
+                    ) : detailBookings.map((b) => (
+                      <tr key={b._id}>
+                        <td>{b.trx_id}</td>
+                        <td>{b.doctor_id?.name || "N/A"}</td>
+                        <td>{b.date}</td>
+                        <td>{curSymbol}{Number(b.price).toFixed(2)}</td>
+                        <td>{curSymbol}{Number(b.total_charge || 0).toFixed(2)}</td>
+                        <td className="text-capitalize">{b.payment_method}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {ledgerTab === "services" && (
+              <div className="table-responsive">
+                <table className="custom-table">
+                  <thead>
+                    <tr><th>Booking ID</th><th>Date</th><th>Price</th><th>Status</th></tr>
+                  </thead>
+                  <tbody>
+                    {detailServices.length === 0 ? (
+                      <tr><td colSpan={4} className="text-center py-3 text-muted">No home service requests yet.</td></tr>
+                    ) : detailServices.map((s) => (
+                      <tr key={s._id}>
+                        <td>{s.trx_id}</td>
+                        <td>{s.date}</td>
+                        <td>{curSymbol}{Number(s.price).toFixed(2)}</td>
+                        <td>{s.status === 1 ? "Completed" : s.status === 2 ? "Pending" : "Canceled"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -825,6 +956,7 @@ function AdminHospitalsInner() {
               ["active", "Active"],
               ["email-unverified", "Email Unverified"],
               ["kyc-unverified", "KYC Unverified"],
+              ["earnings", "Hospital Earnings"],
               ["banned", "Banned"],
               ["email-to-hospitals", "Email to Hospitals"],
             ] as const).map(([key, label]) => (
@@ -903,32 +1035,75 @@ function AdminHospitalsInner() {
             <div className="table-responsive">
               <table className="custom-table">
                 <thead>
-                  <tr>
-                    <th>Avatar</th>
-                    <th>Hospital / Username</th>
-                    <th>Email</th>
-                    <th>Phone</th>
-                    <th>KYC</th>
-                    <th>Status</th>
-                    <th>Action</th>
-                  </tr>
+                  {tab === "earnings" ? (
+                    <tr>
+                      <th>Hospital</th>
+                      <th>Doctors</th>
+                      <th>Online Wallet</th>
+                      <th>Offline Wallet</th>
+                      <th>Doctor Earnings</th>
+                      <th>Home Svc Earnings</th>
+                      <th>Platform Fees</th>
+                      <th>Payouts (Paid)</th>
+                      <th>Action</th>
+                    </tr>
+                  ) : (
+                    <tr>
+                      <th>Avatar</th>
+                      <th>Hospital / Username</th>
+                      <th>Email</th>
+                      <th>Phone</th>
+                      <th>Online / Offline Wallet</th>
+                      <th>KYC</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  )}
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={7} className="text-center py-4 text-muted">
+                      <td colSpan={tab === "earnings" ? 9 : 8} className="text-center py-4 text-muted">
                         Loading hospitals...
                       </td>
                     </tr>
                   ) : pageHospitals.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="text-center py-4">
+                      <td colSpan={tab === "earnings" ? 9 : 8} className="text-center py-4">
                         No hospitals found.
                       </td>
                     </tr>
                   ) : (
                     pageHospitals.map((h) => {
                       const kyc = getKycStatusInfo(h.kyc_verified);
+                      const e = h.earnings;
+                      if (tab === "earnings") {
+                        return (
+                          <tr key={h._id}>
+                            <td>
+                              <div className="fw-semibold">{h.hospital_name}</div>
+                              <small className="text-muted">@{h.username}</small>
+                            </td>
+                            <td>{e?.doctorsCount ?? 0}</td>
+                            <td className="fw-semibold">{curSymbol}{Number(e?.onlineBalance || 0).toFixed(2)}</td>
+                            <td className="fw-semibold">{curSymbol}{Number(e?.offlineBalance || 0).toFixed(2)}</td>
+                            <td>{curSymbol}{Number(e?.doctorEarnings || 0).toFixed(2)} ({e?.bookingsCount ?? 0})</td>
+                            <td>{curSymbol}{Number(e?.homeServiceEarnings || 0).toFixed(2)} ({e?.serviceCount ?? 0})</td>
+                            <td>{curSymbol}{Number(e?.platformFees || 0).toFixed(2)}</td>
+                            <td>{curSymbol}{Number(e?.withdrawalsApproved || 0).toFixed(2)}</td>
+                            <td>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn--base"
+                                title="Inspect Earnings & Wallet"
+                                onClick={() => inspect(h.username)}
+                              >
+                                <i className="las la-chart-bar me-1" /> Ledger
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      }
                       return (
                         <tr key={h._id}>
                           <td>
@@ -944,6 +1119,14 @@ function AdminHospitalsInner() {
                           </td>
                           <td>{h.email}</td>
                           <td>{h.full_mobile || h.mobile || "-"}</td>
+                          <td>
+                            <div className="small">
+                              Online: <strong>{curSymbol}{Number(e?.onlineBalance || 0).toFixed(2)}</strong>
+                            </div>
+                            <div className="small text-muted">
+                              Offline: {curSymbol}{Number(e?.offlineBalance || 0).toFixed(2)}
+                            </div>
+                          </td>
                           <td>
                             <span className={kyc.class}>{kyc.value}</span>
                           </td>
@@ -1046,9 +1229,12 @@ function AdminHospitalsInner() {
             >
               {wallets.map((w) => (
                 <option key={w._id} value={w._id}>
-                  {w.currency_id?.code || "NGN"} (Balance: {Number(w.balance).toFixed(2)})
+                  Online Wallet ({w.currency_id?.code || "NGN"}) — Balance: {Number(w.balance).toFixed(2)}
                 </option>
               ))}
+              <option value="offline">
+                Offline Cash Wallet ({curSymbol}) — Balance: {Number(kpis?.offlineBalance || 0).toFixed(2)}
+              </option>
             </select>
           </div>
           <div className="col-12">

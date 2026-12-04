@@ -393,6 +393,18 @@ export async function getSignedPrivateUploadUrl(
  * 2) Local public/ fallback for seeded or dev images
  * 3) Default placeholder images matching Laravel's get_image()
  */
+const _publicAssetExistsCache = new Map<string, boolean>();
+
+function hasLocalPublicAsset(absPath: string): boolean {
+  const cached = _publicAssetExistsCache.get(absPath);
+  if (cached !== undefined) return cached;
+  const exists = fs.existsSync(absPath);
+  if (_publicAssetExistsCache.size < 2000) {
+    _publicAssetExistsCache.set(absPath, exists);
+  }
+  return exists;
+}
+
 export function getPublicAssetUrl(
   value: string | null | undefined,
   category: StorageCategory | "default" | "profile-default" = "default"
@@ -420,10 +432,8 @@ export function getPublicAssetUrl(
       ? value.slice(cfg.prefix.length + 1)
       : value;
     const localPublicPath = path.join(process.cwd(), "public", cfg.localFallbackDir, cleanFilename);
-    if (!value.includes("/") || fs.existsSync(localPublicPath)) {
-      if (fs.existsSync(localPublicPath)) {
-        return `/${cfg.localFallbackDir}/${cleanFilename}`;
-      }
+    if (hasLocalPublicAsset(localPublicPath)) {
+      return `/${cfg.localFallbackDir}/${cleanFilename}`;
     }
     const r2PublicBase = process.env.R2_PUBLIC_URL?.replace(/\/+$/, "");
     if (r2PublicBase && isR2Configured()) {
