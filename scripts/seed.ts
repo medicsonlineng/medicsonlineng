@@ -205,7 +205,7 @@ async function seed() {
       symbol: "$",
       type: "FIAT",
       flag: "1e4551f9-2216-4fcc-83b3-3a9b85c5c379.webp",
-      rate: 0.00063,
+      rate: 0.000625,
       sender: true,
       receiver: true,
       default: false,
@@ -472,7 +472,7 @@ async function seed() {
   const autoGateways = [
     {
       code: 105, name: "Paypal", alias: "paypal", crypto: false,
-      image: "0bb65be8-a0cf-4d63-b9d7-5f5d7d76ce35.webp", currency: "USD", symbol: "$", rate: 1,
+      image: "0bb65be8-a0cf-4d63-b9d7-5f5d7d76ce35.webp", currency: "USD", symbol: "$", rate: 0.000625,
       credentials: [
         { label: "Client ID", placeholder: "Client ID", name: "client_id", value: "" },
         { label: "Secret Key", placeholder: "Secret Key", name: "client_secret", value: "" },
@@ -480,7 +480,7 @@ async function seed() {
     },
     {
       code: 120, name: "CoinGate", alias: "coingate", crypto: true,
-      image: "5f5ceacd-bd60-40ba-a8f2-438a90a47388.webp", currency: "USD", symbol: "$", rate: 1,
+      image: "5f5ceacd-bd60-40ba-a8f2-438a90a47388.webp", currency: "USD", symbol: "$", rate: 0.000625,
       credentials: [
         { label: "Sandbox URL", placeholder: "https://api-sandbox.coingate.com/v2", name: "sandbox_url", value: "https://api-sandbox.coingate.com/v2" },
         { label: "Sandbox App Token", placeholder: "App Token", name: "sandbox_app_token", value: "" },
@@ -490,7 +490,7 @@ async function seed() {
     },
     {
       code: 125, name: "QRPay", alias: "qrpay", crypto: false,
-      image: "cd57993a-397b-49cd-bb66-5a630ea787af.webp", currency: "USD", symbol: "$", rate: 1,
+      image: "cd57993a-397b-49cd-bb66-5a630ea787af.webp", currency: "USD", symbol: "$", rate: 0.000625,
       credentials: [
         { label: "Sandbox URL", placeholder: "Sandbox URL", name: "sandbox_url", value: "" },
         { label: "Production URL", placeholder: "Production URL", name: "production_url", value: "" },
@@ -500,7 +500,7 @@ async function seed() {
     },
     {
       code: 10010, name: "Stripe", alias: "stripe", crypto: false,
-      image: "357e631f-ee53-47cb-b603-71ee46b038c9.webp", currency: "USD", symbol: "$", rate: 1,
+      image: "357e631f-ee53-47cb-b603-71ee46b038c9.webp", currency: "USD", symbol: "$", rate: 0.000625,
       credentials: [
         { label: "Publishable Key", placeholder: "pk_test_...", name: "publishable_key", value: "" },
         { label: "Secret Key", placeholder: "sk_test_...", name: "secret_key", value: "" },
@@ -517,7 +517,7 @@ async function seed() {
     },
     {
       code: 10020, name: "SSLCOMMERZ", alias: "sslcommerz", crypto: false,
-      image: "9ce51bcf-a572-4c23-b433-a1f03ca5e99f.webp", currency: "USD", symbol: "$", rate: 1,
+      image: "9ce51bcf-a572-4c23-b433-a1f03ca5e99f.webp", currency: "USD", symbol: "$", rate: 0.000625,
       credentials: [
         { label: "Store ID", placeholder: "Store ID", name: "store_id", value: "" },
         { label: "Store Password", placeholder: "Store Password", name: "secret_key", value: "" },
@@ -525,7 +525,7 @@ async function seed() {
     },
     {
       code: 10025, name: "Razorpay", alias: "razorpay", crypto: false,
-      image: "147f7e97-d293-4f1d-8563-73630f2ce42c.webp", currency: "USD", symbol: "$", rate: 1,
+      image: "147f7e97-d293-4f1d-8563-73630f2ce42c.webp", currency: "USD", symbol: "$", rate: 0.000625,
       credentials: [
         { label: "Key ID", placeholder: "rzp_test_...", name: "key_id", value: "" },
         { label: "Secret Key", placeholder: "Secret Key", name: "secret_key", value: "" },
@@ -571,10 +571,10 @@ async function seed() {
         currency_code: gw.currency,
         currency_symbol: gw.symbol,
         image: gw.image,
-        min_limit: gw.currency === "NGN" ? 100 : 1,
+        min_limit: gw.currency === "NGN" ? 500 : 1,
         max_limit: gw.currency === "NGN" ? 5000000 : 10000,
         percent_charge: 3,
-        fixed_charge: 1,
+        fixed_charge: gw.currency === "NGN" ? 100 : 1,
         rate: gw.rate,
       },
       { upsert: true }
@@ -582,15 +582,46 @@ async function seed() {
   }
 
   const manualMoneyOut = [
-    { code: 170, name: "PayPal", alias: "paypal-usd-manual", currency: "USD", symbol: "$", rate: 1 },
-    { code: 175, name: "WISE", alias: "wise-usd-manual", currency: "USD", symbol: "$", rate: 1 },
-    { code: 180, name: "UPI", alias: "upi-inr-manual", currency: "INR", symbol: "₹", rate: 82.96 },
-    { code: 185, name: "PayTM", alias: "paytm-inr-manual", currency: "INR", symbol: "₹", rate: 82.96 },
-    { code: 190, name: "PhonePe", alias: "phonepe-inr-manual", currency: "INR", symbol: "₹", rate: 82.96 },
-    { code: 195, name: "Khalti", alias: "khalti-npr-manual", currency: "NPR", symbol: "₨", rate: 132.88 },
+    { code: 170, name: "PayPal", alias: "paypal-usd-manual", currency: "USD", symbol: "$", rate: 0.000625 },
+    { code: 175, name: "WISE", alias: "wise-usd-manual", currency: "USD", symbol: "$", rate: 0.000625 },
+    { code: 180, name: "UPI", alias: "upi-inr-manual", currency: "INR", symbol: "₹", rate: 0.05185 },
+    { code: 185, name: "PayTM", alias: "paytm-inr-manual", currency: "INR", symbol: "₹", rate: 0.05185 },
+    { code: 190, name: "PhonePe", alias: "phonepe-inr-manual", currency: "INR", symbol: "₹", rate: 0.05185 },
+    { code: 195, name: "Khalti", alias: "khalti-npr-manual", currency: "NPR", symbol: "₨", rate: 0.08305 },
     { code: 200, name: "PayStack", alias: "paystack-ngn-manual", currency: "NGN", symbol: "₦", rate: 1 },
-    { code: 205, name: "JazzCash", alias: "jazzcash-pkr-manual", currency: "PKR", symbol: "₨", rate: 289.38 },
-    { code: 210, name: "EasyPaisa", alias: "easypaisa-pkr-manual", currency: "PKR", symbol: "₨", rate: 289.38 },
+    {
+      code: 201,
+      name: "Bank Transfer (NGN)",
+      alias: "bank-transfer-ngn-manual",
+      currency: "NGN",
+      symbol: "₦",
+      rate: 1,
+      inputFields: [
+        {
+          type: "text" as const,
+          label: "Bank Name",
+          name: "bank_name",
+          required: true,
+          validation: { min: 2, max: 100, mimes: [], options: [], required: true },
+        },
+        {
+          type: "text" as const,
+          label: "Account Number",
+          name: "account_number",
+          required: true,
+          validation: { min: 8, max: 20, mimes: [], options: [], required: true },
+        },
+        {
+          type: "text" as const,
+          label: "Account Name",
+          name: "account_name",
+          required: true,
+          validation: { min: 2, max: 120, mimes: [], options: [], required: true },
+        },
+      ],
+    },
+    { code: 205, name: "JazzCash", alias: "jazzcash-pkr-manual", currency: "PKR", symbol: "₨", rate: 0.18086 },
+    { code: 210, name: "EasyPaisa", alias: "easypaisa-pkr-manual", currency: "PKR", symbol: "₨", rate: 0.18086 },
   ];
   const defaultManualInputs = [
     {
@@ -619,7 +650,7 @@ async function seed() {
         title: `${gw.name} Payout`,
         alias: gw.alias,
         desc: `<p>Please provide your ${gw.name} receiving account details to process your hospital withdrawal.</p>`,
-        input_fields: defaultManualInputs,
+        input_fields: ("inputFields" in gw && gw.inputFields) ? gw.inputFields : defaultManualInputs,
         supported_currencies: [gw.currency],
         status: true,
         last_edit_by: superAdminDoc?._id,
@@ -635,10 +666,10 @@ async function seed() {
         alias: curAlias,
         currency_code: gw.currency,
         currency_symbol: gw.symbol,
-        min_limit: gw.currency === "NGN" ? 100 : 1,
+        min_limit: gw.currency === "NGN" ? 500 : 1,
         max_limit: gw.currency === "NGN" ? 5000000 : 10000,
         percent_charge: 3,
-        fixed_charge: 1,
+        fixed_charge: gw.currency === "NGN" ? 100 : 1,
         rate: gw.rate,
       },
       { upsert: true }

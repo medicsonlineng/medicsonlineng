@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 import { useI18n } from "@/components/shared/I18nContext";
 
 interface FooterProps {
@@ -19,6 +21,36 @@ export default function FrontendFooter({
   usefulLinks,
 }: FooterProps) {
   const { t } = useI18n();
+  const [email, setEmail] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubscribe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = email.trim();
+    if (!cleaned) {
+      toast.error(t("Please enter a valid email address."));
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/global", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "subscribe", email: cleaned }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast.error(json?.message?.error?.[0] || t("Unable to subscribe right now."));
+        return;
+      }
+      toast.success(json?.message?.success?.[0] || t("Subscribed successfully."));
+      setEmail("");
+    } catch {
+      toast.error(t("Network error. Please try again."));
+    } finally {
+      setSubmitting(false);
+    }
+  };
   return (
     <footer
       className="footer-section bg-overlay-footer bg_img"
@@ -50,6 +82,35 @@ export default function FrontendFooter({
               <div className="footer-content">
                 <p>{description}</p>
               </div>
+              <form
+                onSubmit={handleSubscribe}
+                className="mt-4 mx-auto"
+                style={{ maxWidth: "460px" }}
+              >
+                <div
+                  className="d-flex align-items-center bg-white rounded-pill p-1 shadow-sm"
+                  style={{ border: "1px solid rgba(255,255,255,0.22)" }}
+                >
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={t("Enter your email to subscribe...")}
+                    className="form-control border-0 bg-transparent px-3 shadow-none"
+                    style={{ fontSize: "14px", color: "#0f172a" }}
+                    disabled={submitting}
+                  />
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="btn--base rounded-pill px-4 py-2 flex-shrink-0"
+                    style={{ fontSize: "13px", whiteSpace: "nowrap" }}
+                  >
+                    {submitting ? t("Subscribing...") : t("Subscribe")}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
           <div className="copyright-area">

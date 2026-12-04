@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/components/shared/I18nContext";
 import PaginationBar from "@/components/shared/PaginationBar";
-import { getBookingStatusInfo } from "@/lib/constants";
+import { formatExchangeRateText, getBookingStatusInfo } from "@/lib/constants";
 
 interface WithdrawLog {
   _id: string;
@@ -99,7 +99,7 @@ export default function HospitalWithdrawLogsPage() {
                   <div className="preview-list-wrapper" style={{ display: "block" }}>
                     {[
                       ["las la-hashtag", t("Transaction ID"), l.trx_id],
-                      ["las la-exchange-alt", t("Exchange Rate"), `1 ${l.request_currency} = ${Number(l.exchange_rate || 1).toFixed(4)} ${l.payment_currency}`],
+                      ["las la-exchange-alt", t("Exchange Rate"), formatExchangeRateText(l.request_currency, l.payment_currency, Number(l.exchange_rate || 1))],
                       ["las la-battery-half", t("Fees & Charges"), `${Number(l.total_charge).toFixed(2)} ${l.request_currency}`],
                       ["las la-wallet", t("Total Payable"), `${Number(l.total_payable).toFixed(2)} ${l.request_currency}`],
                       ["las la-clock", t("Time & Date"), new Date(l.createdAt).toLocaleString()],

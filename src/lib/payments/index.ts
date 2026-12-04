@@ -116,6 +116,134 @@ export function calculateMoneyOutCharges(params: {
   };
 }
 
+const DEFAULT_USD_PER_NGN = 0.000625;
+
+/**
+ * Normalizes legacy USD-base Currency / PaymentGatewayCurrency records to the Naira base
+ * without overwriting intentional admin customizations, and ensures a NGN manual payout gateway exists.
+ */
+export async function normalizeGatewayRatesForBaseCurrency(): Promise<void> {
+  const defCur = await getDefaultCurrency();
+  if (!defCur || defCur.code !== "NGN") return;
+
+  const usdCur = await Currency.findOne({ code: "USD" }).lean();
+  let usdRate = Number(usdCur?.rate || 0);
+  if (!usdRate || usdRate >= 0.05) {
+    usdRate = DEFAULT_USD_PER_NGN;
+    if (usdCur?._id) {
+      await Currency.findByIdAndUpdate(usdCur._id, { rate: DEFAULT_USD_PER_NGN });
+    }
+  }
+
+  const allGwCurrencies = await PaymentGatewayCurrency.find().lean();
+  const updates: Array<Promise<unknown>> = [];
+  let hasNgnMoneyOut = false;
+
+  const gwDocs = await PaymentGateway.find().select("_id slug").lean();
+  const moneyOutGwIds = new Set(
+    gwDocs
+      .filter((g) => g.slug === PaymentGatewayConst.MONEYOUT_SLUG)
+      .map((g) => g._id.toString())
+  );
+
+  for (const gc of allGwCurrencies) {
+    const code = String(gc.currency_code || "").toUpperCase();
+    const curRate = Number(gc.rate || 0);
+    const isMoneyOut = moneyOutGwIds.has(gc.payment_gateway_id.toString());
+
+    if (code === "NGN") {
+      if (isMoneyOut) hasNgnMoneyOut = true;
+      const needsRateFix = Math.abs(curRate - 1) > 0.0001;
+      const needsLimitFix =
+        curRate > 10 || (Number(gc.max_limit || 0) <= 10000 && Number(gc.min_limit || 0) < 50);
+      if (needsRateFix || needsLimitFix) {
+        updates.push(
+          PaymentGatewayCurrency.findByIdAndUpdate(gc._id, {
+            rate: 1,
+            currency_symbol: "₦",
+            ...(needsLimitFix
+              ? {
+                  min_limit: 500,
+                  max_limit: 5000000,
+                  fixed_charge: Number(gc.fixed_charge || 0) <= 5 ? 100 : Number(gc.fixed_charge),
+                }
+              : {}),
+          })
+        );
+      }
+    } else if (code === "USD" && (curRate <= 0 || curRate >= 0.05)) {
+      updates.push(PaymentGatewayCurrency.findByIdAndUpdate(gc._id, { rate: usdRate }));
+    } else if (["INR", "NPR", "PKR"].includes(code) && curRate > 10) {
+      updates.push(
+        PaymentGatewayCurrency.findByIdAndUpdate(gc._id, {
+          rate: Number((curRate * usdRate).toFixed(6)),
+        })
+      );
+    }
+  }
+
+  if (updates.length > 0) {
+    await Promise.all(updates);
+  }
+
+  if (!hasNgnMoneyOut) {
+    const bankGw = await PaymentGateway.findOneAndUpdate(
+      { alias: "bank-transfer-ngn-manual" },
+      {
+        slug: PaymentGatewayConst.MONEYOUT_SLUG,
+        code: 201,
+        type: PaymentGatewayConst.MANUAL,
+        name: "Bank Transfer (NGN)",
+        title: "Nigerian Bank Transfer Payout",
+        alias: "bank-transfer-ngn-manual",
+        desc: "<p>Enter your Nigerian bank account details to receive Naira (NGN) payouts directly to your hospital bank account.</p>",
+        input_fields: [
+          {
+            type: "text",
+            label: "Bank Name",
+            name: "bank_name",
+            required: true,
+            validation: { min: 2, max: 100, mimes: [], options: [], required: true },
+          },
+          {
+            type: "text",
+            label: "Account Number",
+            name: "account_number",
+            required: true,
+            validation: { min: 8, max: 20, mimes: [], options: [], required: true },
+          },
+          {
+            type: "text",
+            label: "Account Name",
+            name: "account_name",
+            required: true,
+            validation: { min: 2, max: 120, mimes: [], options: [], required: true },
+          },
+        ],
+        supported_currencies: ["NGN"],
+        status: true,
+      },
+      { upsert: true, new: true }
+    );
+    await PaymentGatewayCurrency.findOneAndUpdate(
+      { alias: "money-out-bank-transfer-ngn-manual" },
+      {
+        payment_gateway_id: bankGw._id,
+        name: "Bank Transfer NGN",
+        alias: "money-out-bank-transfer-ngn-manual",
+        currency_code: "NGN",
+        currency_symbol: "₦",
+        min_limit: 500,
+        max_limit: 5000000,
+        percent_charge: 1.5,
+        fixed_charge: 100,
+        rate: 1,
+      },
+      { upsert: true }
+    );
+  }
+}
+
 export function getCredentialValue(
   gateway: IPaymentGateway,
   keys: string[]

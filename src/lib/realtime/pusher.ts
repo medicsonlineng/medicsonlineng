@@ -89,7 +89,7 @@ export async function notifyAdminEvent(params: {
   subtitle?: string;
   image?: string;
   href?: string;
-  kind?: "ticket" | "booking" | "home_service" | "withdraw" | "kyc" | "contact" | "auth";
+  kind?: "ticket" | "booking" | "home_service" | "withdraw" | "kyc" | "contact" | "auth" | "subscribe";
 }): Promise<void> {
   try {
     await connectDB();

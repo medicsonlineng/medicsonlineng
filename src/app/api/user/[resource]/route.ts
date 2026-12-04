@@ -81,6 +81,12 @@ export async function GET(
 
     const defCur = await getDefaultCurrency();
     return apiSuccess("Dashboard loaded", {
+      user: {
+        firstname: user.firstname,
+        lastname: user.lastname || "",
+        username: user.username,
+        full_name: `${user.firstname || ""} ${user.lastname || ""}`.trim() || user.username,
+      },
       currency: defCur,
       kpis: {
         totalTransactions,

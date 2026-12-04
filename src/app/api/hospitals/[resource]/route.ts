@@ -44,7 +44,10 @@ import {
   PaymentGatewayConst,
   SupportTicketConst,
 } from "@/lib/constants";
-import { calculateMoneyOutCharges } from "@/lib/payments";
+import {
+  calculateMoneyOutCharges,
+  normalizeGatewayRatesForBaseCurrency,
+} from "@/lib/payments";
 import { processDynamicFormSubmission } from "@/lib/validators/dynamic-fields";
 import {
   deleteFileFromStorage,
@@ -162,6 +165,11 @@ export async function GET(
 
     const walletCurrency = wallet?.currency_id as { code?: string; symbol?: string } | undefined;
     return apiSuccess("Hospital dashboard loaded", {
+      hospital: {
+        hospital_name: hospital.hospital_name,
+        username: hospital.username,
+        kyc_verified: hospital.kyc_verified,
+      },
       kpis: {
         onlineBalance: wallet?.balance || 0,
         offlineBalance: offlineWallet?.balance || 0,
@@ -295,6 +303,7 @@ export async function GET(
   }
 
   if (resource === "withdraw") {
+    await normalizeGatewayRatesForBaseCurrency();
     const [{ wallet, defCur }, gateways, currencies, logs] = await Promise.all([
       getHospitalDefaultWallet(hospital._id),
       PaymentGateway.find({
@@ -312,9 +321,15 @@ export async function GET(
         .lean(),
     ]);
     const gwIds = new Set(gateways.map((g) => g._id.toString()));
-    const withdrawCurrencies = currencies.filter((c) =>
-      gwIds.has(c.payment_gateway_id.toString())
-    );
+    const defCode = String(defCur?.code || "NGN").toUpperCase();
+    const withdrawCurrencies = currencies
+      .filter((c) => gwIds.has(c.payment_gateway_id.toString()))
+      .sort((a, b) => {
+        const aIsDef = String(a.currency_code || "").toUpperCase() === defCode ? 0 : 1;
+        const bIsDef = String(b.currency_code || "").toUpperCase() === defCode ? 0 : 1;
+        if (aIsDef !== bIsDef) return aIsDef - bIsDef;
+        return String(a.name || "").localeCompare(String(b.name || ""));
+      });
     return apiSuccess("Withdraw info loaded", {
       wallet,
       currency: defCur,
@@ -1166,6 +1181,7 @@ export async function POST(
     if (!amount || amount <= 0 || !gatewayCurrencyAlias) {
       return apiError("Enter a valid amount and withdrawal gateway.", null, 422);
     }
+    await normalizeGatewayRatesForBaseCurrency();
     const gwCur = await PaymentGatewayCurrency.findOne({ alias: gatewayCurrencyAlias });
     if (!gwCur) return apiError("Invalid withdrawal gateway.", null, 404);
     const { wallet } = await getHospitalDefaultWallet(hospital._id);

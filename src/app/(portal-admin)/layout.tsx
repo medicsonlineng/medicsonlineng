@@ -543,6 +543,62 @@ export default function PortalAdminLayout({
             font-size: 16px !important;
           }
         }
+        /* Pin Admin sidebar logo (and mini favicon) + admin profile info to top while menu links scroll */
+        .sidebar {
+          height: 100vh;
+          height: 100dvh;
+          padding: 0 !important;
+          overflow: hidden !important;
+        }
+        .sidebar-inner {
+          display: flex;
+          flex-direction: column;
+          height: 100%;
+          overflow: hidden;
+          padding: 15px 15px 16px;
+        }
+        .sidebar-logo {
+          flex-shrink: 0;
+          padding: 2px 2px 12px;
+          margin-bottom: 0;
+        }
+        .sidebar-user-area {
+          flex-shrink: 0;
+          padding-top: 12px;
+          padding-bottom: 14px;
+          margin-bottom: 8px;
+          border-bottom: 1px solid rgba(90, 82, 120, 0.1);
+        }
+        body.dark-version .sidebar-user-area,
+        body.dark-sidebar .sidebar-user-area {
+          border-bottom-color: rgba(255, 255, 255, 0.08);
+        }
+        .sidebar-menu-wrapper {
+          flex: 1 1 auto;
+          min-height: 0;
+          overflow-y: auto;
+          overflow-x: hidden;
+          scrollbar-width: thin;
+        }
+        .sidebar-menu-wrapper::-webkit-scrollbar {
+          width: 4px;
+        }
+        .sidebar-menu-wrapper::-webkit-scrollbar-thumb {
+          background: rgba(115, 103, 240, 0.25);
+          border-radius: 4px;
+        }
+        @media only screen and (min-width: 1200px) {
+          .sidebar.active:not(:hover) .sidebar-inner {
+            padding: 15px 8px 16px;
+          }
+          .sidebar.active:not(:hover) .sidebar-user-area {
+            padding-top: 8px;
+            padding-bottom: 10px;
+          }
+          .sidebar.active:hover .sidebar-inner {
+            padding: 15px 15px 16px;
+          }
+        }
       `}</style>
       {children}
     </>

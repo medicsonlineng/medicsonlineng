@@ -1,11 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import ApexChart from "@/components/shared/ApexChart";
 import { useI18n } from "@/components/shared/I18nContext";
 import { getBookingStatusInfo } from "@/lib/constants";
 
 interface DashboardPayload {
+  user?: {
+    firstname?: string;
+    lastname?: string;
+    username?: string;
+    full_name?: string;
+  };
   currency?: { code?: string; symbol?: string };
   kpis: {
     totalTransactions: number;
@@ -83,7 +90,37 @@ export default function UserDashboardPage() {
 
   return (
     <>
-      <div className="dashboard-card-area pt-3">
+      <div className="pt-3">
+        <div className="portal-welcome-banner d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-3">
+          <div>
+            <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
+              <span className="portal-identity-pill">
+                <i className="las la-user-circle" />
+                {t("Patient Account Dashboard")}
+              </span>
+            </div>
+            <h4 className="mb-1 fw-bold text-dark">
+              {data?.user?.full_name
+                ? `${t("Welcome back")}, ${data.user.full_name}`
+                : t("Welcome to your Patient Dashboard")}
+            </h4>
+            <p className="mb-0 text-muted" style={{ fontSize: "14px" }}>
+              {t("Book specialists, schedule home service visits, and track your medical appointments in one place.")}
+            </p>
+          </div>
+          <div className="d-flex flex-wrap align-items-center gap-2 flex-shrink-0">
+            <Link href="/find-doctor" className="btn--base btn-sm">
+              <i className="las la-stethoscope me-1" />
+              {t("Find a Doctor")}
+            </Link>
+            <Link href="/user/my-booking" className="btn btn-outline-primary btn-sm">
+              <i className="las la-notes-medical me-1" />
+              {t("My Bookings")}
+            </Link>
+          </div>
+        </div>
+      </div>
+      <div className="dashboard-card-area pt-1">
         <div className="row mb-20-none">
           {cards.map((c) => (
             <div key={c.label} className="col-xxl-3 col-xl-4 col-lg-4 col-md-4 col-sm-6 mb-20">

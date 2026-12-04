@@ -51,6 +51,8 @@ export default function PortalDashboardShell({
   beamsInstanceId,
   kycRequired = false,
   kycPending = false,
+  kycVerified = false,
+  displayName,
   logoUrl,
   favLogoUrl,
   avatarUrl,
@@ -68,6 +70,8 @@ export default function PortalDashboardShell({
   beamsInstanceId?: string;
   kycRequired?: boolean;
   kycPending?: boolean;
+  kycVerified?: boolean;
+  displayName?: string;
   logoUrl: string;
   favLogoUrl: string;
   avatarUrl: string;
@@ -183,24 +187,25 @@ export default function PortalDashboardShell({
       />
       <div className={`sidebar ${collapsed ? "active" : ""}`}>
         <div className="sidebar-inner">
-          <div className="sidebar-menu-wrapper">
-            <div className="sidebar-logo">
-              <Link href="/" className="sidebar-main-logo">
-                <img src={logoUrl} alt="Logo" className="sidebar-logo-full" />
-                <img src={favLogoUrl} alt="Logo" className="sidebar-logo-mini" />
-              </Link>
-              <div className="d-xl-none">
-                <button
-                  type="button"
-                  className="sidebar-menu-bar border-0 bg-transparent"
-                  style={{ display: "inline-block" }}
-                  onClick={() => setCollapsed(false)}
-                >
-                  <i className="fas fa-times" />
-                </button>
-              </div>
+          <div className="sidebar-logo">
+            <Link href="/" className="sidebar-main-logo">
+              <img src={logoUrl} alt="Logo" className="sidebar-logo-full" />
+              <img src={favLogoUrl} alt="Logo" className="sidebar-logo-mini" />
+            </Link>
+            <div className="d-xl-none">
+              <button
+                type="button"
+                className="sidebar-menu-bar border-0 bg-transparent"
+                style={{ display: "inline-block" }}
+                onClick={() => setCollapsed(false)}
+              >
+                <i className="fas fa-times" />
+              </button>
             </div>
-            <ul className="sidebar-menu">
+          </div>
+          <div className="sidebar-scroll-body">
+            <div className="sidebar-menu-wrapper">
+              <ul className="sidebar-menu">
               {navItems.map((item) => {
                 const isActive =
                   pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -256,6 +261,7 @@ export default function PortalDashboardShell({
               </div>
             </div>
           </div>
+          </div>
         </div>
       </div>
 
@@ -273,7 +279,7 @@ export default function PortalDashboardShell({
                     <i className="fas fa-exchange-alt" />
                   </button>
                 </div>
-                <div className="dashboard-path">
+                <div className="dashboard-path d-flex align-items-center flex-wrap gap-2">
                   <span className="main-path">
                     <Link href={portal === "hospital" ? "/hospitals/dashboard" : "/user/dashboard"}>
                       {t("Dashboard")}
@@ -285,6 +291,27 @@ export default function PortalDashboardShell({
                       <span className="active-path">{t(breadcrumbLabel)}</span>
                     </>
                   )}
+                  <span
+                    className={`portal-identity-pill d-none d-sm-inline-flex ${
+                      portal === "hospital" ? "portal-identity-hospital" : ""
+                    }`}
+                  >
+                    <i
+                      className={
+                        portal === "hospital" ? "las la-hospital-alt" : "las la-user-injured"
+                      }
+                    />
+                    <span>
+                      {portal === "hospital" ? t("Hospital Portal") : t("Patient Portal")}
+                    </span>
+                    {portal === "hospital" && kycVerified && (
+                      <i
+                        className="las la-check-circle"
+                        title={t("KYC Verified")}
+                        style={{ color: "#059669" }}
+                      />
+                    )}
+                  </span>
                 </div>
               </div>
 
@@ -352,11 +379,48 @@ export default function PortalDashboardShell({
                   )}
                 </div>
 
-                <div className="header-user-wrapper">
-                  <div className="header-user-thumb">
-                    <Link href={profileHref}>
-                      <img src={avatarUrl} alt="client" />
+                <div className="d-flex align-items-center gap-2">
+                  {displayName && (
+                    <Link
+                      href={profileHref}
+                      className="d-none d-md-flex flex-column text-end text-decoration-none me-1"
+                      style={{ lineHeight: 1.2 }}
+                    >
+                      <span
+                        className="fw-semibold text-dark"
+                        style={{
+                          fontSize: "13px",
+                          maxWidth: "160px",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {displayName}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          color: portal === "hospital" ? "#059669" : "#64748b",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {portal === "hospital"
+                          ? kycVerified
+                            ? t("Verified Hospital")
+                            : kycPending
+                            ? t("KYC Under Review")
+                            : t("Hospital Account")
+                          : t("Patient Account")}
+                      </span>
                     </Link>
+                  )}
+                  <div className="header-user-wrapper">
+                    <div className="header-user-thumb">
+                      <Link href={profileHref}>
+                        <img src={avatarUrl} alt={displayName || "client"} />
+                      </Link>
+                    </div>
                   </div>
                 </div>
               </div>

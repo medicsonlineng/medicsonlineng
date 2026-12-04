@@ -4,7 +4,11 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import ConfirmModal from "@/components/shared/ConfirmModal";
-import { getBookingStatusInfo, PaymentGatewayConst } from "@/lib/constants";
+import {
+  formatExchangeRateText,
+  getBookingStatusInfo,
+  PaymentGatewayConst,
+} from "@/lib/constants";
 import AdminModal from "@/components/admin/AdminModal";
 
 interface MoneyOutRow {
@@ -166,7 +170,7 @@ function AdminMoneyOutInner() {
                       <td>{Number(l.total_charge || 0).toFixed(2)} {l.request_currency}</td>
                       <td>{Number(l.total_payable).toFixed(2)} {l.request_currency}</td>
                       <td>{Number(l.receive_amount || 0).toFixed(2)} {l.payment_currency}</td>
-                      <td>1 {l.request_currency} = {Number(l.exchange_rate || 1).toFixed(4)} {l.payment_currency}</td>
+                      <td>{formatExchangeRateText(l.request_currency, l.payment_currency, Number(l.exchange_rate || 1))}</td>
                       <td><span className={badge.class}>{badge.value}</span></td>
                       <td>{l.createdAt ? new Date(l.createdAt).toLocaleString() : "-"}</td>
                       <td>

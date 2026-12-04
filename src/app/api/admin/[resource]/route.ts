@@ -74,7 +74,10 @@ import {
   sendEmail,
 } from "@/lib/mail/mailer";
 import { getDefaultCurrency, getSiteSection } from "@/lib/data/site-data";
-import { ensureTransactionSettings } from "@/lib/payments";
+import {
+  ensureTransactionSettings,
+  normalizeGatewayRatesForBaseCurrency,
+} from "@/lib/payments";
 import { DEFAULT_SITE_SECTIONS } from "@/lib/data/defaults";
 import {
   broadcastHospitalNotification,
@@ -375,6 +378,7 @@ export async function GET(
   }
 
   if (resource === "currencies") {
+    await normalizeGatewayRatesForBaseCurrency();
     const q = req.nextUrl.searchParams.get("q") || "";
     const filter = q
       ? { $or: [{ name: { $regex: q, $options: "i" } }, { code: { $regex: q, $options: "i" } }] }
@@ -919,6 +923,7 @@ export async function GET(
   }
 
   if (resource === "payment-gateways") {
+    await normalizeGatewayRatesForBaseCurrency();
     const type = req.nextUrl.searchParams.get("type");
     const slug = req.nextUrl.searchParams.get("slug");
     const filter: Record<string, unknown> = {};
@@ -3052,17 +3057,25 @@ async function handleAdminPost(
     }
     const subject = String(body.subject || "").trim();
     const message = String(body.message || "").trim();
-    if (!subject || !message) {
+    const plain = message.replace(/<[^>]*>/g, "").trim();
+    if (!subject || !plain) {
       return apiError("Subject and message are required.", null, 422);
     }
-    const subs = await Subscribe.find().select("email").lean();
+    const [subs, basic] = await Promise.all([
+      Subscribe.find().select("email").lean(),
+      BasicSettings.findOne().lean(),
+    ]);
+    if (subs.length === 0) {
+      return apiError("No subscribers found to email.", null, 422);
+    }
+    const siteName = basic?.site_name || "MedicsOnline";
     let sentCount = 0;
     for (const s of subs) {
       const res = await sendEmail({
         to: s.email,
         subject,
         html: renderBrandedEmailHtml({
-          siteName: "MedicsOnline",
+          siteName,
           greeting: subject,
           title: "Newsletter Announcement",
           bodyHtml: message,

@@ -227,3 +227,33 @@ export const ADMIN_PERMISSION_ROUTES = [
   { route: "admin.server.info.index", title: "Server Info" },
   { route: "admin.support.ticket.index", title: "Support Tickets" },
 ] as const;
+
+/**
+ * Formats exchange rates cleanly across hospital/admin UIs.
+ * Handles both 1:1 local Naira rates and fractional NGN->USD/foreign rates with readable inverse units.
+ */
+export function formatExchangeRateText(
+  fromCode: string,
+  toCode: string,
+  rawRate: number
+): string {
+  const from = String(fromCode || "NGN").toUpperCase();
+  const to = String(toCode || "NGN").toUpperCase();
+  const rate = Number(rawRate || 0);
+  if (from === to || Math.abs(rate - 1) < 0.00001) {
+    return `1 ${from} = 1.0000 ${to}`;
+  }
+  if (!Number.isFinite(rate) || rate <= 0) {
+    return `1 ${from} = 0.0000 ${to}`;
+  }
+  const decimals = rate < 0.01 ? 6 : 4;
+  const baseText = `1 ${from} = ${rate.toFixed(decimals)} ${to}`;
+  if (rate < 1) {
+    const inverse = 1 / rate;
+    return `${baseText} (${inverse.toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })} ${from} = 1 ${to})`;
+  }
+  return baseText;
+}

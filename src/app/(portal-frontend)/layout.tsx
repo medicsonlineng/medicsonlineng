@@ -459,6 +459,85 @@ export default async function PortalFrontendLayout({
             font-size: 16px !important;
           }
         }
+        /* Sticky sidebar logo (full logo & collapsed mini favicon) for User & Hospital portals */
+        .sidebar {
+          height: 100vh;
+          height: 100dvh;
+          overflow: hidden !important;
+          padding: 0 10px 18px !important;
+        }
+        .sidebar .sidebar-inner {
+          display: flex;
+          flex-direction: column;
+          justify-content: flex-start !important;
+          height: 100%;
+          overflow: hidden;
+        }
+        .sidebar .sidebar-logo {
+          flex-shrink: 0;
+          padding: 20px 6px 14px;
+          margin-bottom: 0;
+          background-color: #fcfcfc;
+          border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+          z-index: 10;
+        }
+        .sidebar .sidebar-scroll-body {
+          flex: 1 1 auto;
+          min-height: 0;
+          overflow-y: auto;
+          overflow-x: hidden;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          padding-top: 12px;
+          scrollbar-width: thin;
+        }
+        .sidebar .sidebar-scroll-body::-webkit-scrollbar {
+          width: 4px;
+        }
+        .sidebar .sidebar-scroll-body::-webkit-scrollbar-thumb {
+          background: rgba(99, 125, 254, 0.25);
+          border-radius: 4px;
+        }
+        @media only screen and (min-width: 1200px) {
+          .sidebar.active:not(:hover) .sidebar-logo {
+            padding: 18px 0 12px;
+          }
+          .sidebar.active:hover .sidebar-logo {
+            padding: 20px 6px 14px;
+          }
+        }
+        /* Portal Identity & Welcome Banner */
+        .portal-identity-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 4px 11px;
+          border-radius: 999px;
+          font-size: 12px;
+          font-weight: 600;
+          background: rgba(99, 125, 254, 0.1);
+          color: var(--primary-color, #637dfe);
+          border: 1px solid rgba(99, 125, 254, 0.2);
+          white-space: nowrap;
+        }
+        .portal-identity-pill.portal-identity-hospital {
+          background: rgba(16, 185, 129, 0.1);
+          color: #059669;
+          border-color: rgba(16, 185, 129, 0.25);
+        }
+        .portal-welcome-banner {
+          background: linear-gradient(135deg, #ffffff 0%, #f6f8ff 100%);
+          border: 1px solid rgba(99, 125, 254, 0.16);
+          border-radius: 12px;
+          padding: 18px 22px;
+          margin-bottom: 24px;
+          box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+        }
+        .portal-welcome-banner.hospital-banner {
+          background: linear-gradient(135deg, #ffffff 0%, #f0fdf8 100%);
+          border-color: rgba(16, 185, 129, 0.22);
+        }
       `}</style>
       {maintenance?.status ? (
         <MaintenanceView

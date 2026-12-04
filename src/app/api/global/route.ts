@@ -6,8 +6,9 @@ import { connectDB } from "@/lib/db/mongoose";
 import { ContactRequest, Language, Subscribe } from "@/lib/models";
 import { apiError, apiSuccess } from "@/lib/auth/helpers";
 import { DEFAULT_LANGUAGES } from "@/lib/data/defaults";
-import { getDefaultCurrency } from "@/lib/data/site-data";
+import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { buildClientMessages, getTranslationsMap } from "@/lib/i18n";
+import { renderBrandedEmailHtml, sendEmail } from "@/lib/mail/mailer";
 import { notifyAdminEvent } from "@/lib/realtime/pusher";
 
 let _countriesCache: Array<{ id: number; name: string; phone_code?: string; iso2?: string }> | null = null;
@@ -138,12 +139,49 @@ export async function POST(req: NextRequest) {
 
   if (action === "subscribe") {
     const email = String(body.email || "").trim().toLowerCase();
-    if (!email || !email.includes("@")) {
+    if (!email || email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return apiError("Please enter a valid email address.", null, 422);
     }
     await connectDB();
-    await Subscribe.findOneAndUpdate({ email }, { email }, { upsert: true });
-    return apiSuccess("Subscribed successfully.");
+    const existing = await Subscribe.findOne({ email }).lean();
+    if (existing) {
+      return apiError("This email address is already subscribed.", null, 422);
+    }
+    await Subscribe.create({ email });
+
+    const settings = await getBasicSettings();
+    const siteName = settings.site_name || "MedicsOnline";
+
+    try {
+      await notifyAdminEvent({
+        type: "SUBSCRIBE",
+        kind: "subscribe",
+        title: "New Newsletter Subscriber",
+        subtitle: email,
+        href: "/admin/subscribers",
+      });
+    } catch {
+      // Realtime optional
+    }
+
+    if (settings.email_notification) {
+      try {
+        await sendEmail({
+          to: email,
+          subject: `Subscribed to ${siteName}`,
+          html: renderBrandedEmailHtml({
+            siteName,
+            greeting: "Hello,",
+            title: "Newsletter Subscription Confirmed",
+            bodyHtml: `<p>Thank you for subscribing to <strong>${siteName}</strong> updates and health announcements. You will now receive our latest news and medical care updates directly in your inbox.</p>`,
+          }),
+        });
+      } catch {
+        // Mail failure should not fail subscriber creation
+      }
+    }
+
+    return apiSuccess("Subscribed successfully!");
   }
 
   return NextResponse.json({ message: { error: ["Unknown global action"] } }, { status: 400 });

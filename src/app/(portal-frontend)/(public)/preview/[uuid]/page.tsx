@@ -11,6 +11,7 @@ import { getAuthenticatedUser } from "@/lib/auth/helpers";
 import { getDefaultCurrency } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
+import { normalizeGatewayRatesForBaseCurrency } from "@/lib/payments";
 import DoctorBookingPreviewClient from "@/components/frontend/DoctorBookingPreviewClient";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +34,7 @@ export default async function DoctorBookingPreviewPage({
     redirect("/find-doctor?payment=error&msg=Booking+session+not+found+or+expired");
   }
 
+  await normalizeGatewayRatesForBaseCurrency();
   const [doctor, schedule, gateways, gwCurrencies, defaultCur] = await Promise.all([
     Doctor.findById(temp.doctor_id).lean(),
     DoctorSchedule.findById(temp.schedule_id).lean(),

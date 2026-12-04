@@ -10,6 +10,7 @@ import { getDefaultCurrency } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import { getTranslator } from "@/lib/i18n";
+import { normalizeGatewayRatesForBaseCurrency } from "@/lib/payments";
 import HealthPackagePreviewClient from "./HealthPackagePreviewClient";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,7 @@ export default async function HealthPackagePreviewPage({
     redirect("/health-package");
   }
 
+  await normalizeGatewayRatesForBaseCurrency();
   const [cur, gateways, gwCurrencies, { t }] = await Promise.all([
     getDefaultCurrency(),
     PaymentGateway.find({

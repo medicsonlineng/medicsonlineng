@@ -99,7 +99,8 @@ export default async function UserPortalLayout({
         beamsInstanceId={settings.push_notification ? beamsInstanceId : undefined}
         logoUrl={getPublicAssetUrl(settings.site_logo, "image-assets")}
         favLogoUrl={getPublicAssetUrl(settings.site_fav, "image-assets")}
-        avatarUrl={getPublicAssetUrl(user.image, "user-profile")}
+        displayName={`${user.firstname || ""} ${user.lastname || ""}`.trim() || user.username || user.email}
+      avatarUrl={getPublicAssetUrl(user.image, "user-profile")}
         profileHref="/user/profile"
         supportHref="/user/support-ticket"
         supportHeading="Need Help?"

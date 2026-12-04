@@ -133,8 +133,10 @@ export async function POST(
       });
     }
 
-    return apiSuccess("Login successful!", {
-      redirect: "/user/dashboard",
+    return apiSuccess(
+      `Welcome back, ${user.firstname || user.username}!`,
+      {
+        redirect: "/user/dashboard",
       user: {
         id: user._id.toString(),
         firstname: user.firstname,
