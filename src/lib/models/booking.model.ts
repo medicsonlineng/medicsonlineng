@@ -215,7 +215,7 @@ export const ServiceBooking: Model<IServiceBooking> =
 
 export interface ITransaction extends Document {
   _id: Types.ObjectId;
-  type: "payment-method" | "MONEY-OUT" | "WITHDRAW" | "ADD-SUBTRACT-BALANCE";
+  type: "payment-method" | "MONEY-OUT" | "WITHDRAW" | "ADD-SUBTRACT-BALANCE" | "COMMISSION-SETTLEMENT";
   trx_id: string;
   user_type?: "USER" | "ADMIN" | "HOSPITAL" | null;
   user_id?: Types.ObjectId | null;
@@ -247,7 +247,7 @@ const TransactionSchema = new Schema<ITransaction>(
   {
     type: {
       type: String,
-      enum: ["payment-method", "MONEY-OUT", "WITHDRAW", "ADD-SUBTRACT-BALANCE"],
+      enum: ["payment-method", "MONEY-OUT", "WITHDRAW", "ADD-SUBTRACT-BALANCE", "COMMISSION-SETTLEMENT"],
       required: true,
       index: true,
     },

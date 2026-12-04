@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import Stripe from "stripe";
+import { Types, type ClientSession } from "mongoose";
 import { v4 as uuidv4 } from "uuid";
 import { connectDB, withTransaction } from "@/lib/db/mongoose";
 import {
@@ -9,6 +10,7 @@ import {
   DoctorBooking,
   DoctorSchedule,
   Hospital,
+  HospitalMailLog,
   HospitalWallet,
   IPaymentGateway,
   IPaymentGatewayCurrency,
@@ -16,6 +18,7 @@ import {
   PaymentGatewayCurrency,
   ServiceBooking,
   TemporaryData,
+  Transaction,
   TransactionSetting,
   UserNotification,
 } from "@/lib/models";
@@ -310,106 +313,47 @@ export interface InitiateOnlinePaymentResult {
   gatewayAlias: string;
 }
 
-export async function initiateOnlineBookingPayment(params: {
-  bookingTempUuid: string;
-  gatewayCurrencyAlias: string;
-  userId: string;
-  userEmail: string;
-  userName: string;
+const SUPPORTED_CHECKOUT_GATEWAYS = new Set<string>([
+  PaymentGatewayConst.STRIPE,
+  PaymentGatewayConst.PAYPAL,
+  PaymentGatewayConst.FLUTTERWAVE,
+  PaymentGatewayConst.PAYSTACK,
+  PaymentGatewayConst.RAZORPAY,
+  PaymentGatewayConst.SSLCOMMERZ,
+  PaymentGatewayConst.COIN_GATE,
+  PaymentGatewayConst.QRPAY,
+  PaymentGatewayConst.PERFECT_MONEY,
+]);
+
+export function isSupportedOnlineCheckoutGateway(alias: string): boolean {
+  return SUPPORTED_CHECKOUT_GATEWAYS.has(alias);
+}
+
+/**
+ * Shared gateway checkout initializer used by both patient online bookings
+ * and hospital online cash-commission settlements.
+ */
+async function dispatchGatewayCheckout(params: {
+  gateway: IPaymentGateway;
+  gwCurrency: IPaymentGatewayCurrency;
+  gatewayPayable: number;
+  token: string;
+  appUrl: string;
+  itemTitle: string;
+  customerEmail: string;
+  customerName: string;
   source?: "WEB" | "APP";
-  appOrigin?: string;
-}): Promise<InitiateOnlinePaymentResult> {
-  await connectDB();
-  const tempBooking = await BookingTempData.findOne({ uuid: params.bookingTempUuid });
-  if (!tempBooking) throw new Error("Booking session expired or not found.");
-
-  const gwCurrency = (await PaymentGatewayCurrency.findOne({
-    alias: params.gatewayCurrencyAlias,
-  })) as IPaymentGatewayCurrency | null;
-  if (!gwCurrency) throw new Error("Invalid payment gateway currency selected.");
-
-  const gateway = (await PaymentGateway.findById(
-    gwCurrency.payment_gateway_id
-  )) as IPaymentGateway | null;
-  if (!gateway || !gateway.status) throw new Error("Payment gateway is unavailable.");
-
-  const bData = tempBooking.data as Record<string, unknown>;
-  const bookingKind = (String(bData.booking_kind || (tempBooking.doctor_id ? "doctor" : "home-service"))) as
-    | "doctor"
-    | "home-service"
-    | "health-package";
-  const payablePrice = Number(bData.payable_price || bData.price || 0);
-  const price = Number(bData.price || 0);
-  const totalCharge = Number(bData.total_charge || 0);
-  const gatewayPayable = Number((gwCurrency.rate * payablePrice).toFixed(2));
-
-  if (
-    gwCurrency.min_limit > 0 &&
-    gatewayPayable < gwCurrency.min_limit
-  ) {
-    throw new Error(
-      `Minimum payment for ${gwCurrency.currency_code} is ${gwCurrency.min_limit} ${gwCurrency.currency_code}.`
-    );
-  }
-  if (
-    gwCurrency.max_limit > 0 &&
-    gatewayPayable > gwCurrency.max_limit
-  ) {
-    throw new Error(
-      `Maximum payment for ${gwCurrency.currency_code} is ${gwCurrency.max_limit} ${gwCurrency.currency_code}.`
-    );
-  }
-
-  const doctor = tempBooking.doctor_id ? await Doctor.findById(tempBooking.doctor_id) : null;
-  if (bookingKind === "doctor" && !doctor) throw new Error("Doctor not found.");
-
-  const resolvedHospitalId = doctor?.hospital_id?.toString() || String(bData.hospital_id || "");
-  if (!resolvedHospitalId) throw new Error("Hospital not found.");
-  const hospitalDoc = await Hospital.findById(resolvedHospitalId).select("hospital_name").lean();
-
-  const itemTitle =
-    bookingKind === "doctor"
-      ? `Doctor Appointment - ${doctor?.name || "Doctor"}`
-      : bookingKind === "health-package"
-        ? `Health Package - ${String(bData.package_name || hospitalDoc?.hospital_name || "Package")}`
-        : `Home Service - ${String(bData.hospital_name || hospitalDoc?.hospital_name || "Service")}`;
-
-  const defaultCur = await getDefaultCurrency();
-  const wallet = await HospitalWallet.findOne({
-    hospital_id: resolvedHospitalId,
-    currency_id: defaultCur._id,
-  });
-
-  const appUrl = (
-    params.appOrigin ||
-    process.env.NEXT_PUBLIC_APP_URL ||
-    "https://medicsonlineng.vercel.app"
-  ).replace(/\/+$/, "");
-  const token = generateRandomToken(60);
+  unsupportedMessage: string;
+}): Promise<{
+  action: InitiateOnlinePaymentResult["action"];
+  redirectUrl: string;
+  gatewayResponse: Record<string, unknown>;
+}> {
+  const { gateway, gwCurrency, gatewayPayable, token, appUrl, itemTitle } = params;
   const rSource = params.source === "APP" ? "&r-source=APP" : "";
   const successUrl = `${appUrl}/api/payments/success/${gateway.alias}?token=${token}${rSource}`;
   const cancelUrl = `${appUrl}/api/payments/cancel/${gateway.alias}?token=${token}${rSource}`;
   const callbackUrl = `${appUrl}/api/payments/callback/${gateway.alias}`;
-
-  const tempPayload = {
-    booking_kind: bookingKind,
-    gateway_id: gateway._id.toString(),
-    gateway_alias: gateway.alias,
-    gateway_name: gateway.name,
-    gateway_currency_id: gwCurrency._id.toString(),
-    gateway_currency_code: gwCurrency.currency_code,
-    booking_temp_uuid: tempBooking.uuid,
-    doctor_id: doctor?._id?.toString() || null,
-    health_package_id: bData.health_package_id ? String(bData.health_package_id) : null,
-    hospital_id: resolvedHospitalId,
-    wallet_id: wallet?._id?.toString() || null,
-    user_id: params.userId,
-    price,
-    total_charge: totalCharge,
-    payable_price: payablePrice,
-    gateway_payable_price: gatewayPayable,
-    source: params.source || "WEB",
-  };
 
   let action: InitiateOnlinePaymentResult["action"] = "redirect";
   let redirectUrl = successUrl;
@@ -422,7 +366,7 @@ export async function initiateOnlineBookingPayment(params: {
       const stripe = new Stripe(secretKey);
       const session = await stripe.checkout.sessions.create({
         mode: "payment",
-        customer_email: params.userEmail,
+        customer_email: params.customerEmail,
         line_items: [
           {
             price_data: {
@@ -508,7 +452,7 @@ export async function initiateOnlineBookingPayment(params: {
           amount: gatewayPayable,
           currency: gwCurrency.currency_code,
           redirect_url: successUrl,
-          customer: { email: params.userEmail, name: params.userName },
+          customer: { email: params.customerEmail, name: params.customerName },
           customizations: { title: `MedicsOnline - ${itemTitle}` },
         }),
       });
@@ -530,7 +474,7 @@ export async function initiateOnlineBookingPayment(params: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          email: params.userEmail,
+          email: params.customerEmail,
           amount: Math.round(gatewayPayable * 100),
           currency: gwCurrency.currency_code,
           callback_url: psCallback,
@@ -576,8 +520,8 @@ export async function initiateOnlineBookingPayment(params: {
         currency: gwCurrency.currency_code,
         success_url: successUrl,
         cancel_url: cancelUrl,
-        customer_name: params.userName,
-        customer_email: params.userEmail,
+        customer_name: params.customerName,
+        customer_email: params.customerEmail,
       };
       break;
     }
@@ -600,8 +544,8 @@ export async function initiateOnlineBookingPayment(params: {
         fail_url: cancelUrl,
         cancel_url: cancelUrl,
         ipn_url: callbackUrl,
-        cus_name: params.userName,
-        cus_email: params.userEmail,
+        cus_name: params.customerName,
+        cus_email: params.customerEmail,
         cus_phone: "0000000000",
         cus_add1: "N/A",
         cus_city: "N/A",
@@ -717,8 +661,121 @@ export async function initiateOnlineBookingPayment(params: {
     }
 
     default:
-      throw new Error(`Payment gateway '${gateway.alias}' is not supported for online booking.`);
+      throw new Error(params.unsupportedMessage);
   }
+
+  return { action, redirectUrl, gatewayResponse };
+}
+
+export async function initiateOnlineBookingPayment(params: {
+  bookingTempUuid: string;
+  gatewayCurrencyAlias: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  source?: "WEB" | "APP";
+  appOrigin?: string;
+}): Promise<InitiateOnlinePaymentResult> {
+  await connectDB();
+  const tempBooking = await BookingTempData.findOne({ uuid: params.bookingTempUuid });
+  if (!tempBooking) throw new Error("Booking session expired or not found.");
+
+  const gwCurrency = (await PaymentGatewayCurrency.findOne({
+    alias: params.gatewayCurrencyAlias,
+  })) as IPaymentGatewayCurrency | null;
+  if (!gwCurrency) throw new Error("Invalid payment gateway currency selected.");
+
+  const gateway = (await PaymentGateway.findById(
+    gwCurrency.payment_gateway_id
+  )) as IPaymentGateway | null;
+  if (!gateway || !gateway.status) throw new Error("Payment gateway is unavailable.");
+
+  const bData = tempBooking.data as Record<string, unknown>;
+  const bookingKind = (String(bData.booking_kind || (tempBooking.doctor_id ? "doctor" : "home-service"))) as
+    | "doctor"
+    | "home-service"
+    | "health-package";
+  const payablePrice = Number(bData.payable_price || bData.price || 0);
+  const price = Number(bData.price || 0);
+  const totalCharge = Number(bData.total_charge || 0);
+  const gatewayPayable = Number((gwCurrency.rate * payablePrice).toFixed(2));
+
+  if (
+    gwCurrency.min_limit > 0 &&
+    gatewayPayable < gwCurrency.min_limit
+  ) {
+    throw new Error(
+      `Minimum payment for ${gwCurrency.currency_code} is ${gwCurrency.min_limit} ${gwCurrency.currency_code}.`
+    );
+  }
+  if (
+    gwCurrency.max_limit > 0 &&
+    gatewayPayable > gwCurrency.max_limit
+  ) {
+    throw new Error(
+      `Maximum payment for ${gwCurrency.currency_code} is ${gwCurrency.max_limit} ${gwCurrency.currency_code}.`
+    );
+  }
+
+  const doctor = tempBooking.doctor_id ? await Doctor.findById(tempBooking.doctor_id) : null;
+  if (bookingKind === "doctor" && !doctor) throw new Error("Doctor not found.");
+
+  const resolvedHospitalId = doctor?.hospital_id?.toString() || String(bData.hospital_id || "");
+  if (!resolvedHospitalId) throw new Error("Hospital not found.");
+  const hospitalDoc = await Hospital.findById(resolvedHospitalId).select("hospital_name").lean();
+
+  const itemTitle =
+    bookingKind === "doctor"
+      ? `Doctor Appointment - ${doctor?.name || "Doctor"}`
+      : bookingKind === "health-package"
+        ? `Health Package - ${String(bData.package_name || hospitalDoc?.hospital_name || "Package")}`
+        : `Home Service - ${String(bData.hospital_name || hospitalDoc?.hospital_name || "Service")}`;
+
+  const defaultCur = await getDefaultCurrency();
+  const wallet = await HospitalWallet.findOne({
+    hospital_id: resolvedHospitalId,
+    currency_id: defaultCur._id,
+  });
+
+  const appUrl = (
+    params.appOrigin ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    "https://medicsonlineng.vercel.app"
+  ).replace(/\/+$/, "");
+  const token = generateRandomToken(60);
+
+  const tempPayload = {
+    booking_kind: bookingKind,
+    gateway_id: gateway._id.toString(),
+    gateway_alias: gateway.alias,
+    gateway_name: gateway.name,
+    gateway_currency_id: gwCurrency._id.toString(),
+    gateway_currency_code: gwCurrency.currency_code,
+    booking_temp_uuid: tempBooking.uuid,
+    doctor_id: doctor?._id?.toString() || null,
+    health_package_id: bData.health_package_id ? String(bData.health_package_id) : null,
+    hospital_id: resolvedHospitalId,
+    wallet_id: wallet?._id?.toString() || null,
+    user_id: params.userId,
+    price,
+    total_charge: totalCharge,
+    payable_price: payablePrice,
+    gateway_payable_price: gatewayPayable,
+    source: params.source || "WEB",
+  };
+
+  const { action, redirectUrl, gatewayResponse } = await dispatchGatewayCheckout({
+    gateway,
+    gwCurrency,
+    gatewayPayable,
+    token,
+    appUrl,
+    itemTitle,
+    customerEmail: params.userEmail,
+    customerName: params.userName,
+    source: params.source,
+    unsupportedMessage: `Payment gateway '${gateway.alias}' is not supported for online booking.`,
+  });
 
   await TemporaryData.create({
     type: PaymentGatewayConst.PAYMENTMETHOD,
@@ -1121,4 +1178,523 @@ export async function getTransactionSettingBySlug(
 
 export async function getTransactionDoctorSetting() {
   return getTransactionSettingBySlug("doctor");
+}
+
+export interface HospitalCashCommissionItem {
+  id: string;
+  kind: "doctor" | "home-service" | "health-package";
+  trx_id: string;
+  label: string;
+  date: string;
+  base_fee: number;
+  commission: number;
+  payable_price: number;
+  createdAt: string;
+}
+
+export interface HospitalCashCommissionSummary {
+  totalAccruedCommission: number;
+  pendingUpcomingCommission: number;
+  totalSettledCommission: number;
+  pendingSettlementAmount: number;
+  outstandingCommission: number;
+  availableToSettle: number;
+  completedCashCount: number;
+  cashItems: HospitalCashCommissionItem[];
+}
+
+export async function getHospitalCashCommissionSummary(
+  hospitalId: string | Types.ObjectId,
+  session?: ClientSession | null
+): Promise<HospitalCashCommissionSummary> {
+  await connectDB();
+  const hid = typeof hospitalId === "string" ? new Types.ObjectId(hospitalId) : hospitalId;
+
+  const [cashDocBookings, cashSvcBookings, pendingDocCash, pendingSvcCash, settlementTrxs] =
+    await Promise.all([
+      DoctorBooking.find({ hospital_id: hid, payment_method: "cash", status: 1 })
+        .populate("doctor_id", "name")
+        .select("trx_id date price total_charge payable_price doctor_id createdAt")
+        .session(session || null)
+        .sort({ createdAt: -1 })
+        .lean(),
+      ServiceBooking.find({ hospital_id: hid, payment_method: "cash", status: 1 })
+        .select("trx_id date booking_type price total_charge payable_price details createdAt")
+        .session(session || null)
+        .sort({ createdAt: -1 })
+        .lean(),
+      DoctorBooking.find({ hospital_id: hid, payment_method: "cash", status: 2 })
+        .select("total_charge")
+        .session(session || null)
+        .lean(),
+      ServiceBooking.find({ hospital_id: hid, payment_method: "cash", status: 2 })
+        .select("total_charge")
+        .session(session || null)
+        .lean(),
+      Transaction.find({
+        hospital_id: hid,
+        type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+      })
+        .select("request_amount status")
+        .session(session || null)
+        .lean(),
+    ]);
+
+  let totalAccrued = 0;
+  const cashItems: HospitalCashCommissionItem[] = [];
+
+  for (const b of cashDocBookings) {
+    const commission = Number(b.total_charge || 0);
+    totalAccrued += commission;
+    const docName = (b.doctor_id as { name?: string } | null)?.name || "Doctor Appointment";
+    cashItems.push({
+      id: b._id.toString(),
+      kind: "doctor",
+      trx_id: b.trx_id,
+      label: docName,
+      date: b.date,
+      base_fee: Number(b.price || 0),
+      commission,
+      payable_price: Number(b.payable_price || 0),
+      createdAt: b.createdAt ? new Date(b.createdAt).toISOString() : "",
+    });
+  }
+
+  for (const s of cashSvcBookings) {
+    const commission = Number(s.total_charge || 0);
+    totalAccrued += commission;
+    const kind = (s.booking_type || "home-service") as "home-service" | "health-package";
+    const sData = (s.details?.data || {}) as {
+      package_name?: string;
+      investigations?: Array<{ name?: string }>;
+    };
+    const label =
+      kind === "health-package"
+        ? sData.package_name || "Health Package"
+        : (sData.investigations || []).map((i) => i.name).filter(Boolean).join(", ") ||
+          "Home Service";
+    cashItems.push({
+      id: s._id.toString(),
+      kind,
+      trx_id: s.trx_id,
+      label,
+      date: s.date,
+      base_fee: Number(s.price || 0),
+      commission,
+      payable_price: Number(s.payable_price || 0),
+      createdAt: s.createdAt ? new Date(s.createdAt).toISOString() : "",
+    });
+  }
+
+  cashItems.sort((a, b) => (b.createdAt > a.createdAt ? 1 : -1));
+
+  const pendingUpcomingCommission = Number(
+    (
+      pendingDocCash.reduce((sum, b) => sum + Number(b.total_charge || 0), 0) +
+      pendingSvcCash.reduce((sum, s) => sum + Number(s.total_charge || 0), 0)
+    ).toFixed(2)
+  );
+
+  let totalSettled = 0;
+  let pendingSettlement = 0;
+  for (const t of settlementTrxs) {
+    if (t.status === PaymentGatewayConst.STATUS_SUCCESS) {
+      totalSettled += Number(t.request_amount || 0);
+    } else if (t.status === PaymentGatewayConst.STATUS_PENDING) {
+      pendingSettlement += Number(t.request_amount || 0);
+    }
+  }
+
+  const totalAccruedCommission = Number(totalAccrued.toFixed(2));
+  const totalSettledCommission = Number(totalSettled.toFixed(2));
+  const pendingSettlementAmount = Number(pendingSettlement.toFixed(2));
+  const outstandingCommission = Math.max(
+    0,
+    Number((totalAccruedCommission - totalSettledCommission).toFixed(2))
+  );
+  const availableToSettle = Math.max(
+    0,
+    Number((outstandingCommission - pendingSettlementAmount).toFixed(2))
+  );
+
+  return {
+    totalAccruedCommission,
+    pendingUpcomingCommission,
+    totalSettledCommission,
+    pendingSettlementAmount,
+    outstandingCommission,
+    availableToSettle,
+    completedCashCount: cashDocBookings.length + cashSvcBookings.length,
+    cashItems,
+  };
+}
+
+export async function initiateCommissionSettlementPayment(params: {
+  hospitalId: string;
+  hospitalEmail: string;
+  hospitalName: string;
+  amount: number;
+  gatewayCurrencyAlias: string;
+  appOrigin?: string;
+}): Promise<InitiateOnlinePaymentResult> {
+  await connectDB();
+  await normalizeGatewayRatesForBaseCurrency();
+
+  const summary = await getHospitalCashCommissionSummary(params.hospitalId);
+  const settleAmt = Number(Number(params.amount || 0).toFixed(2));
+  if (!Number.isFinite(settleAmt) || settleAmt <= 0) {
+    throw new Error("Enter a valid commission settlement amount.");
+  }
+  if (settleAmt > summary.availableToSettle + 0.009) {
+    throw new Error(
+      `Settlement amount exceeds available unpaid cash commission (${summary.availableToSettle.toFixed(2)}).`
+    );
+  }
+
+  const gwCurrency = (await PaymentGatewayCurrency.findOne({
+    alias: params.gatewayCurrencyAlias,
+  })) as IPaymentGatewayCurrency | null;
+  if (!gwCurrency) throw new Error("Invalid payment gateway currency selected.");
+
+  const gateway = (await PaymentGateway.findById(
+    gwCurrency.payment_gateway_id
+  )) as IPaymentGateway | null;
+  if (!gateway || !gateway.status || gateway.type !== PaymentGatewayConst.AUTOMATIC) {
+    throw new Error("Selected payment gateway is unavailable.");
+  }
+
+  const gatewayPayable = Number((gwCurrency.rate * settleAmt).toFixed(2));
+  if (gwCurrency.min_limit > 0 && gatewayPayable < gwCurrency.min_limit) {
+    throw new Error(
+      `Minimum gateway payment for ${gwCurrency.currency_code} is ${gwCurrency.min_limit} ${gwCurrency.currency_code}.`
+    );
+  }
+  if (gwCurrency.max_limit > 0 && gatewayPayable > gwCurrency.max_limit) {
+    throw new Error(
+      `Maximum gateway payment for ${gwCurrency.currency_code} is ${gwCurrency.max_limit} ${gwCurrency.currency_code}.`
+    );
+  }
+
+  const appUrl = (
+    params.appOrigin ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    "https://medicsonlineng.vercel.app"
+  ).replace(/\/+$/, "");
+  const token = generateRandomToken(60);
+
+  const { action, redirectUrl, gatewayResponse } = await dispatchGatewayCheckout({
+    gateway,
+    gwCurrency,
+    gatewayPayable,
+    token,
+    appUrl,
+    itemTitle: `Cash Commission Settlement - ${params.hospitalName}`,
+    customerEmail: params.hospitalEmail,
+    customerName: params.hospitalName,
+    source: "WEB",
+    unsupportedMessage: `Payment gateway '${gateway.alias}' is not supported for online commission settlement.`,
+  });
+
+  await TemporaryData.create({
+    type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+    identifier: token,
+    gateway_code: gateway.alias,
+    currency_code: gwCurrency.currency_code,
+    data: {
+      settlement_kind: "cash_commission",
+      hospital_id: params.hospitalId,
+      hospital_name: params.hospitalName,
+      gateway_id: gateway._id.toString(),
+      gateway_alias: gateway.alias,
+      gateway_name: gateway.name,
+      gateway_currency_id: gwCurrency._id.toString(),
+      gateway_currency_code: gwCurrency.currency_code,
+      request_amount: settleAmt,
+      gateway_payable_price: gatewayPayable,
+      exchange_rate: gwCurrency.rate,
+      source: "WEB",
+      response: gatewayResponse,
+    },
+  });
+
+  return { action, redirectUrl, token, gatewayAlias: gateway.alias };
+}
+
+export async function finalizeCommissionSettlement(params: {
+  token: string;
+  gatewayResponse: Record<string, unknown>;
+  status?: number;
+}) {
+  await connectDB();
+  const existing = await Transaction.findOne({
+    callback_ref: params.token,
+    type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+  });
+  if (existing) return { transaction: existing };
+
+  const tempData = await TemporaryData.findOne({
+    identifier: params.token,
+    type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+  });
+  if (!tempData) throw new Error("Commission settlement session expired or not found.");
+
+  const td = tempData.data as Record<string, unknown>;
+  const hospitalId = String(td.hospital_id || "");
+  if (!hospitalId) throw new Error("Invalid settlement hospital reference.");
+
+  const defCur = await getDefaultCurrency();
+  const created = await withTransaction(async (session) => {
+    const alreadyInTx = await Transaction.findOne({
+      callback_ref: params.token,
+      type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+    }).session(session || null);
+    if (alreadyInTx) return alreadyInTx;
+
+    const wallet = defCur._id
+      ? await HospitalWallet.findOne({
+          hospital_id: hospitalId,
+          currency_id: defCur._id,
+        }).session(session || null)
+      : await HospitalWallet.findOne({ hospital_id: hospitalId }).session(session || null);
+
+    const reqAmt = Number(Number(td.request_amount || 0).toFixed(2));
+    const trxStatus = params.status ?? PaymentGatewayConst.STATUS_SUCCESS;
+
+    const [trx] = await Transaction.create(
+      [
+        {
+          type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+          trx_id: generateTrxId("CS", 16),
+          user_type: GlobalConst.HOSPITAL,
+          hospital_id: hospitalId,
+          wallet_id: wallet?._id || null,
+          payment_gateway_currency_id: td.gateway_currency_id || null,
+          request_amount: reqAmt,
+          request_currency: defCur.code || "NGN",
+          exchange_rate: Number(td.exchange_rate || 1),
+          percent_charge: 0,
+          fixed_charge: 0,
+          total_charge: 0,
+          total_payable: Number(td.gateway_payable_price || reqAmt),
+          receive_amount: reqAmt,
+          receiver_type: "ADMIN",
+          available_balance: Number((wallet?.balance || 0).toFixed(2)),
+          payment_currency: String(td.gateway_currency_code || defCur.code || "NGN"),
+          remark: `Cash commission settled via ${String(td.gateway_name || "Online Gateway")}`,
+          details: {
+            mode: "gateway",
+            gateway_alias: td.gateway_alias,
+            gateway_name: td.gateway_name,
+            gateway_response: params.gatewayResponse,
+          },
+          status: trxStatus,
+          callback_ref: params.token,
+        },
+      ],
+      { session }
+    );
+
+    await TemporaryData.deleteOne({ _id: tempData._id }).session(session || null);
+    return trx;
+  });
+
+  const hospitalDoc = await Hospital.findById(hospitalId)
+    .select("hospital_name email")
+    .lean();
+  const hospName = hospitalDoc?.hospital_name || String(td.hospital_name || "Hospital");
+  const amtText = `${Number(created.request_amount).toFixed(2)} ${defCur.code || "NGN"}`;
+
+  await Promise.all([
+    broadcastHospitalNotification(hospitalId, {
+      title: `Cash Commission Settled (#${created.trx_id})`,
+      subtitle: `${amtText} remitted via ${String(td.gateway_name || "Gateway")}`,
+      href: "/hospitals/cash-settlement",
+    }),
+    notifyAdminEvent({
+      type: "COMMISSION_SETTLEMENT",
+      kind: "withdraw",
+      title: `Cash Commission Settled #${created.trx_id} (${hospName})`,
+      subtitle: `${amtText} via ${String(td.gateway_name || "Online Gateway")}`,
+      href: "/admin/commission-settlements",
+    }),
+  ]);
+
+  const settings = await getBasicSettings();
+  if (settings.email_notification && hospitalDoc?.email) {
+    const subject = `Cash Commission Settlement Confirmed - ${created.trx_id}`;
+    const html = renderBrandedEmailHtml({
+      siteName: settings.site_name,
+      greeting: `Hello <strong>${hospName}</strong>,`,
+      title: "Cash Commission Remittance Confirmed",
+      bodyHtml: `<p>Your online platform commission settlement for Cash bookings has been received and applied to your account.</p>`,
+      details: [
+        ["Transaction ID", created.trx_id],
+        ["Amount Settled", amtText],
+        ["Payment Gateway", String(td.gateway_name || "Online Gateway")],
+        [
+          "Gateway Paid",
+          `${Number(created.total_payable).toFixed(2)} ${String(created.payment_currency || defCur.code)}`,
+        ],
+        ["Status", "Settled"],
+      ],
+    });
+    await Promise.all([
+      HospitalMailLog.create({
+        hospital_id: hospitalId,
+        method: "SMTP",
+        subject,
+        message: html,
+      }).catch(() => {}),
+      sendEmail({ to: hospitalDoc.email, subject, html }).catch(() => {}),
+    ]);
+  }
+
+  return { transaction: created };
+}
+
+export async function settleCashCommissionFromWallet(params: {
+  hospitalId: string;
+  amount: number;
+  initiatedBy: "hospital" | "admin";
+  adminId?: string;
+  note?: string;
+}) {
+  await connectDB();
+  const settleAmt = Number(Number(params.amount || 0).toFixed(2));
+  if (!Number.isFinite(settleAmt) || settleAmt <= 0) {
+    throw new Error("Enter a valid positive settlement amount.");
+  }
+
+  const defCur = await getDefaultCurrency();
+  const { transaction, summary, hospital } = await withTransaction(async (session) => {
+    const hospitalDoc = await Hospital.findById(params.hospitalId)
+      .select("hospital_name email")
+      .session(session || null)
+      .lean();
+    if (!hospitalDoc) throw new Error("Hospital not found.");
+
+    const curSummary = await getHospitalCashCommissionSummary(params.hospitalId, session);
+    if (curSummary.availableToSettle <= 0) {
+      throw new Error("No unsettled cash commission balance is currently due.");
+    }
+    if (settleAmt > curSummary.availableToSettle + 0.009) {
+      throw new Error(
+        `Settlement amount (${settleAmt.toFixed(2)}) exceeds available unsettled balance (${curSummary.availableToSettle.toFixed(2)} ${defCur.code}).`
+      );
+    }
+
+    const curId =
+      defCur._id ||
+      (await Currency.findOne({ default: true }).select("_id").session(session || null).lean())?._id;
+    const updatedWallet = await HospitalWallet.findOneAndUpdate(
+      {
+        hospital_id: params.hospitalId,
+        ...(curId ? { currency_id: curId } : {}),
+        balance: { $gte: settleAmt },
+      },
+      { $inc: { balance: -settleAmt } },
+      { session, new: true }
+    );
+    if (!updatedWallet) {
+      throw new Error("Insufficient hospital online wallet balance for this settlement.");
+    }
+
+    const cleanBalance = Number(Math.max(0, updatedWallet.balance).toFixed(2));
+    if (Math.abs(updatedWallet.balance - cleanBalance) > 0.0001) {
+      updatedWallet.balance = cleanBalance;
+      await updatedWallet.save({ session });
+    }
+
+    const trxId = generateTrxId("CS", 16);
+    const [createdTrx] = await Transaction.create(
+      [
+        {
+          type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+          trx_id: trxId,
+          user_type: GlobalConst.HOSPITAL,
+          hospital_id: params.hospitalId,
+          wallet_id: updatedWallet._id,
+          request_amount: settleAmt,
+          request_currency: defCur.code || "NGN",
+          exchange_rate: 1,
+          percent_charge: 0,
+          fixed_charge: 0,
+          total_charge: 0,
+          total_payable: settleAmt,
+          receive_amount: settleAmt,
+          receiver_type: "ADMIN",
+          available_balance: cleanBalance,
+          payment_currency: defCur.code || "NGN",
+          remark:
+            params.note?.trim() ||
+            (params.initiatedBy === "admin"
+              ? "Cash commission deducted from hospital online wallet by Admin"
+              : "Cash commission settled from hospital online wallet"),
+          details: {
+            mode: "wallet",
+            initiated_by: params.initiatedBy,
+            admin_id: params.adminId || null,
+            note: params.note?.trim() || "",
+          },
+          status: PaymentGatewayConst.STATUS_SUCCESS,
+        },
+      ],
+      { session }
+    );
+
+    const nextSummary = await getHospitalCashCommissionSummary(params.hospitalId, session);
+    return { transaction: createdTrx, summary: nextSummary, hospital: hospitalDoc };
+  });
+
+  const amtText = `${settleAmt.toFixed(2)} ${defCur.code || "NGN"}`;
+  const sourceLabel =
+    params.initiatedBy === "admin" ? "Deducted by Admin from Online Wallet" : "Hospital Online Wallet";
+
+  await Promise.all([
+    broadcastHospitalNotification(params.hospitalId, {
+      title: `Cash Commission Settled (#${transaction.trx_id})`,
+      subtitle: `${amtText} · ${sourceLabel}`,
+      href: "/hospitals/cash-settlement",
+    }),
+    ...(params.initiatedBy === "hospital"
+      ? [
+          notifyAdminEvent({
+            type: "COMMISSION_SETTLEMENT",
+            kind: "withdraw",
+            title: `Cash Commission Settled #${transaction.trx_id} (${hospital.hospital_name})`,
+            subtitle: `${amtText} deducted from online wallet`,
+            href: "/admin/commission-settlements",
+          }),
+        ]
+      : []),
+  ]);
+
+  const settings = await getBasicSettings();
+  if (settings.email_notification && hospital.email) {
+    const subject = `Cash Commission Settled via Wallet - ${transaction.trx_id}`;
+    const html = renderBrandedEmailHtml({
+      siteName: settings.site_name,
+      greeting: `Hello <strong>${hospital.hospital_name}</strong>,`,
+      title: "Cash Commission Settled from Online Wallet",
+      bodyHtml: `<p>${amtText} has been settled toward your accrued platform commission on completed Cash bookings.</p>`,
+      details: [
+        ["Transaction ID", transaction.trx_id],
+        ["Settled Amount", amtText],
+        ["Method", sourceLabel],
+        ["Remaining Wallet Balance", `${Number(transaction.available_balance).toFixed(2)} ${defCur.code}`],
+        ["Remaining Cash Commission Due", `${summary.outstandingCommission.toFixed(2)} ${defCur.code}`],
+      ],
+    });
+    await Promise.all([
+      HospitalMailLog.create({
+        hospital_id: params.hospitalId,
+        method: "SMTP",
+        subject,
+        message: html,
+      }).catch(() => {}),
+      sendEmail({ to: hospital.email, subject, html }).catch(() => {}),
+    ]);
+  }
+
+  return { transaction, summary };
 }

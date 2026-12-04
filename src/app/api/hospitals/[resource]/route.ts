@@ -46,7 +46,11 @@ import {
 } from "@/lib/constants";
 import {
   calculateMoneyOutCharges,
+  getHospitalCashCommissionSummary,
+  initiateCommissionSettlementPayment,
+  isSupportedOnlineCheckoutGateway,
   normalizeGatewayRatesForBaseCurrency,
+  settleCashCommissionFromWallet,
 } from "@/lib/payments";
 import { processDynamicFormSubmission } from "@/lib/validators/dynamic-fields";
 import {
@@ -115,6 +119,7 @@ export async function GET(
     "service-requests",
     "withdraw",
     "withdraw-instruction",
+    "cash-settlement",
   ];
   if (kycProtectedGet.includes(resource)) {
     const settings = await getBasicSettings();
@@ -339,6 +344,62 @@ export async function GET(
     });
   }
 
+  if (resource === "cash-settlement") {
+    await normalizeGatewayRatesForBaseCurrency();
+    const [{ wallet, defCur }, offlineWallet, summary, gateways, gwCurrencies, rawSettlements] =
+      await Promise.all([
+        getHospitalDefaultWallet(hospital._id),
+        HospitalOfflineWallet.findOne({ hospital_id: hospital._id }).lean(),
+        getHospitalCashCommissionSummary(hospital._id),
+        PaymentGateway.find({
+          type: PaymentGatewayConst.AUTOMATIC,
+          status: true,
+        }).lean(),
+        PaymentGatewayCurrency.find().lean(),
+        Transaction.find({
+          hospital_id: hospital._id,
+          type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+        })
+          .populate("payment_gateway_currency_id", "name currency_code")
+          .sort({ createdAt: -1 })
+          .lean(),
+      ]);
+
+    const supportedGwIds = new Set(
+      gateways
+        .filter((g) => isSupportedOnlineCheckoutGateway(g.alias))
+        .map((g) => g._id.toString())
+    );
+    const defCode = String(defCur?.code || "NGN").toUpperCase();
+    const onlineGatewayCurrencies = gwCurrencies
+      .filter((c) => supportedGwIds.has(c.payment_gateway_id.toString()))
+      .sort((a, b) => {
+        const aIsDef = String(a.currency_code || "").toUpperCase() === defCode ? 0 : 1;
+        const bIsDef = String(b.currency_code || "").toUpperCase() === defCode ? 0 : 1;
+        if (aIsDef !== bIsDef) return aIsDef - bIsDef;
+        return String(a.name || "").localeCompare(String(b.name || ""));
+      });
+
+    const settlements = rawSettlements.map((s) => {
+      const det = (s.details || {}) as Record<string, unknown>;
+      return {
+        ...s,
+        proof_url: det.proof_file
+          ? `/api/files/signed?key=${encodeURIComponent(String(det.proof_file))}`
+          : null,
+      };
+    });
+
+    return apiSuccess("Cash commission settlement info loaded", {
+      currency: defCur,
+      wallet,
+      offlineWalletBalance: Number(offlineWallet?.balance || 0),
+      summary,
+      onlineGatewayCurrencies,
+      settlements,
+    });
+  }
+
   if (resource === "support-tickets") {
     const token = req.nextUrl.searchParams.get("token");
     if (token) {
@@ -380,6 +441,7 @@ export async function POST(
     "service-requests",
     "withdraw",
     "withdraw-instruction",
+    "cash-settlement",
   ];
   if (kycProtected.includes(resource)) {
     const settings = await getBasicSettings();
@@ -1470,6 +1532,176 @@ export async function POST(
       ticket,
       redirect: `/hospitals/support-ticket/${token}`,
     });
+  }
+
+  // --- Cash Commission Settlement (Online Wallet / Payment Gateway / Manual Proof) ---
+  if (resource === "cash-settlement") {
+    const contentType = req.headers.get("content-type") || "";
+    let mode = "";
+    let rawAmount = "";
+    let gatewayCurrencyAlias = "";
+    let reference = "";
+    let paymentChannel = "";
+    let notes = "";
+    let proofFile: File | null = null;
+
+    if (contentType.includes("multipart/form-data")) {
+      const fd = await req.formData();
+      mode = String(fd.get("mode") || "").trim().toLowerCase();
+      rawAmount = String(fd.get("amount") || "");
+      gatewayCurrencyAlias = String(fd.get("gateway_currency") || "").trim();
+      reference = String(fd.get("reference") || "").trim();
+      paymentChannel = String(fd.get("payment_channel") || "").trim();
+      notes = String(fd.get("notes") || "").trim();
+      const maybeFile = fd.get("proof_file");
+      if (maybeFile instanceof File && maybeFile.size > 0) {
+        proofFile = maybeFile;
+      }
+    } else {
+      const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+      mode = String(body.mode || "").trim().toLowerCase();
+      rawAmount = String(body.amount || "");
+      gatewayCurrencyAlias = String(body.gateway_currency || "").trim();
+      reference = String(body.reference || "").trim();
+      paymentChannel = String(body.payment_channel || "").trim();
+      notes = String(body.notes || "").trim();
+    }
+
+    const amount = Number(Number(rawAmount || 0).toFixed(2));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return apiError("Enter a valid positive settlement amount.", null, 422);
+    }
+
+    try {
+      if (mode === "wallet") {
+        const result = await settleCashCommissionFromWallet({
+          hospitalId: hospital._id.toString(),
+          amount,
+          initiatedBy: "hospital",
+          note: notes,
+        });
+        return apiSuccess("Cash commission settled from online wallet!", result);
+      }
+
+      if (mode === "gateway") {
+        if (!gatewayCurrencyAlias) {
+          return apiError("Select a payment gateway option.", null, 422);
+        }
+        const checkout = await initiateCommissionSettlementPayment({
+          hospitalId: hospital._id.toString(),
+          hospitalEmail: hospital.email,
+          hospitalName: hospital.hospital_name,
+          amount,
+          gatewayCurrencyAlias,
+          appOrigin: req.nextUrl.origin,
+        });
+        return apiSuccess("Redirecting to payment gateway...", checkout);
+      }
+
+      if (mode === "manual") {
+        if (reference.length < 3) {
+          return apiError("Transfer reference number (at least 3 characters) is required.", null, 422);
+        }
+
+        const trxId = generateTrxId("CS", 16);
+        let proofKey: string | null = null;
+        let proofName: string | null = null;
+
+        if (proofFile) {
+          const ext = (proofFile.name.split(".").pop() || "").toLowerCase();
+          const mime = (proofFile.type || "").toLowerCase();
+          const allowedExt = ["jpg", "jpeg", "png", "webp", "pdf"];
+          if (
+            !mime.startsWith("image/") &&
+            mime !== "application/pdf" &&
+            !allowedExt.includes(ext)
+          ) {
+            return apiError("Receipt proof must be an image (JPG/PNG/WEBP) or PDF file.", null, 422);
+          }
+          const buf = Buffer.from(await proofFile.arrayBuffer());
+          const uploaded = await uploadFileToStorage({
+            buffer: buf,
+            originalName: proofFile.name,
+            mimeType: proofFile.type || "application/octet-stream",
+            category: "transaction",
+            subFolder: trxId,
+          });
+          proofKey = uploaded.key;
+          proofName = proofFile.name;
+        }
+
+        const defCur = await getDefaultCurrency();
+        const { createdTrx, updatedSummary } = await withTransaction(async (session) => {
+          const curSummary = await getHospitalCashCommissionSummary(hospital._id, session);
+          if (curSummary.availableToSettle <= 0) {
+            throw new Error("No unsettled cash commission balance is currently due.");
+          }
+          if (amount > curSummary.availableToSettle + 0.009) {
+            throw new Error(
+              `Amount (${amount.toFixed(2)}) exceeds available unsettled balance (${curSummary.availableToSettle.toFixed(2)} ${defCur.code}).`
+            );
+          }
+
+          const { wallet } = await getHospitalDefaultWallet(hospital._id);
+          const [trx] = await Transaction.create(
+            [
+              {
+                type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+                trx_id: trxId,
+                user_type: GlobalConst.HOSPITAL,
+                hospital_id: hospital._id,
+                wallet_id: wallet?._id || null,
+                request_amount: amount,
+                request_currency: defCur.code || "NGN",
+                exchange_rate: 1,
+                percent_charge: 0,
+                fixed_charge: 0,
+                total_charge: 0,
+                total_payable: amount,
+                receive_amount: amount,
+                receiver_type: "ADMIN",
+                available_balance: Number((wallet?.balance || 0).toFixed(2)),
+                payment_currency: defCur.code || "NGN",
+                remark: notes || `Manual bank transfer (${reference})`,
+                details: {
+                  mode: "manual",
+                  reference,
+                  payment_channel: paymentChannel || "Bank Transfer",
+                  notes,
+                  proof_file: proofKey,
+                  proof_name: proofName,
+                },
+                status: PaymentGatewayConst.STATUS_PENDING,
+              },
+            ],
+            { session }
+          );
+          const nextSummary = await getHospitalCashCommissionSummary(hospital._id, session);
+          return { createdTrx: trx, updatedSummary: nextSummary };
+        });
+
+        await notifyAdminEvent({
+          type: "COMMISSION_SETTLEMENT",
+          kind: "withdraw",
+          title: `Manual Cash Settlement #${createdTrx.trx_id} (${hospital.hospital_name})`,
+          subtitle: `${amount.toFixed(2)} ${defCur.code || "NGN"} · Ref: ${reference}`,
+          href: "/admin/commission-settlements?status=pending",
+        });
+
+        return apiSuccess("Manual settlement proof submitted for Admin verification!", {
+          transaction: createdTrx,
+          summary: updatedSummary,
+        });
+      }
+
+      return apiError("Invalid settlement mode. Choose wallet, gateway, or manual.", null, 422);
+    } catch (err) {
+      return apiError(
+        err instanceof Error ? err.message : "Could not process commission settlement.",
+        null,
+        400
+      );
+    }
   }
 
   if (resource === "support-messages") {

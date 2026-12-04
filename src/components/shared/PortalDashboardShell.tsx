@@ -27,6 +27,7 @@ const HOSPITAL_KYC_GATED_PATHS = [
   "/hospitals/booking-request",
   "/hospitals/home-service-request",
   "/hospitals/withdraw-money",
+  "/hospitals/cash-settlement",
   "/hospitals/department",
   "/hospitals/branch",
   "/hospitals/doctor",
@@ -40,6 +41,7 @@ function resolveFallbackBreadcrumb(pathname: string): string | null {
   if (pathname.includes("/support-ticket")) return "Support Ticket";
   if (pathname.includes("/withdraw-money/instruction")) return "Withdraw Instructions";
   if (pathname.includes("/withdraw-money/logs")) return "Withdraw Logs";
+  if (pathname.includes("/cash-settlement")) return "Cash Commission Settlement";
   return null;
 }
 

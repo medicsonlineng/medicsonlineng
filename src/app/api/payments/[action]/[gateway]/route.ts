@@ -7,6 +7,7 @@ import {
   PaymentGateway,
   ServiceBooking,
   TemporaryData,
+  Transaction,
 } from "@/lib/models";
 import {
   apiError,
@@ -14,6 +15,7 @@ import {
   extractClientDevice,
 } from "@/lib/auth/helpers";
 import {
+  finalizeCommissionSettlement,
   finalizeOnlineBooking,
   getCredentialValue,
   verifyPerfectMoneyV2Hash,
@@ -82,17 +84,24 @@ async function handlePaymentAction(
   const resolvedTemp = await resolveTempPayment(rawToken);
   const token = resolvedTemp?.identifier || rawToken;
   const isApp = params["r-source"] === "APP";
+  let isCommissionSettlement =
+    resolvedTemp?.type === PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT;
   const appUrl = (
     req.nextUrl.origin ||
     process.env.NEXT_PUBLIC_APP_URL ||
     "https://medicsonlineng.vercel.app"
   ).replace(/\/+$/, "");
 
+  const cancelTargetPath = (isCommission: boolean) =>
+    isCommission
+      ? "/hospitals/cash-settlement?payment=canceled"
+      : "/find-doctor?payment=canceled";
+
   // 1. Cancel handler
   if (action === "cancel") {
     if (token) await TemporaryData.deleteOne({ identifier: token });
     if (isApp) return apiError("Payment canceled.", null, 400);
-    return NextResponse.redirect(`${appUrl}/find-doctor?payment=canceled`);
+    return NextResponse.redirect(`${appUrl}${cancelTargetPath(isCommissionSettlement)}`);
   }
 
   // 2. Paystack dedicated callback verification (/api/payments/paystack/callback)
@@ -111,7 +120,28 @@ async function handlePaymentAction(
     };
     if (!verifyJson.status || verifyJson.data?.status !== "success") {
       if (isApp) return apiError("Paystack verification failed.", null, 400);
-      return NextResponse.redirect(`${appUrl}/find-doctor?payment=failed`);
+      return NextResponse.redirect(
+        `${appUrl}${isCommissionSettlement ? "/hospitals/cash-settlement?payment=failed" : "/find-doctor?payment=failed"}`
+      );
+    }
+    if (isCommissionSettlement) {
+      const { transaction } = await finalizeCommissionSettlement({
+        token,
+        gatewayResponse: verifyJson as unknown as Record<string, unknown>,
+      });
+      if (isApp) return apiSuccess("Payment successful!", { transaction });
+      return NextResponse.redirect(`${appUrl}/hospitals/cash-settlement?payment=success`);
+    }
+    const existingCommission =
+      !resolvedTemp && token
+        ? await Transaction.findOne({
+            callback_ref: token,
+            type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+          })
+        : null;
+    if (existingCommission) {
+      if (isApp) return apiSuccess("Payment successful!", { transaction: existingCommission });
+      return NextResponse.redirect(`${appUrl}/hospitals/cash-settlement?payment=success`);
     }
     const { booking, kind } = await finalizeOnlineBooking({
       token,
@@ -145,6 +175,32 @@ async function handlePaymentAction(
     }
 
     if (gateway === PaymentGatewayConst.COIN_GATE && params.status === "paid" && token) {
+      const existingCommission = await Transaction.findOne({
+        callback_ref: token,
+        type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+      });
+      if (existingCommission) {
+        if (existingCommission.status === PaymentGatewayConst.STATUS_PENDING) {
+          existingCommission.status = PaymentGatewayConst.STATUS_SUCCESS;
+          existingCommission.details = {
+            ...(existingCommission.details || {}),
+            ipn: params,
+          };
+          existingCommission.markModified("details");
+          await existingCommission.save();
+        }
+        return apiSuccess("CoinGate IPN processed.");
+      }
+
+      if (resolvedTemp?.type === PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT) {
+        await finalizeCommissionSettlement({
+          token,
+          gatewayResponse: params,
+          status: PaymentGatewayConst.STATUS_SUCCESS,
+        }).catch(() => {});
+        return apiSuccess("CoinGate IPN processed.");
+      }
+
       const existing =
         (await DoctorBooking.findOne({ callback_ref: token })) ||
         (await ServiceBooking.findOne({ callback_ref: token }));
@@ -192,18 +248,29 @@ async function handlePaymentAction(
           receivedHash: params.V2_HASH || "",
         });
         if (ok && token) {
-          await finalizeOnlineBooking({
-            token,
-            gatewayResponse: params,
-            creditWalletNow: true,
-          });
+          if (resolvedTemp?.type === PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT) {
+            await finalizeCommissionSettlement({
+              token,
+              gatewayResponse: params,
+            });
+          } else {
+            await finalizeOnlineBooking({
+              token,
+              gatewayResponse: params,
+              creditWalletNow: true,
+            });
+          }
         }
       }
       return apiSuccess("Perfect Money IPN handled.");
     }
 
     if (gateway === PaymentGatewayConst.SSLCOMMERZ && params.status === "VALID" && token) {
-      await finalizeOnlineBooking({ token, gatewayResponse: params, creditWalletNow: true }).catch(() => {});
+      if (resolvedTemp?.type === PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT) {
+        await finalizeCommissionSettlement({ token, gatewayResponse: params }).catch(() => {});
+      } else {
+        await finalizeOnlineBooking({ token, gatewayResponse: params, creditWalletNow: true }).catch(() => {});
+      }
       return apiSuccess("SSLCommerz IPN handled.");
     }
 
@@ -215,6 +282,14 @@ async function handlePaymentAction(
     try {
       const tempData = resolvedTemp || (await resolveTempPayment(token));
       if (!tempData) {
+        const existingCommission = await Transaction.findOne({
+          callback_ref: token,
+          type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+        });
+        if (existingCommission) {
+          if (isApp) return apiSuccess("Payment already confirmed.", { transaction: existingCommission });
+          return NextResponse.redirect(`${appUrl}/hospitals/cash-settlement?payment=success`);
+        }
         const existingDoc = await DoctorBooking.findOne({ callback_ref: token });
         if (existingDoc) {
           if (isApp) return apiSuccess("Payment already confirmed.", { booking: existingDoc });
@@ -227,6 +302,9 @@ async function handlePaymentAction(
         }
         throw new Error("Payment session expired.");
       }
+
+      isCommissionSettlement =
+        tempData.type === PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT;
 
       const gwDoc = await PaymentGateway.findOne({ alias: gateway });
       if (!gwDoc) throw new Error("Payment gateway not found.");
@@ -256,7 +334,7 @@ async function handlePaymentAction(
         if (params.status === "cancelled") {
           await TemporaryData.deleteOne({ _id: tempData._id });
           if (isApp) return apiError("Payment cancelled.", null, 400);
-          return NextResponse.redirect(`${appUrl}/find-doctor?payment=canceled`);
+          return NextResponse.redirect(`${appUrl}${cancelTargetPath(isCommissionSettlement)}`);
         }
         const secretKey = getCredentialValue(gwDoc, ["secret_key", "secret-key"]);
         const txId = params.transaction_id || "";
@@ -347,6 +425,22 @@ async function handlePaymentAction(
         }
       }
 
+      if (isCommissionSettlement) {
+        const settleStatus =
+          gateway === PaymentGatewayConst.COIN_GATE
+            ? PaymentGatewayConst.STATUS_PENDING
+            : PaymentGatewayConst.STATUS_SUCCESS;
+        const { transaction } = await finalizeCommissionSettlement({
+          token,
+          gatewayResponse: params,
+          status: settleStatus,
+        });
+        if (isApp) return apiSuccess("Payment completed successfully!", { transaction });
+        const statusParam =
+          settleStatus === PaymentGatewayConst.STATUS_PENDING ? "pending" : "success";
+        return NextResponse.redirect(`${appUrl}/hospitals/cash-settlement?payment=${statusParam}`);
+      }
+
       const creditNow = gateway !== PaymentGatewayConst.COIN_GATE;
       const { booking, kind } = await finalizeOnlineBooking({
         token,
@@ -364,7 +458,8 @@ async function handlePaymentAction(
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Payment verification failed.";
       if (isApp) return apiError(msg, null, 400);
-      return NextResponse.redirect(`${appUrl}/find-doctor?payment=error&msg=${encodeURIComponent(msg)}`);
+      const errBase = isCommissionSettlement ? "/hospitals/cash-settlement" : "/find-doctor";
+      return NextResponse.redirect(`${appUrl}${errBase}?payment=error&msg=${encodeURIComponent(msg)}`);
     }
   }
 

@@ -78,6 +78,7 @@ import { getDefaultCurrency, getSiteSection } from "@/lib/data/site-data";
 import {
   ensureTransactionSettings,
   normalizeGatewayRatesForBaseCurrency,
+  settleCashCommissionFromWallet,
 } from "@/lib/payments";
 import { DEFAULT_SITE_SECTIONS } from "@/lib/data/defaults";
 import {
@@ -104,6 +105,7 @@ const RESOURCE_PERMISSION_MAP: Record<string, string> = {
   "trx-settings": "admin.trx.settings.index",
   "booking-logs": "admin.booking.log.index",
   "money-out": "admin.money.out.index",
+  "commission-settlements": "admin.commission.settlement.index",
   users: "admin.users.index",
   hospitals: "admin.hospitals.index",
   admins: "admin.admins.index",
@@ -472,6 +474,185 @@ export async function GET(
       .sort({ createdAt: -1 })
       .lean();
     return apiSuccess("Money out logs loaded", { logs });
+  }
+
+  if (resource === "commission-settlements") {
+    const statusParam = req.nextUrl.searchParams.get("status");
+    const hospitalIdParam = req.nextUrl.searchParams.get("hospital_id");
+    const defCur = await getDefaultCurrency();
+
+    const logFilter: Record<string, unknown> = {
+      type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+    };
+    if (statusParam === "pending") logFilter.status = PaymentGatewayConst.STATUS_PENDING;
+    if (statusParam === "complete") logFilter.status = PaymentGatewayConst.STATUS_SUCCESS;
+    if (statusParam === "canceled") logFilter.status = PaymentGatewayConst.STATUS_REJECTED;
+    if (hospitalIdParam) logFilter.hospital_id = hospitalIdParam;
+
+    const [
+      hospitals,
+      onlineWallets,
+      offlineWallets,
+      completedDocCash,
+      completedSvcCash,
+      pendingDocCash,
+      pendingSvcCash,
+      allSettlements,
+      filteredLogs,
+    ] = await Promise.all([
+      Hospital.find({ deleted_at: null })
+        .select("hospital_name email username mobile status kyc_verified")
+        .lean(),
+      HospitalWallet.find(defCur._id ? { currency_id: defCur._id } : {})
+        .select("hospital_id balance")
+        .lean(),
+      HospitalOfflineWallet.find().select("hospital_id balance").lean(),
+      DoctorBooking.find({ payment_method: "cash", status: 1 })
+        .select("hospital_id total_charge")
+        .lean(),
+      ServiceBooking.find({ payment_method: "cash", status: 1 })
+        .select("hospital_id total_charge")
+        .lean(),
+      DoctorBooking.find({ payment_method: "cash", status: 2 })
+        .select("hospital_id total_charge")
+        .lean(),
+      ServiceBooking.find({ payment_method: "cash", status: 2 })
+        .select("hospital_id total_charge")
+        .lean(),
+      Transaction.find({ type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT })
+        .select("hospital_id request_amount status")
+        .lean(),
+      Transaction.find(logFilter)
+        .populate("hospital_id", "hospital_name email username")
+        .populate("payment_gateway_currency_id", "name currency_code")
+        .sort({ createdAt: -1 })
+        .lean(),
+    ]);
+
+    const onlineWalletMap = new Map<string, number>();
+    for (const w of onlineWallets) {
+      onlineWalletMap.set(w.hospital_id.toString(), Number(w.balance || 0));
+    }
+    const offlineWalletMap = new Map<string, number>();
+    for (const ow of offlineWallets) {
+      offlineWalletMap.set(ow.hospital_id.toString(), Number(ow.balance || 0));
+    }
+
+    const accruedMap = new Map<string, number>();
+    const cashCountMap = new Map<string, number>();
+    for (const b of completedDocCash) {
+      const hid = b.hospital_id?.toString();
+      if (!hid) continue;
+      accruedMap.set(hid, (accruedMap.get(hid) || 0) + Number(b.total_charge || 0));
+      cashCountMap.set(hid, (cashCountMap.get(hid) || 0) + 1);
+    }
+    for (const s of completedSvcCash) {
+      const hid = s.hospital_id?.toString();
+      if (!hid) continue;
+      accruedMap.set(hid, (accruedMap.get(hid) || 0) + Number(s.total_charge || 0));
+      cashCountMap.set(hid, (cashCountMap.get(hid) || 0) + 1);
+    }
+
+    const upcomingMap = new Map<string, number>();
+    for (const b of [...pendingDocCash, ...pendingSvcCash]) {
+      const hid = b.hospital_id?.toString();
+      if (!hid) continue;
+      upcomingMap.set(hid, (upcomingMap.get(hid) || 0) + Number(b.total_charge || 0));
+    }
+
+    const settledMap = new Map<string, number>();
+    const pendingSettlementMap = new Map<string, number>();
+    for (const t of allSettlements) {
+      const hid = t.hospital_id?.toString();
+      if (!hid) continue;
+      if (t.status === PaymentGatewayConst.STATUS_SUCCESS) {
+        settledMap.set(hid, (settledMap.get(hid) || 0) + Number(t.request_amount || 0));
+      } else if (t.status === PaymentGatewayConst.STATUS_PENDING) {
+        pendingSettlementMap.set(
+          hid,
+          (pendingSettlementMap.get(hid) || 0) + Number(t.request_amount || 0)
+        );
+      }
+    }
+
+    let totalCashCommission = 0;
+    let totalSettled = 0;
+    let totalPendingReview = 0;
+    let totalOutstanding = 0;
+    let hospitalsWithBalanceCount = 0;
+
+    const hospitalBalances = hospitals
+      .map((h) => {
+        const hid = h._id.toString();
+        const accrued = Number((accruedMap.get(hid) || 0).toFixed(2));
+        const settled = Number((settledMap.get(hid) || 0).toFixed(2));
+        const pendingReview = Number((pendingSettlementMap.get(hid) || 0).toFixed(2));
+        const upcoming = Number((upcomingMap.get(hid) || 0).toFixed(2));
+        const outstanding = Math.max(0, Number((accrued - settled).toFixed(2)));
+        const availableToSettle = Math.max(
+          0,
+          Number((outstanding - pendingReview).toFixed(2))
+        );
+
+        totalCashCommission += accrued;
+        totalSettled += settled;
+        totalPendingReview += pendingReview;
+        totalOutstanding += outstanding;
+        if (outstanding > 0) hospitalsWithBalanceCount += 1;
+
+        return {
+          hospital_id: hid,
+          hospital_name: h.hospital_name,
+          email: h.email,
+          username: h.username,
+          online_wallet_balance: Number((onlineWalletMap.get(hid) || 0).toFixed(2)),
+          offline_wallet_balance: Number((offlineWalletMap.get(hid) || 0).toFixed(2)),
+          accrued_commission: accrued,
+          upcoming_cash_commission: upcoming,
+          settled_commission: settled,
+          pending_settlement: pendingReview,
+          outstanding_commission: outstanding,
+          available_to_settle: availableToSettle,
+          completed_cash_count: cashCountMap.get(hid) || 0,
+        };
+      })
+      .filter(
+        (row) =>
+          row.accrued_commission > 0 ||
+          row.upcoming_cash_commission > 0 ||
+          row.settled_commission > 0 ||
+          row.pending_settlement > 0 ||
+          row.online_wallet_balance > 0
+      )
+      .sort((a, b) => {
+        if (b.outstanding_commission !== a.outstanding_commission) {
+          return b.outstanding_commission - a.outstanding_commission;
+        }
+        return b.accrued_commission - a.accrued_commission;
+      });
+
+    const logs = filteredLogs.map((l) => {
+      const det = (l.details || {}) as Record<string, unknown>;
+      return {
+        ...l,
+        proof_url: det.proof_file
+          ? `/api/files/signed?key=${encodeURIComponent(String(det.proof_file))}`
+          : null,
+      };
+    });
+
+    return apiSuccess("Cash commission settlements loaded", {
+      currency: defCur,
+      kpis: {
+        totalCashCommission: Number(totalCashCommission.toFixed(2)),
+        totalSettled: Number(totalSettled.toFixed(2)),
+        totalPendingReview: Number(totalPendingReview.toFixed(2)),
+        totalOutstanding: Number(totalOutstanding.toFixed(2)),
+        hospitalsWithBalanceCount,
+      },
+      hospitalBalances,
+      logs,
+    });
   }
 
   if (resource === "users") {
@@ -1828,6 +2009,153 @@ async function handleAdminPost(
       return apiSuccess("Withdrawal rejected and refunded to hospital wallet!", { transaction: trx });
     }
     return apiError("Invalid money-out action.", null, 400);
+  }
+
+  if (resource === "commission-settlements") {
+    const op = String(body.op || "");
+    const id = String(body.id || "");
+    const reason = String(body.reason || "").trim();
+
+    if (op === "deduct-wallet") {
+      const hospitalId = String(body.hospital_id || "");
+      const amount = Number(Number(body.amount || 0).toFixed(2));
+      const note = String(body.note || "").trim();
+      if (!hospitalId || !Number.isFinite(amount) || amount <= 0) {
+        return apiError("Valid hospital and positive amount are required.", null, 422);
+      }
+      try {
+        const res = await settleCashCommissionFromWallet({
+          hospitalId,
+          amount,
+          initiatedBy: "admin",
+          adminId: admin._id.toString(),
+          note,
+        });
+        return apiSuccess("Commission collected from hospital online wallet!", res);
+      } catch (err) {
+        return apiError(
+          err instanceof Error ? err.message : "Could not collect commission from wallet.",
+          null,
+          400
+        );
+      }
+    }
+
+    if (op === "approve") {
+      const trx = await Transaction.findOneAndUpdate(
+        {
+          _id: id,
+          type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+          status: PaymentGatewayConst.STATUS_PENDING,
+        },
+        { status: PaymentGatewayConst.STATUS_SUCCESS, reject_reason: null },
+        { new: true }
+      ).populate("hospital_id");
+      if (!trx) return apiError("Pending commission settlement not found.", null, 404);
+
+      const hosp = trx.hospital_id as unknown as {
+        _id?: { toString(): string };
+        email?: string;
+        hospital_name?: string;
+      };
+      const hid = hosp?._id?.toString();
+      const amtText = `${Number(trx.request_amount || 0).toFixed(2)} ${trx.request_currency || "NGN"}`;
+      if (hid) {
+        await broadcastHospitalNotification(hid, {
+          title: `Cash Settlement Approved (#${trx.trx_id})`,
+          subtitle: `${amtText} approved by Admin`,
+          href: "/hospitals/cash-settlement",
+        });
+      }
+      const basic = await BasicSettings.findOne().lean();
+      if ((basic?.hospital_email_notification || basic?.email_notification) && hosp?.email) {
+        const subject = `Cash Commission Settlement Approved - ${trx.trx_id}`;
+        const html = renderBrandedEmailHtml({
+          siteName: basic?.site_name || "MedicsOnline",
+          greeting: `Hello <strong>${hosp.hospital_name || "Hospital"}</strong>!`,
+          title: "Cash Commission Settlement Approved",
+          bodyHtml: `<p>Your manual cash commission settlement proof has been verified and approved by Admin.</p>`,
+          details: [
+            ["Transaction ID", trx.trx_id],
+            ["Amount Settled", amtText],
+            ["Status", "Approved / Settled"],
+            ["Date & Time", new Date().toLocaleString()],
+          ],
+        });
+        await Promise.all([
+          hid
+            ? HospitalMailLog.create({
+                hospital_id: hid,
+                method: "SMTP",
+                subject,
+                message: html,
+              }).catch(() => {})
+            : Promise.resolve(),
+          sendEmail({ to: hosp.email, subject, html }).catch(() => {}),
+        ]);
+      }
+      return apiSuccess("Cash commission settlement approved!", { transaction: trx });
+    }
+
+    if (op === "reject") {
+      if (!reason) return apiError("Rejection reason is required.", null, 422);
+      const trx = await Transaction.findOneAndUpdate(
+        {
+          _id: id,
+          type: PaymentGatewayConst.TYPECOMMISSIONSETTLEMENT,
+          status: PaymentGatewayConst.STATUS_PENDING,
+        },
+        { status: PaymentGatewayConst.STATUS_REJECTED, reject_reason: reason },
+        { new: true }
+      ).populate("hospital_id");
+      if (!trx) return apiError("Pending commission settlement not found.", null, 404);
+
+      const hosp = trx.hospital_id as unknown as {
+        _id?: { toString(): string };
+        email?: string;
+        hospital_name?: string;
+      };
+      const hid = hosp?._id?.toString();
+      const amtText = `${Number(trx.request_amount || 0).toFixed(2)} ${trx.request_currency || "NGN"}`;
+      if (hid) {
+        await broadcastHospitalNotification(hid, {
+          title: `Cash Settlement Rejected (#${trx.trx_id})`,
+          subtitle: reason,
+          href: "/hospitals/cash-settlement",
+        });
+      }
+      const basic = await BasicSettings.findOne().lean();
+      if ((basic?.hospital_email_notification || basic?.email_notification) && hosp?.email) {
+        const subject = `Cash Commission Settlement Rejected - ${trx.trx_id}`;
+        const html = renderBrandedEmailHtml({
+          siteName: basic?.site_name || "MedicsOnline",
+          greeting: `Hello <strong>${hosp.hospital_name || "Hospital"}</strong>!`,
+          title: "Cash Commission Settlement Rejected",
+          bodyHtml: `<p>Your cash commission settlement submission was rejected. Please review the reason below and submit again.</p>`,
+          details: [
+            ["Transaction ID", trx.trx_id],
+            ["Amount", amtText],
+            ["Reason", reason],
+            ["Status", "Rejected"],
+            ["Date & Time", new Date().toLocaleString()],
+          ],
+        });
+        await Promise.all([
+          hid
+            ? HospitalMailLog.create({
+                hospital_id: hid,
+                method: "SMTP",
+                subject,
+                message: html,
+              }).catch(() => {})
+            : Promise.resolve(),
+          sendEmail({ to: hosp.email, subject, html }).catch(() => {}),
+        ]);
+      }
+      return apiSuccess("Cash commission settlement rejected.", { transaction: trx });
+    }
+
+    return apiError("Invalid commission settlement action.", null, 400);
   }
 
   if (resource === "users") {

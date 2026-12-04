@@ -58,6 +58,7 @@ export const PaymentGatewayConst = {
   TYPEWITHDRAW: "WITHDRAW",
   TYPEMONEYOUT: "MONEY-OUT",
   TYPEADDSUBTRACTBALANCE: "ADD-SUBTRACT-BALANCE",
+  TYPECOMMISSIONSETTLEMENT: "COMMISSION-SETTLEMENT",
 
   STATUS_SUCCESS: 1,
   STATUS_PENDING: 2,
@@ -200,6 +201,7 @@ export const ADMIN_PERMISSION_ROUTES = [
   { route: "admin.trx.settings.index", title: "Fees & Charges" },
   { route: "admin.booking.log.index", title: "Booking Logs" },
   { route: "admin.money.out.index", title: "Money Out Logs" },
+  { route: "admin.commission.settlement.index", title: "Cash Settlements" },
   { route: "admin.users.index", title: "User Care" },
   { route: "admin.hospitals.index", title: "Hospital Care" },
   { route: "admin.admins.index", title: "Admin Care" },

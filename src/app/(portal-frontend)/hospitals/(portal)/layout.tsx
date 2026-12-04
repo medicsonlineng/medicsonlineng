@@ -31,6 +31,7 @@ const HOSPITAL_NAV = [
   { href: "/hospitals/booking-request", label: "Booking Request", icon: "las la-calendar-check" },
   { href: "/hospitals/home-service-request", label: "Home Service Request", icon: "las la-ambulance" },
   { href: "/hospitals/withdraw-money", label: "Withdraw Money", icon: "las la-hand-holding-usd" },
+  { href: "/hospitals/cash-settlement", label: "Cash Commission", icon: "las la-file-invoice-dollar" },
   { href: "/hospitals/department", label: "Hospital Department", icon: "las la-building" },
   { href: "/hospitals/branch", label: "Hospital Branch", icon: "las la-code-branch" },
   { href: "/hospitals/doctor", label: "Manage Doctor", icon: "las la-user-md" },

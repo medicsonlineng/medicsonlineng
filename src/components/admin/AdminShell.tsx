@@ -71,6 +71,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
         ],
       },
       { href: "/admin/hospitals?tab=earnings", label: "Hospital Earnings", icon: "las la-chart-line" },
+      { href: "/admin/commission-settlements", label: "Cash Settlements", icon: "las la-file-invoice-dollar" },
     ],
   },
   {
@@ -228,6 +229,7 @@ const HREF_PERM_MAP: Record<string, string> = {
   "/admin/trx-settings": "admin.trx.settings.index",
   "/admin/booking-log": "admin.booking.log.index",
   "/admin/money-out": "admin.money.out.index",
+  "/admin/commission-settlements": "admin.commission.settlement.index",
   "/admin/users": "admin.users.index",
   "/admin/hospitals": "admin.hospitals.index",
   "/admin/admins": "admin.admins.index",
