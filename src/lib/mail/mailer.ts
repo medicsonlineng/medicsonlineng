@@ -73,13 +73,15 @@ async function createTransporter() {
 
   const useImplicitSsl = port === 465 || (encryption === "ssl" && port !== 587);
 
+  const fromDomain = fromEmail.includes("@") ? fromEmail.split("@")[1]?.toLowerCase() : "";
+
   const transporter = nodemailer.createTransport({
     host,
     port,
     secure: useImplicitSsl,
     requireTLS: !useImplicitSsl && (encryption === "tls" || port === 587),
     auth: { user, pass },
-    name: userDomain || "medicsonline.ng",
+    name: fromDomain || userDomain || "medicsonline.ng",
   });
 
   return {
@@ -87,7 +89,7 @@ async function createTransporter() {
     smtpUser: user,
     fromEmail,
     from: `"${fromName}" <${fromEmail}>`,
-    domain: userDomain || "medicsonline.ng",
+    domain: fromDomain || userDomain || "medicsonline.ng",
     siteName: fromName,
   };
 }
@@ -113,7 +115,7 @@ export async function sendEmail(params: SendMailParams): Promise<{ sent: boolean
       html: params.html,
       messageId: msgId,
       envelope: {
-        from: extractEmailAddress(setup.smtpUser),
+        from: extractEmailAddress(setup.fromEmail),
         to: recipients.map(extractEmailAddress),
       },
     });
