@@ -51,8 +51,6 @@ export default function PortalDashboardShell({
   beamsInstanceId,
   kycRequired = false,
   kycPending = false,
-  kycVerified = false,
-  displayName,
   logoUrl,
   favLogoUrl,
   avatarUrl,
@@ -70,8 +68,6 @@ export default function PortalDashboardShell({
   beamsInstanceId?: string;
   kycRequired?: boolean;
   kycPending?: boolean;
-  kycVerified?: boolean;
-  displayName?: string;
   logoUrl: string;
   favLogoUrl: string;
   avatarUrl: string;
@@ -279,7 +275,7 @@ export default function PortalDashboardShell({
                     <i className="fas fa-exchange-alt" />
                   </button>
                 </div>
-                <div className="dashboard-path d-flex align-items-center flex-wrap gap-2">
+                <div className="dashboard-path">
                   <span className="main-path">
                     <Link href={portal === "hospital" ? "/hospitals/dashboard" : "/user/dashboard"}>
                       {t("Dashboard")}
@@ -291,27 +287,6 @@ export default function PortalDashboardShell({
                       <span className="active-path">{t(breadcrumbLabel)}</span>
                     </>
                   )}
-                  <span
-                    className={`portal-identity-pill d-none d-sm-inline-flex ${
-                      portal === "hospital" ? "portal-identity-hospital" : ""
-                    }`}
-                  >
-                    <i
-                      className={
-                        portal === "hospital" ? "las la-hospital-alt" : "las la-user-injured"
-                      }
-                    />
-                    <span>
-                      {portal === "hospital" ? t("Hospital Portal") : t("Patient Portal")}
-                    </span>
-                    {portal === "hospital" && kycVerified && (
-                      <i
-                        className="las la-check-circle"
-                        title={t("KYC Verified")}
-                        style={{ color: "#059669" }}
-                      />
-                    )}
-                  </span>
                 </div>
               </div>
 
@@ -379,48 +354,11 @@ export default function PortalDashboardShell({
                   )}
                 </div>
 
-                <div className="d-flex align-items-center gap-2">
-                  {displayName && (
-                    <Link
-                      href={profileHref}
-                      className="d-none d-md-flex flex-column text-end text-decoration-none me-1"
-                      style={{ lineHeight: 1.2 }}
-                    >
-                      <span
-                        className="fw-semibold text-dark"
-                        style={{
-                          fontSize: "13px",
-                          maxWidth: "160px",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {displayName}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: "11px",
-                          color: portal === "hospital" ? "#059669" : "#64748b",
-                          fontWeight: 600,
-                        }}
-                      >
-                        {portal === "hospital"
-                          ? kycVerified
-                            ? t("Verified Hospital")
-                            : kycPending
-                            ? t("KYC Under Review")
-                            : t("Hospital Account")
-                          : t("Patient Account")}
-                      </span>
+                <div className="header-user-wrapper">
+                  <div className="header-user-thumb">
+                    <Link href={profileHref}>
+                      <img src={avatarUrl} alt="client" />
                     </Link>
-                  )}
-                  <div className="header-user-wrapper">
-                    <div className="header-user-thumb">
-                      <Link href={profileHref}>
-                        <img src={avatarUrl} alt={displayName || "client"} />
-                      </Link>
-                    </div>
                   </div>
                 </div>
               </div>

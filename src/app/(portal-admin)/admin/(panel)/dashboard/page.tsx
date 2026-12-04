@@ -92,6 +92,7 @@ interface AdminDashData {
   latestBookings: Array<{
     _id: string;
     trx_id: string;
+    price?: number;
     payable_price: number;
     payment_method: string;
     status: number;
@@ -102,7 +103,6 @@ interface AdminDashData {
 
 export default function AdminDashboardPage() {
   const [data, setData] = useState<AdminDashData | null>(null);
-  const [chartMode, setChartMode] = useState<"monthly" | "daily">("monthly");
 
   useEffect(() => {
     fetch("/api/admin/dashboard")
@@ -111,7 +111,6 @@ export default function AdminDashboardPage() {
   }, []);
 
   const k = data?.kpis;
-  const he = k?.hospitalEarnings;
   const sym = data?.currency?.symbol || "₦";
   const pct = (part: number, total: number) => (total > 0 ? (part / total) * 100 : 0);
 
@@ -120,23 +119,19 @@ export default function AdminDashboardPage() {
       title: "Total Users",
       value: k?.users.total ?? 0,
       b1: `Active ${k?.users.active ?? 0}`,
+      b1Class: "badge badge--success",
       b2: `Unverified ${k?.users.unverified ?? 0}`,
+      b2Class: "badge badge--info",
       pct: pct(k?.users.active ?? 0, k?.users.total ?? 0),
       color: "#f05050",
-    },
-    {
-      title: "Total Hospitals",
-      value: k?.hospitals?.total ?? 0,
-      b1: `Active ${k?.hospitals?.active ?? 0}`,
-      b2: `KYC Pending ${k?.hospitals?.kycPending ?? 0}`,
-      pct: pct(k?.hospitals?.active ?? 0, k?.hospitals?.total ?? 0),
-      color: "#28c76f",
     },
     {
       title: "Total Doctors",
       value: k?.doctors.total ?? 0,
       b1: `Active ${k?.doctors.active ?? 0}`,
+      b1Class: "badge badge--info",
       b2: `Inactive ${k?.doctors.inactive ?? 0}`,
+      b2Class: "badge badge--warning",
       pct: pct(k?.doctors.active ?? 0, k?.doctors.total ?? 0),
       color: "#10c469",
     },
@@ -144,31 +139,19 @@ export default function AdminDashboardPage() {
       title: "Total Bookings",
       value: k?.bookings.total ?? 0,
       b1: `Confirmed ${k?.bookings.confirmed ?? 0}`,
+      b1Class: "badge badge--info",
       b2: `Pending ${k?.bookings.pending ?? 0}`,
-      pct: pct(k?.bookings.confirmed ?? 0, k?.bookings.total ?? 0),
+      b2Class: "badge badge--warning",
+      pct: pct((k?.bookings.confirmed ?? 0) + (k?.bookings.pending ?? 0), k?.bookings.total ?? 0),
       color: "#ffbd4a",
-    },
-    {
-      title: "Home Service Requests",
-      value: k?.homeServices?.total ?? 0,
-      b1: `Completed ${k?.homeServices?.completed ?? 0}`,
-      b2: `Pending ${k?.homeServices?.pending ?? 0}`,
-      pct: pct(k?.homeServices?.completed ?? 0, k?.homeServices?.total ?? 0),
-      color: "#00cfe8",
-    },
-    {
-      title: "Total Support Ticket",
-      value: k?.tickets.total ?? 0,
-      b1: `Active ${k?.tickets.active ?? 0}`,
-      b2: `Pending ${k?.tickets.pending ?? 0}`,
-      pct: pct(k?.tickets.active ?? 0, k?.tickets.total ?? 0),
-      color: "#7367f0",
     },
     {
       title: "Total Blog Category",
       value: k?.blogCategories.total ?? 0,
       b1: `Active ${k?.blogCategories.active ?? 0}`,
+      b1Class: "badge badge--info",
       b2: `Inactive ${k?.blogCategories.inactive ?? 0}`,
+      b2Class: "badge badge--warning",
       pct: pct(k?.blogCategories.active ?? 0, k?.blogCategories.total ?? 0),
       color: "#1e9ff2",
     },
@@ -176,33 +159,43 @@ export default function AdminDashboardPage() {
       title: "Total Blogs",
       value: k?.blogs.total ?? 0,
       b1: `Active ${k?.blogs.active ?? 0}`,
+      b1Class: "badge badge--info",
       b2: `Inactive ${k?.blogs.inactive ?? 0}`,
+      b2Class: "badge badge--warning",
       pct: pct(k?.blogs.active ?? 0, k?.blogs.total ?? 0),
       color: "#5a5278",
     },
+    {
+      title: "Total Support Ticket",
+      value: k?.tickets.total ?? 0,
+      b1: `Active ${k?.tickets.active ?? 0}`,
+      b1Class: "badge badge--info",
+      b2: `Pending ${k?.tickets.pending ?? 0}`,
+      b2Class: "badge badge--warning",
+      pct: pct(k?.tickets.active ?? 0, k?.tickets.total ?? 0),
+      color: "#7367f0",
+    },
   ];
 
-  const monthCategories = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const dailyCategories = (data?.charts.monthDays || []).map((d) => d.slice(5));
+  const dailyCategories = data?.charts.monthDays || [];
 
   return (
     <>
-      {/* KPI Metric Cards */}
       <div className="dashboard-area">
         <div className="dashboard-item-area">
-          <div className="row mb-15-none">
+          <div className="row">
             {ringCards.map((c) => (
               <div key={c.title} className="col-xxxl-4 col-xxl-3 col-xl-3 col-lg-6 col-md-6 col-sm-12 mb-15">
-                <div className="dashbord-item h-100">
-                  <div className="dashboard-content h-100">
+                <div className="dashbord-item">
+                  <div className="dashboard-content">
                     <div className="left">
                       <h6 className="title">{c.title}</h6>
                       <div className="user-info">
                         <h2 className="user-count">{c.value}</h2>
                       </div>
                       <div className="user-badge">
-                        <span className="badge badge--success">{c.b1}</span>
-                        <span className="badge badge--warning">{c.b2}</span>
+                        <span className={c.b1Class}>{c.b1}</span>
+                        <span className={c.b2Class}>{c.b2}</span>
                       </div>
                     </div>
                     <div className="right">
@@ -214,8 +207,8 @@ export default function AdminDashboardPage() {
             ))}
 
             <div className="col-xxxl-4 col-xxl-3 col-xl-3 col-lg-6 col-md-6 col-sm-12 mb-15">
-              <div className="dashbord-item h-100">
-                <div className="dashboard-content h-100">
+              <div className="dashbord-item">
+                <div className="dashboard-content">
                   <div className="left">
                     <h6 className="title">Total Booking Money</h6>
                     <div className="user-info">
@@ -231,67 +224,16 @@ export default function AdminDashboardPage() {
             </div>
 
             <div className="col-xxxl-4 col-xxl-3 col-xl-3 col-lg-6 col-md-6 col-sm-12 mb-15">
-              <div className="dashbord-item h-100">
-                <div className="dashboard-content h-100">
+              <div className="dashbord-item">
+                <div className="dashboard-content">
                   <div className="left">
-                    <h6 className="title">Platform Profit</h6>
+                    <h6 className="title">Total Profit</h6>
                     <div className="user-info">
                       <h2 className="user-count">{sym}{(k?.profit.total ?? 0).toFixed(2)}</h2>
                     </div>
                     <div className="user-badge">
                       <span className="badge badge--info">This Month {sym}{(k?.profit.thisMonth ?? 0).toFixed(2)}</span>
                       <span className="badge badge--warning">Last Month {sym}{(k?.profit.lastMonth ?? 0).toFixed(2)}</span>
-                    </div>
-                    <div className="user-badge mt-1">
-                      <span className="badge badge--primary">Bookings {sym}{(k?.profit.bookingProfitTotal ?? 0).toFixed(2)}</span>
-                      <span className="badge badge--success">Withdraw Fees {sym}{(he?.withdrawalFeeProfit ?? 0).toFixed(2)}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="col-xxxl-4 col-xxl-3 col-xl-3 col-lg-6 col-md-6 col-sm-12 mb-15">
-              <div className="dashbord-item h-100">
-                <div className="dashboard-content h-100">
-                  <div className="left">
-                    <h6 className="title">Hospital Wallets &amp; Payouts</h6>
-                    <div className="user-info">
-                      <h2 className="user-count">{sym}{((he?.onlineWalletTotal ?? 0) + (he?.offlineWalletTotal ?? 0)).toFixed(2)}</h2>
-                    </div>
-                    <div className="user-badge">
-                      <span className="badge badge--primary">Online {sym}{(he?.onlineWalletTotal ?? 0).toFixed(2)}</span>
-                      <span className="badge badge--success">Offline {sym}{(he?.offlineWalletTotal ?? 0).toFixed(2)}</span>
-                    </div>
-                    <div className="mt-2">
-                      <Link href="/admin/hospitals?tab=earnings" className="small fw-semibold text-primary">
-                        Track Per-Hospital Earnings <i className="las la-arrow-right" />
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="col-xxxl-4 col-xxl-3 col-xl-3 col-lg-6 col-md-6 col-sm-12 mb-15">
-              <div className="dashbord-item h-100">
-                <div className="dashboard-content h-100">
-                  <div className="left">
-                    <h6 className="title">Withdrawals &amp; Home Service</h6>
-                    <div className="user-info">
-                      <h2 className="user-count">{sym}{(he?.withdrawalsApproved ?? 0).toFixed(2)}</h2>
-                    </div>
-                    <div className="user-badge">
-                      <span className="badge badge--warning">Pending Payout {sym}{(he?.withdrawalsPending ?? 0).toFixed(2)}</span>
-                      <span className="badge badge--info">Home Svc {sym}{(he?.homeServiceTotal ?? 0).toFixed(2)}</span>
-                    </div>
-                    <div className="mt-2 d-flex gap-3">
-                      <Link href="/admin/money-out" className="small fw-semibold text-primary">
-                        Money Out
-                      </Link>
-                      <Link href="/admin/booking-log?type=home-service" className="small fw-semibold text-primary">
-                        Home Service Logs
-                      </Link>
                     </div>
                   </div>
                 </div>
@@ -301,79 +243,55 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* 2 Charts Row */}
       <div className="chart-area mt-15">
         <div className="row mb-15-none">
           <div className="col-xxl-6 col-xl-6 col-lg-6 mb-15">
-            <div className="chart-wrapper h-100">
-              <div className="chart-area-header d-flex justify-content-between align-items-center">
-                <h5 className="title mb-0">Booking Analytics</h5>
-                <div className="btn-group">
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${chartMode === "monthly" ? "btn--base text-white" : "btn-outline-secondary"}`}
-                    onClick={() => setChartMode("monthly")}
-                  >
-                    Monthly
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${chartMode === "daily" ? "btn--base text-white" : "btn-outline-secondary"}`}
-                    onClick={() => setChartMode("daily")}
-                  >
-                    This Month Daily
-                  </button>
-                </div>
+            <div className="chart-wrapper">
+              <div className="chart-area-header">
+                <h5 className="title">Booking Analytics</h5>
               </div>
               <div className="chart-container">
                 <ApexChart
-                  id={`admin-chart1-${chartMode}`}
+                  id="admin-chart1"
                   type="bar"
                   height={350}
-                  series={
-                    chartMode === "monthly"
-                      ? [
-                          { name: "Pending", data: data?.charts.pendingMonthly || Array(12).fill(0) },
-                          { name: "Completed", data: data?.charts.completeMonthly || Array(12).fill(0) },
-                        ]
-                      : [
-                          { name: "Pending", data: data?.charts.dailyPendingData || [] },
-                          { name: "Completed", data: data?.charts.dailyCompleteData || [] },
-                        ]
-                  }
+                  series={[
+                    { name: "Pending", data: data?.charts.dailyPendingData || [] },
+                    { name: "Completed", data: data?.charts.dailyCompleteData || [] },
+                  ]}
                   options={{
                     chart: { stacked: true, toolbar: { show: false } },
                     colors: ["#5A5278", "#6F6593"],
-                    plotOptions: { bar: { borderRadius: 8, columnWidth: "45%" } },
+                    plotOptions: { bar: { horizontal: false, borderRadius: 10 } },
                     xaxis: {
-                      categories: chartMode === "monthly" ? monthCategories : dailyCategories,
+                      categories: dailyCategories,
                     },
+                    legend: { position: "bottom", offsetX: 40 },
+                    fill: { opacity: 1 },
                   }}
                 />
               </div>
             </div>
           </div>
 
-          <div className="col-xxl-6 col-xl-6 col-lg-6 mb-15">
-            <div className="chart-wrapper h-100 d-flex flex-column justify-content-between">
-              <div>
-                <div className="chart-area-header">
-                  <h5 className="title">User Analytics</h5>
-                </div>
-                <div className="chart-container d-flex justify-content-center">
-                  <ApexChart
-                    id="chart4"
-                    type="pie"
-                    width={350}
-                    height={300}
-                    series={data?.charts.userAnalytics || [1, 0, 0, 1]}
-                    options={{
-                      labels: ["Active", "Unverified", "Banned", "All"],
-                      colors: ["#5A5278", "#6F6593", "#8075AA", "#A192D9"],
-                      legend: { position: "bottom" },
-                    }}
-                  />
-                </div>
+          <div className="col-xxxl-6 col-xxl-3 col-xl-6 col-lg-6 mb-15">
+            <div className="chart-wrapper">
+              <div className="chart-area-header">
+                <h5 className="title">User Analytics</h5>
+              </div>
+              <div className="chart-container d-flex justify-content-center">
+                <ApexChart
+                  id="chart4"
+                  type="pie"
+                  width={350}
+                  height={300}
+                  series={data?.charts.userAnalytics || [1, 0, 0, 1]}
+                  options={{
+                    labels: ["Active", "Unverified", "Banned", "All"],
+                    colors: ["#5A5278", "#6F6593", "#8075AA", "#A192D9"],
+                    legend: { position: "bottom" },
+                  }}
+                />
               </div>
               <div className="chart-area-footer">
                 <div className="chart-btn">
@@ -387,32 +305,27 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* Latest Bookings Table */}
       <div className="table-area mt-15">
         <div className="table-wrapper">
-          <div className="table-header d-flex justify-content-between align-items-center">
-            <h5 className="title mb-0">Latest Bookings</h5>
-            <Link href="/admin/booking-log" className="btn--base" style={{ padding: "6px 14px", fontSize: "12px" }}>
-              View All
-            </Link>
+          <div className="table-header">
+            <h5 className="title">Latest Bookings</h5>
           </div>
           <div className="table-responsive">
             <table className="custom-table">
               <thead>
                 <tr>
                   <th>Booking ID</th>
-                  <th>Hospital</th>
                   <th>Doctor Name</th>
                   <th>Price</th>
                   <th>P. Method</th>
                   <th>Status</th>
-                  <th>Action</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
                 {!data || data.latestBookings.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="text-center py-4">No booking records yet.</td>
+                    <td colSpan={6} className="text-center py-4">No Record Found!</td>
                   </tr>
                 ) : (
                   data.latestBookings.map((b) => {
@@ -420,15 +333,14 @@ export default function AdminDashboardPage() {
                     return (
                       <tr key={b._id}>
                         <td>{b.trx_id}</td>
-                        <td>{b.hospital_id?.hospital_name || "N/A"}</td>
                         <td>{b.doctor_id?.name || "N/A"}</td>
-                        <td>{sym}{Number(b.payable_price).toFixed(2)}</td>
+                        <td>{sym}{Number(b.price ?? b.payable_price ?? 0).toFixed(2)}</td>
                         <td className="text-capitalize">{b.payment_method}</td>
                         <td><span className={badge.class}>{badge.value}</span></td>
                         <td>
                           <Link
                             href={`/admin/booking-log?trx=${b.trx_id}`}
-                            className="btn btn--base btn--primary btn-sm"
+                            className="btn btn--base btn--primary"
                           >
                             <i className="las la-info-circle" />
                           </Link>

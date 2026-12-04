@@ -1,18 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import ApexChart from "@/components/shared/ApexChart";
 import { useI18n } from "@/components/shared/I18nContext";
 import { getBookingStatusInfo } from "@/lib/constants";
 
 interface DashboardPayload {
-  user?: {
-    firstname?: string;
-    lastname?: string;
-    username?: string;
-    full_name?: string;
-  };
   currency?: { code?: string; symbol?: string };
   kpis: {
     totalTransactions: number;
@@ -41,6 +34,23 @@ interface DashboardPayload {
     doctor_id?: { name?: string; image?: string };
     schedule_id?: { from_time?: string; to_time?: string };
   }>;
+}
+
+function formatOrdinalDate(raw: string): string {
+  if (!raw) return "";
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return raw;
+  const day = parsed.getDate();
+  const suffix =
+    day % 10 === 1 && day !== 11
+      ? "st"
+      : day % 10 === 2 && day !== 12
+      ? "nd"
+      : day % 10 === 3 && day !== 13
+      ? "rd"
+      : "th";
+  const month = parsed.toLocaleDateString("en-US", { month: "short" });
+  return `${day}${suffix} ${month} ${parsed.getFullYear()}`;
 }
 
 export default function UserDashboardPage() {
@@ -81,46 +91,16 @@ export default function UserDashboardPage() {
   const currentYear = new Date().getFullYear();
 
   const cards = [
-    { label: t("Total Transactions"), value: String(kpis.totalTransactions), icon: "las la-exchange-alt" },
-    { label: t("Total Online Transactions"), value: String(kpis.onlineCount), icon: "las la-credit-card" },
-    { label: t("Total Cash Payments"), value: String(kpis.cashCount), icon: "las la-money-bill-wave" },
-    { label: t("Total Transactions Amount"), value: `${kpis.totalAmount.toFixed(2)} ${curCode}`, icon: "las la-wallet" },
-    { label: t("Total Service Booking"), value: String(kpis.serviceCount), icon: "las la-briefcase-medical" },
+    { label: t("Total Transactions"), value: String(kpis.totalTransactions), icon: "las la-dollar-sign" },
+    { label: t("Total Online Transactions"), value: String(kpis.onlineCount), icon: "menu-icon las la-history" },
+    { label: t("Total Cash Payments"), value: String(kpis.cashCount), icon: "las la-cloud-upload-alt" },
+    { label: t("Total Transactions Amount"), value: `${kpis.totalAmount.toFixed(2)} ${curCode}`, icon: "las la-cloud-upload-alt" },
+    { label: t("Total Service Booking"), value: String(kpis.serviceCount), icon: "las la-cloud-upload-alt" },
   ];
 
   return (
     <>
-      <div className="pt-3">
-        <div className="portal-welcome-banner d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-3">
-          <div>
-            <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
-              <span className="portal-identity-pill">
-                <i className="las la-user-circle" />
-                {t("Patient Account Dashboard")}
-              </span>
-            </div>
-            <h4 className="mb-1 fw-bold text-dark">
-              {data?.user?.full_name
-                ? `${t("Welcome back")}, ${data.user.full_name}`
-                : t("Welcome to your Patient Dashboard")}
-            </h4>
-            <p className="mb-0 text-muted" style={{ fontSize: "14px" }}>
-              {t("Book specialists, schedule home service visits, and track your medical appointments in one place.")}
-            </p>
-          </div>
-          <div className="d-flex flex-wrap align-items-center gap-2 flex-shrink-0">
-            <Link href="/find-doctor" className="btn--base btn-sm">
-              <i className="las la-stethoscope me-1" />
-              {t("Find a Doctor")}
-            </Link>
-            <Link href="/user/my-booking" className="btn btn-outline-primary btn-sm">
-              <i className="las la-notes-medical me-1" />
-              {t("My Bookings")}
-            </Link>
-          </div>
-        </div>
-      </div>
-      <div className="dashboard-card-area pt-1">
+      <div className="dashboard-card-area pt-3">
         <div className="row mb-20-none">
           {cards.map((c) => (
             <div key={c.label} className="col-xxl-3 col-xl-4 col-lg-4 col-md-4 col-sm-6 mb-20">
@@ -195,15 +175,15 @@ export default function UserDashboardPage() {
         </div>
         <div className="dashboard-list-wrapper">
           {!data || data.recentBookings.length === 0 ? (
-            <div className="dashboard-list-item-wrapper">
-              <div className="alert alert-primary text-center mb-0">{t("No recent doctor bookings found.")}</div>
+            <div style={{ marginTop: "37.5px" }} className="alert alert-primary w-100 text-center">
+              {t("No Record Found!")}
             </div>
           ) : (
             data.recentBookings.map((b) => {
               const badge = getBookingStatusInfo(b.status);
               const isOpen = openId === b._id;
               return (
-                <div key={b._id} className={`dashboard-list-item-wrapper ${isOpen ? "active show" : ""}`}>
+                <div key={b._id} className={`dashboard-list-item-wrapper show ${isOpen ? "active" : ""}`}>
                   <div
                     className="dashboard-list-item sent"
                     onClick={() => setOpenId(isOpen ? null : b._id)}
@@ -216,58 +196,132 @@ export default function UserDashboardPage() {
                               b.doctor_image_url ||
                               "/backend/images/default/profile-default.webp"
                             }
-                            alt="doctor"
+                            alt="user"
                             style={{ width: "45px", height: "45px", borderRadius: "50%", objectFit: "cover" }}
                           />
                         </div>
                         <div className="dashboard-list-user-content">
                           <h4 className="title">{b.doctor_id?.name || "Doctor"}</h4>
-                          <span className={badge.class}>{badge.value}</span>
+                          <span className={badge.class}>{t(badge.value)}</span>
                         </div>
                       </div>
                     </div>
                     <div className="dashboard-list-right">
-                      <h4 className="main-money text--base">{b.date}</h4>
+                      <h4 className="main-money text--base">{formatOrdinalDate(b.date)}</h4>
                     </div>
                   </div>
 
                   {isOpen && (
                     <div className="preview-list-wrapper" style={{ display: "block" }}>
-                      {[
-                        ["las la-hashtag", t("Booking ID"), b.trx_id],
-                        ["las la-user", t("Patient Name"), b.booking_data?.data?.name || "N/A"],
-                        ["las la-envelope", t("Email"), b.booking_data?.data?.email || "N/A"],
-                        ["las la-stethoscope", t("Visit Type"), b.booking_data?.data?.visit_type || "New"],
-                        ["las la-history", t("Schedule Date"), b.date],
-                        [
-                          "las la-clock",
-                          t("Schedule Time"),
-                          b.schedule_id?.from_time && b.schedule_id?.to_time
-                            ? `${b.schedule_id.from_time} - ${b.schedule_id.to_time}`
-                            : "N/A",
-                        ],
-                        ["las la-credit-card", t("Payment Method"), b.payment_method || "Cash Payment"],
-                        ["las la-wallet", t("Doctor Fee"), `${Number(b.price || 0).toFixed(2)} ${curCode}`],
-                        ["las la-battery-half", t("Charge"), `${Number(b.total_charge || 0).toFixed(2)} ${curCode}`],
-                        ["las la-battery-full", t("Total"), `${Number(b.payable_price || 0).toFixed(2)} ${curCode}`],
-                        ["las la-smoking", t("Status"), badge.value],
-                      ].map(([icon, k, v]) => (
-                        <div key={k} className="preview-list-item">
-                          <div className="preview-list-left">
-                            <div className="preview-list-user-wrapper">
-                              <div className="preview-list-user-icon">
-                                <i className={icon} />
-                              </div>
-                              <div className="preview-list-user-content">
-                                <span>{k}</span>
-                              </div>
+                      <div className="preview-list-item">
+                        <div className="preview-list-left">
+                          <div className="preview-list-user-wrapper">
+                            <div className="preview-list-user-icon">
+                              <i className="las la-user" />
+                            </div>
+                            <div className="preview-list-user-content">
+                              <span>{t("Name")}</span>
                             </div>
                           </div>
-                          <div className="preview-list-right">
-                            <span>{v}</span>
+                        </div>
+                        <div className="preview-list-right">
+                          <span>{b.booking_data?.data?.name || "N/A"}</span>
+                        </div>
+                      </div>
+                      <div className="preview-list-item">
+                        <div className="preview-list-left">
+                          <div className="preview-list-user-wrapper">
+                            <div className="preview-list-user-icon">
+                              <i className="las la-envelope" />
+                            </div>
+                            <div className="preview-list-user-content">
+                              <span>{t("Email")}</span>
+                            </div>
                           </div>
                         </div>
-                      ))}
+                        <div className="preview-list-right">
+                          <span>{b.booking_data?.data?.email || "N/A"}</span>
+                        </div>
+                      </div>
+                      <div className="preview-list-item">
+                        <div className="preview-list-left">
+                          <div className="preview-list-user-wrapper">
+                            <div className="preview-list-user-icon">
+                              <i className="las la-history" />
+                            </div>
+                            <div className="preview-list-user-content">
+                              <span>{t("Schedule Date")}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="preview-list-right">
+                          <span>{b.date}</span>
+                        </div>
+                      </div>
+                      <div className="preview-list-item">
+                        <div className="preview-list-left">
+                          <div className="preview-list-user-wrapper">
+                            <div className="preview-list-user-icon">
+                              <i className="las la-battery-half" />
+                            </div>
+                            <div className="preview-list-user-content">
+                              <span>{t("Charge")}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="preview-list-right">
+                          <span>{Number(b.total_charge || 0).toFixed(2)}</span>
+                        </div>
+                      </div>
+                      <div className="preview-list-item">
+                        <div className="preview-list-left">
+                          <div className="preview-list-user-wrapper">
+                            <div className="preview-list-user-icon">
+                              <i className="las la-battery-full" />
+                            </div>
+                            <div className="preview-list-user-content">
+                              <span>{t("Total")}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="preview-list-right">
+                          <span>{Number(b.payable_price || 0).toFixed(2)}</span>
+                        </div>
+                      </div>
+                      <div className="preview-list-item">
+                        <div className="preview-list-left">
+                          <div className="preview-list-user-wrapper">
+                            <div className="preview-list-user-icon">
+                              <i className="las la-smoking" />
+                            </div>
+                            <div className="preview-list-user-content">
+                              <span>{t("Status")}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="preview-list-right text-center">
+                          <span className={badge.class}>{t(badge.value)}</span>
+                        </div>
+                      </div>
+                      <div className="preview-list-item">
+                        <div className="preview-list-left">
+                          <div className="preview-list-user-wrapper">
+                            <div className="preview-list-user-icon">
+                              <i className="las la-clock" />
+                            </div>
+                            <div className="preview-list-user-content">
+                              <span>{t("Schedule")}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="preview-list-right">
+                          <span>
+                            {b.schedule_id?.from_time && b.schedule_id?.to_time
+                              ? `${b.schedule_id.from_time} - ${b.schedule_id.to_time}`
+                              : "N/A"}
+                          </span>
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>

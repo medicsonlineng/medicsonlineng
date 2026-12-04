@@ -268,8 +268,6 @@ export default async function HospitalPortalLayout({
         beamsInstanceId={settings.hospital_push_notification ? beamsInstanceId : undefined}
         kycRequired={kycRequired}
         kycPending={kycPending}
-        kycVerified={hospital.kyc_verified === 1}
-        displayName={hospital.hospital_name || hospital.username || hospital.email}
         logoUrl={getPublicAssetUrl(settings.hospital_site_logo, "image-assets")}
         favLogoUrl={getPublicAssetUrl(settings.hospital_site_fav, "image-assets")}
         avatarUrl={getPublicAssetUrl(hospital.image, "hospital-profile")}

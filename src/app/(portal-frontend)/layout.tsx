@@ -507,37 +507,6 @@ export default async function PortalFrontendLayout({
             padding: 20px 6px 14px;
           }
         }
-        /* Portal Identity & Welcome Banner */
-        .portal-identity-pill {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          padding: 4px 11px;
-          border-radius: 999px;
-          font-size: 12px;
-          font-weight: 600;
-          background: rgba(99, 125, 254, 0.1);
-          color: var(--primary-color, #637dfe);
-          border: 1px solid rgba(99, 125, 254, 0.2);
-          white-space: nowrap;
-        }
-        .portal-identity-pill.portal-identity-hospital {
-          background: rgba(16, 185, 129, 0.1);
-          color: #059669;
-          border-color: rgba(16, 185, 129, 0.25);
-        }
-        .portal-welcome-banner {
-          background: linear-gradient(135deg, #ffffff 0%, #f6f8ff 100%);
-          border: 1px solid rgba(99, 125, 254, 0.16);
-          border-radius: 12px;
-          padding: 18px 22px;
-          margin-bottom: 24px;
-          box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
-        }
-        .portal-welcome-banner.hospital-banner {
-          background: linear-gradient(135deg, #ffffff 0%, #f0fdf8 100%);
-          border-color: rgba(16, 185, 129, 0.22);
-        }
       `}</style>
       {maintenance?.status ? (
         <MaintenanceView

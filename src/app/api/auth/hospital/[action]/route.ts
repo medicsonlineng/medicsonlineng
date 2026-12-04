@@ -191,12 +191,9 @@ export async function POST(
       });
     }
 
-    return apiSuccess(
-      `Welcome back to Hospital Portal, ${hospital.hospital_name || hospital.username}!`,
-      {
-        redirect: "/hospitals/dashboard",
-      }
-    );
+    return apiSuccess("Hospital login successful!", {
+      redirect: "/hospitals/dashboard",
+    });
   }
 
   if (action === "register") {
