@@ -40,10 +40,48 @@ export function sanitizeRedirectPath(raw: unknown, fallback: string): string {
   return val;
 }
 
-export function getAppBaseUrl(): string {
+const CANONICAL_APP_URL = "https://www.medicsonline.ng";
+
+function isLocalHost(hostOrUrl: string): boolean {
+  const lower = hostOrUrl.toLowerCase();
   return (
-    process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app"
-  ).replace(/\/+$/, "");
+    lower.includes("localhost") ||
+    lower.includes("127.0.0.1") ||
+    lower.includes("0.0.0.0") ||
+    lower.includes("[::1]")
+  );
+}
+
+/**
+ * Resolves the public origin for links inside transactional emails (similar to Laravel's `url()`).
+ * Prefers the live incoming public request host so cookies/sessions match the exact domain the user
+ * verified on, and never emits broken `http://localhost:...` links into email inboxes.
+ */
+export function getAppBaseUrl(req?: {
+  headers?: Headers;
+  nextUrl?: { origin?: string };
+}): string {
+  if (req?.headers) {
+    const fwdHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const host = fwdHost || req.headers.get("host")?.trim() || "";
+    if (host && !isLocalHost(host)) {
+      const fwdProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+      const proto = fwdProto || "https";
+      return `${proto}://${host}`.replace(/\/+$/, "");
+    }
+  }
+  if (req?.nextUrl?.origin && !isLocalHost(req.nextUrl.origin)) {
+    return req.nextUrl.origin.replace(/\/+$/, "");
+  }
+  const envUrl = (process.env.NEXT_PUBLIC_APP_URL || "").trim();
+  if (envUrl && !isLocalHost(envUrl)) {
+    return envUrl.replace(/\/+$/, "");
+  }
+  const vercelProd = (process.env.VERCEL_PROJECT_PRODUCTION_URL || "").trim();
+  if (vercelProd && !isLocalHost(vercelProd)) {
+    return `https://${vercelProd.replace(/^https?:\/\//, "")}`.replace(/\/+$/, "");
+  }
+  return CANONICAL_APP_URL;
 }
 
 export function getOtpExpiryMs(settings?: EmailVerificationSettings | null): number {
@@ -333,6 +371,7 @@ export async function verifyUserEmailOtp(params: {
   codeRaw: unknown;
   token?: string;
   settings: EmailVerificationSettings;
+  req?: { headers?: Headers; nextUrl?: { origin?: string } };
 }): Promise<
   | { ok: true }
   | { ok: false; status: number; error: string; expired?: boolean }
@@ -391,7 +430,7 @@ export async function verifyUserEmailOtp(params: {
         siteName,
         recipientName: params.user.firstname || params.user.username || "Patient",
         accountType: "Patient",
-        portalUrl: `${getAppBaseUrl()}/user/dashboard`,
+        portalUrl: `${getAppBaseUrl(params.req)}/user/dashboard`,
         verified: true,
       }),
     }).catch(() => {});
@@ -405,6 +444,7 @@ export async function verifyHospitalEmailOtp(params: {
   codeRaw: unknown;
   token?: string;
   settings: EmailVerificationSettings;
+  req?: { headers?: Headers; nextUrl?: { origin?: string } };
 }): Promise<
   | { ok: true }
   | { ok: false; status: number; error: string; expired?: boolean }
@@ -469,7 +509,7 @@ export async function verifyHospitalEmailOtp(params: {
         siteName,
         recipientName: params.hospital.hospital_name || params.hospital.username || "Hospital",
         accountType: "Hospital",
-        portalUrl: `${getAppBaseUrl()}/hospitals/dashboard`,
+        portalUrl: `${getAppBaseUrl(params.req)}/hospitals/dashboard`,
         verified: true,
       }),
     }).catch(() => {});

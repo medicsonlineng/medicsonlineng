@@ -292,7 +292,7 @@ export async function POST(
       twoFactorPassed: true,
     });
 
-    const appUrl = getAppBaseUrl();
+    const appUrl = getAppBaseUrl(req);
     const safeRedirect = sanitizeRedirectPath(body.redirect, "/hospitals/dashboard");
 
     if (!hospital.email_verified) {
@@ -455,6 +455,7 @@ export async function POST(
       codeRaw: body.code,
       token,
       settings,
+      req,
     });
     if (!result.ok) {
       return apiError(

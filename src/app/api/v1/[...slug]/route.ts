@@ -303,7 +303,7 @@ async function handleV1(
       email_verified: !settings.email_verification,
       sms_verified: true,
     });
-    const appUrl = getAppBaseUrl();
+    const appUrl = getAppBaseUrl(req);
     let verifyToken = "";
     if (!user.email_verified) {
       const issued = await issueUserEmailVerification(user, settings);
@@ -478,7 +478,7 @@ async function handleV1(
       await HospitalWallet.create({ hospital_id: hosp._id, currency_id: c._id, balance: 0, status: true });
     }
     await HospitalOfflineWallet.create({ hospital_id: hosp._id, balance: 0, status: true });
-    const appUrl = getAppBaseUrl();
+    const appUrl = getAppBaseUrl(req);
     let verifyToken = "";
     if (!hosp.email_verified) {
       const issued = await issueHospitalEmailVerification(hosp, settings);
@@ -592,6 +592,7 @@ async function handleV1(
         codeRaw: body.code ?? body.otp,
         token: body.token ? String(body.token) : undefined,
         settings,
+        req,
       });
       if (!result.ok) {
         return apiError(result.error, null, result.status);
@@ -1032,6 +1033,7 @@ async function handleV1(
         codeRaw: body.otp ?? body.code,
         token: body.token ? String(body.token) : undefined,
         settings,
+        req,
       });
       if (!result.ok) {
         return apiError(result.error, null, result.status);

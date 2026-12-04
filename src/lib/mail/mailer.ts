@@ -135,9 +135,13 @@ export function renderBrandedEmailHtml(params: {
   details?: Array<[string, string]>;
   ctaLabel?: string;
   ctaUrl?: string;
+  accentPrimary?: string;
+  accentSecondary?: string;
   footerNote?: string;
 }): string {
   const siteName = params.siteName || "MedicsOnline";
+  const primary = params.accentPrimary || "#637DFE";
+  const secondary = params.accentSecondary || "#203499";
   const rowsHtml =
     params.details && params.details.length > 0
       ? `<table role="presentation" style="width:100%;border-collapse:collapse;margin:18px 0;font-size:14px;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;">
@@ -151,11 +155,19 @@ export function renderBrandedEmailHtml(params: {
       : "";
   const ctaHtml =
     params.ctaLabel && params.ctaUrl
-      ? `<div style="margin:24px 0;text-align:center;">
-          <a href="${params.ctaUrl}" style="display:inline-block;padding:12px 28px;border-radius:6px;background-color:#203499;background-image:linear-gradient(90.88deg,#637DFE 0%,#203499 100%);color:#ffffff;font-weight:600;text-decoration:none;font-size:14px;">
-            ${params.ctaLabel}
-          </a>
-        </div>`
+      ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:24px auto;">
+          <tr>
+            <td align="center" bgcolor="${secondary}" style="border-radius:6px;background-color:${secondary};background-image:linear-gradient(90.88deg,${primary} 0%,${secondary} 100%);">
+              <a href="${params.ctaUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 28px;border-radius:6px;color:#ffffff !important;font-family:Montserrat,Arial,sans-serif;font-weight:600;text-decoration:none;font-size:14px;line-height:1.2;">
+                ${params.ctaLabel}
+              </a>
+            </td>
+          </tr>
+        </table>
+        <p style="margin:12px 0 0;font-size:12px;line-height:1.5;color:#6b7280;word-break:break-all;">
+          If you&rsquo;re having trouble clicking the &ldquo;${params.ctaLabel}&rdquo; button, copy and paste the URL below into your web browser:<br />
+          <a href="${params.ctaUrl}" target="_blank" rel="noopener noreferrer" style="color:${secondary};text-decoration:underline;">${params.ctaUrl}</a>
+        </p>`
       : "";
 
   return `<!DOCTYPE html>
@@ -168,8 +180,8 @@ export function renderBrandedEmailHtml(params: {
 <body style="margin:0;padding:24px 12px;background-color:#f4f6fb;font-family:Montserrat,Arial,sans-serif;color:#0a0a0a;">
   <div style="max-width:600px;margin:0 auto;padding:28px;border:1px solid #e5e7eb;border-radius:10px;background-color:#ffffff;">
     <div style="border-bottom:2px solid #eef1ff;padding-bottom:14px;margin-bottom:18px;">
-      <h2 style="margin:0;color:#203499;font-size:20px;">${siteName}</h2>
-      ${params.title ? `<p style="margin:4px 0 0;font-size:13px;color:#4f63d6;font-weight:600;">${params.title}</p>` : ""}
+      <h2 style="margin:0;color:${secondary};font-size:20px;">${siteName}</h2>
+      ${params.title ? `<p style="margin:4px 0 0;font-size:13px;color:${primary};font-weight:600;">${params.title}</p>` : ""}
     </div>
     ${params.greeting ? `<p style="margin:0 0 12px;font-size:14px;line-height:1.5;">${params.greeting}</p>` : ""}
     <div style="font-size:14px;line-height:1.6;color:#222222;">${params.bodyHtml}</div>
@@ -190,6 +202,7 @@ export function renderWelcomeEmailHtml(params: {
   portalUrl: string;
   verified?: boolean;
 }): string {
+  const isHospital = params.accountType === "Hospital";
   return renderBrandedEmailHtml({
     siteName: params.siteName,
     greeting: `Hello <strong>${params.recipientName}</strong>,`,
@@ -199,6 +212,8 @@ export function renderWelcomeEmailHtml(params: {
       : `<p>Welcome to <strong>${params.siteName}</strong>. Your ${params.accountType.toLowerCase()} account has been created successfully.</p>`,
     ctaLabel: `Go to ${params.accountType} Dashboard`,
     ctaUrl: params.portalUrl,
+    accentPrimary: isHospital ? "#7A3DDD" : "#637DFE",
+    accentSecondary: isHospital ? "#552DD3" : "#203499",
     footerNote: `Need help? Reply to this email or contact ${params.siteName} support anytime.`,
   });
 }

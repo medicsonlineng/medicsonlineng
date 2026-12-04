@@ -21,6 +21,7 @@ import {
   verifyTwoFactorCode,
 } from "@/lib/auth/helpers";
 import { clearSessionCookie, setSessionCookie } from "@/lib/auth/session";
+import { getAppBaseUrl } from "@/lib/auth/email-verification";
 import { NotificationConst } from "@/lib/constants";
 import { broadcastAdminNotification } from "@/lib/realtime/pusher";
 import { renderBrandedEmailHtml, sendEmail } from "@/lib/mail/mailer";
@@ -141,7 +142,7 @@ export async function POST(
     const token = generateRandomToken(64);
     await AdminPasswordReset.deleteMany({ email });
     await AdminPasswordReset.create({ email, token });
-    const resetLink = `${process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app"}/admin/password/reset/${token}`;
+    const resetLink = `${getAppBaseUrl(req)}/admin/password/reset/${token}`;
     await sendEmail({
       to: email,
       subject: "Admin Password Reset Request",

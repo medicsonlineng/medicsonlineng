@@ -213,7 +213,7 @@ export async function POST(
       twoFactorPassed: true,
     });
 
-    const appUrl = getAppBaseUrl();
+    const appUrl = getAppBaseUrl(req);
     const safeRedirect = sanitizeRedirectPath(body.redirect, "/user/dashboard");
 
     if (!user.email_verified) {
@@ -365,6 +365,7 @@ export async function POST(
       codeRaw: body.code,
       token,
       settings,
+      req,
     });
     if (!result.ok) {
       return apiError(

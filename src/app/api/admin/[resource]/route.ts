@@ -61,6 +61,7 @@ import {
   isSuperAdmin,
   verifyPassword,
 } from "@/lib/auth/helpers";
+import { getAppBaseUrl } from "@/lib/auth/email-verification";
 import {
   AdminRoleConst,
   formatExchangeRateText,
@@ -2537,7 +2538,7 @@ async function handleAdminPost(
       });
       const assignedRoles = await AdminRole.find({ _id: { $in: roleIds } }).select("name").lean();
       const roleNames = assignedRoles.map((r) => r.name).join(", ") || "Admin";
-      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://medicsonlineng.vercel.app").replace(/\/+$/, "");
+      const appUrl = getAppBaseUrl(req);
       await sendEmail({
         to: created.email,
         subject: "Login Credentials — MedicsOnline Admin",

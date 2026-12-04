@@ -120,7 +120,9 @@ export async function middleware(req: NextRequest) {
   ) {
     const s = await getCookieSessionState(req, "hospital");
     if (!s.valid) {
-      return NextResponse.redirect(new URL("/hospitals/login", req.url));
+      const loginUrl = new URL("/hospitals/login", req.url);
+      loginUrl.searchParams.set("redirect", pathname);
+      return NextResponse.redirect(loginUrl);
     }
     if (!s.twoFactorPassed) {
       return NextResponse.redirect(new URL("/hospitals/authorize/google-2fa", req.url));
