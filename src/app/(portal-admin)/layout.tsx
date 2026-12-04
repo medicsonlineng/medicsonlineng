@@ -416,18 +416,53 @@ export default function PortalAdminLayout({
         body.dark-version .settings-sidebar-area {
           color: #f7f7f7 !important;
         }
+        /* Separate btn-group filter buttons cleanly so they never appear merged together */
+        .btn-group {
+          gap: 6px;
+          flex-wrap: wrap;
+        }
+        .btn-group > .btn,
+        .btn-group > button {
+          border-radius: 6px !important;
+          margin-left: 0 !important;
+        }
         /* Admin theme toggle button & layout switchers: high-contrast PHP parity in both light & dark modes */
         .header-top .header-version-bar {
           background-color: #6F6593 !important;
           color: #ffffff !important;
+          box-shadow: 0 2px 6px rgba(111, 101, 147, 0.35);
         }
         .header-top .header-version-bar i {
           color: #ffffff !important;
+          font-size: 16px !important;
+          line-height: 1 !important;
+        }
+        .mobile-theme-toggle-btn {
+          width: 34px;
+          height: 34px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          background-color: #6F6593;
+          color: #ffffff !important;
+          border: none;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+        .mobile-theme-toggle-btn i {
+          color: #ffffff !important;
+          font-size: 16px !important;
+        }
+        body.dark-version .mobile-theme-toggle-btn {
+          background-color: #282e38;
+          border: 1px solid #4b5563;
         }
         body.dark-version .header-top .header-version-bar,
         body.dark-min-sidebar .header-top .header-version-bar {
           background-color: #282e38 !important;
           color: #ffffff !important;
+          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
         }
         .settings-sidebar-area .layout-area .layout-tab-switcher {
           background: rgba(90, 82, 120, 0.3);

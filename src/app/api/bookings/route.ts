@@ -20,6 +20,7 @@ import {
   calculateDoctorBookingCharges,
   getTransactionDoctorSetting,
   initiateOnlineBookingPayment,
+  validateBookingAmountLimits,
 } from "@/lib/payments";
 import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
@@ -128,12 +129,20 @@ export async function POST(req: NextRequest) {
     return apiError("Booking limit is over for this date and schedule!", null, 400);
   }
 
-  const trxSetting = await getTransactionDoctorSetting();
+  const [trxSetting, defCur] = await Promise.all([
+    getTransactionDoctorSetting(),
+    getDefaultCurrency(),
+  ]);
+  const limitErr = validateBookingAmountLimits(doctor.fees, trxSetting, defCur.code);
+  if (limitErr) {
+    return apiError(limitErr, null, 422);
+  }
   const charges = calculateDoctorBookingCharges(doctor.fees, trxSetting);
 
   const tempUuid = uuidv4();
   const slug = slugify(name, { lower: true, strict: true }) || "booking";
   const payload = {
+    booking_kind: "doctor",
     name,
     doctor_id: doctor._id.toString(),
     schedule_id: schedule._id.toString(),

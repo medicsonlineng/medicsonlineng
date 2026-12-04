@@ -73,7 +73,13 @@ interface AdminDashData {
     blogs: { total: number; active: number; inactive: number };
     tickets: { total: number; active: number; pending: number };
     money: { total: number; thisMonth: number; lastMonth: number };
-    profit: { total: number; thisMonth: number; lastMonth: number };
+    profit: {
+      total: number;
+      thisMonth: number;
+      lastMonth: number;
+      bookingProfitTotal?: number;
+      withdrawalFeeProfit?: number;
+    };
   };
   charts: {
     pendingMonthly: number[];
@@ -233,7 +239,11 @@ export default function AdminDashboardPage() {
                       <h2 className="user-count">{sym}{(k?.profit.total ?? 0).toFixed(2)}</h2>
                     </div>
                     <div className="user-badge">
-                      <span className="badge badge--info">Bookings {sym}{(k?.profit.thisMonth ?? 0).toFixed(2)}</span>
+                      <span className="badge badge--info">This Month {sym}{(k?.profit.thisMonth ?? 0).toFixed(2)}</span>
+                      <span className="badge badge--warning">Last Month {sym}{(k?.profit.lastMonth ?? 0).toFixed(2)}</span>
+                    </div>
+                    <div className="user-badge mt-1">
+                      <span className="badge badge--primary">Bookings {sym}{(k?.profit.bookingProfitTotal ?? 0).toFixed(2)}</span>
                       <span className="badge badge--success">Withdraw Fees {sym}{(he?.withdrawalFeeProfit ?? 0).toFixed(2)}</span>
                     </div>
                   </div>

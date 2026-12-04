@@ -3,14 +3,19 @@
 import { useEffect, useState } from "react";
 import { getBookingStatusInfo } from "@/lib/constants";
 import AdminModal from "@/components/admin/AdminModal";
+import PaginationBar from "@/components/shared/PaginationBar";
 import { useI18n } from "@/components/shared/I18nContext";
 
 interface ServiceBookingRow {
   _id: string;
+  booking_type?: "home-service" | "health-package";
   trx_id: string;
   date: string;
   price: number;
+  total_charge?: number;
+  payable_price?: number;
   payment_method?: string;
+  type?: string;
   status: number;
   message?: string;
   hospital_id?: { hospital_name?: string };
@@ -26,6 +31,8 @@ interface ServiceBookingRow {
       time?: string;
       shift?: string;
       hospital_name?: string;
+      package_name?: string;
+      package_title?: string;
       message?: string;
       investigations?: Array<{ name: string; price?: number }>;
     };
@@ -66,12 +73,12 @@ export default function UserServiceBookingPage() {
     <div className="table-area mt-10">
       <div className="table-wrapper">
         <div className="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-          <h4 className="title mb-0">{t("Home Service Booking History")}</h4>
+          <h4 className="title mb-0">{t("Service & Package Booking History")}</h4>
           <input
             type="text"
             className="form--control"
             style={{ maxWidth: "350px" }}
-            placeholder={t("Search Booking ID, hospital, or address...")}
+            placeholder={t("Search Booking ID, hospital, or package...")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -109,9 +116,18 @@ export default function UserServiceBookingPage() {
               ) : (
                 pageItems.map((b) => {
                   const badge = getBookingStatusInfo(b.status);
+                  const isPkg = b.booking_type === "health-package";
                   return (
                     <tr key={b._id}>
-                      <td>{b.trx_id}</td>
+                      <td>
+                        <div className="fw-semibold">{b.trx_id}</div>
+                        <span
+                          className={`badge ${isPkg ? "bg-info text-dark" : "bg-light text-dark border"}`}
+                          style={{ fontSize: "10px" }}
+                        >
+                          {isPkg ? t("Health Package") : t("Home Service")}
+                        </span>
+                      </td>
                       <td>{b.hospital_id?.hospital_name || b.booking_data?.data?.hospital_name || "N/A"}</td>
                       <td>{b.booking_data?.data?.time || "N/A"}</td>
                       <td className="text-capitalize">{b.booking_data?.data?.shift || "N/A"}</td>
@@ -139,42 +155,30 @@ export default function UserServiceBookingPage() {
           </table>
         </div>
 
-        {totalPages > 1 && (
-          <div className="d-flex justify-content-between align-items-center mt-3">
-            <span className="small text-muted">
-              {t("Page")} {safePage} / {totalPages}
-            </span>
-            <div className="d-flex gap-2">
-              <button
-                type="button"
-                className="btn-cancel"
-                disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                {t("Previous")}
-              </button>
-              <button
-                type="button"
-                className="btn--base"
-                disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              >
-                {t("Next")}
-              </button>
-            </div>
-          </div>
-        )}
+        <PaginationBar page={safePage} totalPages={totalPages} onPageChange={setPage} />
       </div>
 
       <AdminModal
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
-        title={selected ? `${t("Home Service Details")} — ${selected.trx_id}` : ""}
+        title={
+          selected
+            ? `${
+                selected.booking_type === "health-package"
+                  ? t("Health Package Order Details")
+                  : t("Home Service Details")
+              } — ${selected.trx_id}`
+            : ""
+        }
         size="lg"
       >
         {selected && (
           <div className="preview-list-wrapper">
             {[
+              [t("Booking Type"), selected.booking_type === "health-package" ? t("Health Package") : t("Home Service")],
+              ...(selected.booking_data?.data?.package_name
+                ? [[t("Health Package"), selected.booking_data.data.package_name]]
+                : []),
               [t("Status"), getBookingStatusInfo(selected.status).value],
               [
                 t("Hospital Name"),
@@ -196,15 +200,22 @@ export default function UserServiceBookingPage() {
                 `${selected.booking_data?.data?.shift || ""} (${selected.booking_data?.data?.time || ""})`,
               ],
               [
-                t("Investigations / Services"),
+                t("Services / Package"),
                 (selected.booking_data?.data?.investigations || [])
                   .map((i) =>
                     i.price != null ? `${i.name} (${Number(i.price).toFixed(2)} ${curCode})` : i.name
                   )
                   .join(", ") || "N/A",
               ],
-              [t("Payment Method"), selected.payment_method || "Cash on Visit"],
-              [t("Total Price"), `${Number(selected.price || 0).toFixed(2)} ${curCode}`],
+              [t("Payment Method"), `${selected.payment_method || "Cash"}${selected.type ? ` (${selected.type})` : ""}`],
+              [t("Base Price"), `${Number(selected.price || 0).toFixed(2)} ${curCode}`],
+              ...(Number(selected.total_charge || 0) > 0
+                ? [[t("Platform Charge"), `${Number(selected.total_charge || 0).toFixed(2)} ${curCode}`]]
+                : []),
+              [
+                t("Total Payable"),
+                `${Number(selected.payable_price || selected.price || 0).toFixed(2)} ${curCode}`,
+              ],
               ...(selected.booking_data?.data?.message || selected.message
                 ? [[t("Message"), selected.booking_data?.data?.message || selected.message || ""]]
                 : []),

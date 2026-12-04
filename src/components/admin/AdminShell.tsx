@@ -577,7 +577,10 @@ export default function AdminShell({
                 cursor: "pointer",
               }}
             >
-              <i className={darkMode ? "las la-sun" : "las la-moon"} style={{ color: "#ffffff" }} />
+              <i
+                className={darkMode ? "las la-sun" : "las la-moon"}
+                style={{ color: "#ffffff", fontSize: "16px", lineHeight: 1 }}
+              />
             </button>
           </div>
 
@@ -977,7 +980,15 @@ export default function AdminShell({
                   <p>{t("Welcome To")} {siteName} {t("Admin Panel")}</p>
                 </div>
               </div>
-              <div className="right">
+              <div className="right d-flex align-items-center gap-2">
+                <button
+                  type="button"
+                  title={darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+                  className="mobile-theme-toggle-btn d-xl-none"
+                  onClick={() => setDarkMode((v) => !v)}
+                >
+                  <i className={darkMode ? "las la-sun" : "las la-moon"} />
+                </button>
                 <div className="dashboard-path">
                   <span className="main-path">
                     <Link href="/admin/dashboard">{t("Dashboard")}</Link>

@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { getBookingStatusInfo } from "@/lib/constants";
 import AdminModal from "@/components/admin/AdminModal";
+import PaginationBar from "@/components/shared/PaginationBar";
 import { useI18n } from "@/components/shared/I18nContext";
 
 interface DoctorBookingRow {
@@ -171,31 +172,7 @@ function UserMyBookingsInner() {
           </table>
         </div>
 
-        {totalPages > 1 && (
-          <div className="d-flex justify-content-between align-items-center mt-3">
-            <span className="small text-muted">
-              {t("Page")} {safePage} / {totalPages}
-            </span>
-            <div className="d-flex gap-2">
-              <button
-                type="button"
-                className="btn-cancel"
-                disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                {t("Previous")}
-              </button>
-              <button
-                type="button"
-                className="btn--base"
-                disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              >
-                {t("Next")}
-              </button>
-            </div>
-          </div>
-        )}
+        <PaginationBar page={safePage} totalPages={totalPages} onPageChange={setPage} />
       </div>
 
       <AdminModal

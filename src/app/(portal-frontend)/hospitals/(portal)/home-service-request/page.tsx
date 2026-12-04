@@ -10,11 +10,15 @@ import { useI18n } from "@/components/shared/I18nContext";
 
 interface ServiceReqRow {
   _id: string;
+  booking_type?: "home-service" | "health-package";
   uuid: string;
   trx_id: string;
   date: string;
   price: number;
+  total_charge?: number;
+  payable_price?: number;
   payment_method?: string;
+  type?: string;
   status: number;
   message?: string;
   hospital_id?: { hospital_name?: string };
@@ -30,6 +34,7 @@ interface ServiceReqRow {
       time?: string;
       address?: string;
       hospital_name?: string;
+      package_name?: string;
       message?: string;
       investigations?: Array<{ name: string; price: number }>;
     };
@@ -131,10 +136,10 @@ export default function HospitalHomeServiceRequestPage() {
       <div className="table-wrapper">
         <div className="table-header-title">
           <div className="table-name mb-10">
-            <h3 className="title">{t("Home Service Requests")}</h3>
+            <h3 className="title">{t("Home Service & Package Requests")}</h3>
           </div>
           <div className="d-flex flex-wrap align-items-center gap-2 mb-10">
-            <div className="btn-group btn-group-sm" role="group">
+            <div className="hospital-filter-group" role="group" aria-label={t("Filter service requests")}>
               {[
                 ["all", "All"],
                 ["pending", "Pending"],
@@ -144,8 +149,8 @@ export default function HospitalHomeServiceRequestPage() {
                 <button
                   key={key}
                   type="button"
-                  className={statusFilter === key ? "btn--base" : "btn btn-sm btn-outline-secondary"}
-                  style={{ padding: "6px 12px", fontSize: "12px" }}
+                  className={statusFilter === key ? "btn--base" : "hospital-filter-tab"}
+                  style={statusFilter === key ? { padding: "7px 14px", fontSize: "12px", borderRadius: "5px" } : undefined}
                   onClick={() => {
                     setStatusFilter(key);
                     setPage(1);
@@ -198,11 +203,18 @@ export default function HospitalHomeServiceRequestPage() {
               ) : (
                 pageItems.map((b) => {
                   const badge = getBookingStatusInfo(b.status);
+                  const isPkg = b.booking_type === "health-package";
                   return (
                     <tr key={b._id}>
                       <td>
                         <div className="fw-semibold">{b.booking_data?.data?.name || "N/A"}</div>
-                        <small className="text-muted">{b.trx_id}</small>
+                        <small className="text-muted d-block">{b.trx_id}</small>
+                        <span
+                          className={`badge ${isPkg ? "bg-info text-dark" : "bg-light text-dark border"}`}
+                          style={{ fontSize: "10px" }}
+                        >
+                          {isPkg ? t("Health Package") : t("Home Service")}
+                        </span>
                       </td>
                       <td>{b.booking_data?.data?.number || "N/A"}</td>
                       <td>{b.booking_data?.data?.email || "N/A"}</td>
@@ -235,13 +247,26 @@ export default function HospitalHomeServiceRequestPage() {
       <AdminModal
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
-        title={selected ? `${t("Home Service Details")} (${selected.trx_id})` : ""}
+        title={
+          selected
+            ? `${
+                selected.booking_type === "health-package"
+                  ? t("Health Package Order Details")
+                  : t("Home Service Details")
+              } (${selected.trx_id})`
+            : ""
+        }
         size="lg"
       >
         {selected && (
           <div className="booking-request-details p-0 shadow-none bg-transparent">
             <div className="preview-list-wrapper mb-4">
               {[
+                [
+                  "las la-tag",
+                  t("Booking Type"),
+                  selected.booking_type === "health-package" ? t("Health Package") : t("Home Service"),
+                ],
                 [
                   "las la-hospital",
                   t("Hospital Name"),
@@ -266,14 +291,22 @@ export default function HospitalHomeServiceRequestPage() {
                 ],
                 [
                   "las la-vials",
-                  t("Services"),
+                  selected.booking_type === "health-package" ? t("Health Package") : t("Services"),
                   (selected.booking_data?.data?.investigations || [])
                     .map((i) => `${i.name} (${Number(i.price || 0).toFixed(2)} ${curCode})`)
-                    .join(", ") || "N/A",
+                    .join(", ") || selected.booking_data?.data?.package_name || "N/A",
                 ],
                 ["las la-comment", t("Patient Message"), selected.booking_data?.data?.message || selected.message || "-"],
-                ["las la-credit-card", t("Payment Method"), selected.payment_method || "Cash on Visit"],
-                ["las la-money-bill-wave", t("Total Price"), `${Number(selected.price || 0).toFixed(2)} ${curCode}`],
+                ["las la-credit-card", t("Payment Method"), `${selected.payment_method || "Cash on Visit"} (${selected.type || "cash"})`],
+                ["las la-money-bill", t("Hospital Earning"), `${Number(selected.price || 0).toFixed(2)} ${curCode}`],
+                ...(Number(selected.total_charge || 0) > 0
+                  ? [["las la-percent", t("Platform Charge"), `${Number(selected.total_charge || 0).toFixed(2)} ${curCode}`]]
+                  : []),
+                [
+                  "las la-money-bill-wave",
+                  t("Total Paid / Payable"),
+                  `${Number(selected.payable_price || selected.price || 0).toFixed(2)} ${curCode}`,
+                ],
                 ["las la-check-circle", t("Status"), getBookingStatusInfo(selected.status).value],
               ].map(([icon, k, v]) => (
                 <div key={String(k)} className="preview-list-item">

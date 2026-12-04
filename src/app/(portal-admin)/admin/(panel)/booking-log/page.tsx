@@ -8,6 +8,7 @@ import AdminModal from "@/components/admin/AdminModal";
 
 interface BookingLog {
   _id: string;
+  booking_type?: "home-service" | "health-package";
   trx_id: string;
   date: string;
   price: number;
@@ -44,6 +45,7 @@ interface BookingLog {
       address?: string;
       shift?: string;
       time?: string;
+      package_name?: string;
       investigations?: Array<{ name?: string; price?: number }>;
     };
   };
@@ -217,7 +219,9 @@ function AdminBookingLogInner() {
         <div className="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
           <div className="d-flex align-items-center gap-2 flex-wrap">
             <h5 className="title mb-0">
-              {mode === "home-service" ? "Home Service Booking Logs" : "Doctor Booking Logs"}
+              {mode === "home-service"
+                ? "Home Service & Health Package Logs"
+                : "Doctor Booking Logs"}
             </h5>
             <div className="btn-group">
               <button
@@ -232,7 +236,7 @@ function AdminBookingLogInner() {
                 className={`btn btn-sm ${mode === "home-service" ? "btn--primary" : "btn-outline-primary"}`}
                 onClick={() => setMode("home-service")}
               >
-                Home Service Bookings
+                Services &amp; Packages
               </button>
             </div>
           </div>
@@ -299,7 +303,17 @@ function AdminBookingLogInner() {
                   const badge = getBookingStatusInfo(l.status);
                   return (
                     <tr key={l._id}>
-                      <td>{l.trx_id}</td>
+                      <td>
+                        <div>{l.trx_id}</div>
+                        {mode === "home-service" && (
+                          <span
+                            className={`badge ${l.booking_type === "health-package" ? "bg-info text-dark" : "bg-light text-dark border"}`}
+                            style={{ fontSize: "10px" }}
+                          >
+                            {l.booking_type === "health-package" ? "Health Package" : "Home Service"}
+                          </span>
+                        )}
+                      </td>
                       <td>
                         {mode === "home-service"
                           ? l.hospital_id?.hospital_name || "N/A"
@@ -541,20 +555,30 @@ function AdminBookingLogInner() {
               </div>
               <div className="col-md-6 p-3 rounded border">
                 <h6 className="fw-bold mb-2">Hospital, Schedule &amp; Payment</h6>
+                <p className="mb-1 small">
+                  Type: {selectedService.booking_type === "health-package" ? "Health Package" : "Home Service"}
+                </p>
                 <p className="mb-1 small">Hospital: {selectedService.hospital_id?.hospital_name || "N/A"}</p>
                 <p className="mb-1 small">Date: {selectedService.date}</p>
                 <p className="mb-1 small text-capitalize">
                   Shift / Time: {selectedService.booking_data?.data?.shift || "-"} {selectedService.booking_data?.data?.time || ""}
                 </p>
-                <p className="mb-1 small fw-bold">
-                  Payable: {curSymbol}{Number(selectedService.payable_price || selectedService.price || 0).toFixed(2)} (Cash)
+                <p className="mb-1 small">
+                  Base Fee: {curSymbol}{Number(selectedService.price || 0).toFixed(2)} | Charge: {curSymbol}{Number(selectedService.total_charge || 0).toFixed(2)}
+                </p>
+                <p className="mb-1 small fw-bold text-capitalize">
+                  Payable: {curSymbol}{Number(selectedService.payable_price || selectedService.price || 0).toFixed(2)} ({selectedService.payment_method || "Cash"} · {selectedService.type || "cash"})
                 </p>
                 <p className="mb-0 small">
                   Status: <span className={getBookingStatusInfo(selectedService.status).class}>{getBookingStatusInfo(selectedService.status).value}</span>
                 </p>
               </div>
               <div className="col-12 p-3 rounded border">
-                <h6 className="fw-bold mb-2">Requested Home Investigations</h6>
+                <h6 className="fw-bold mb-2">
+                  {selectedService.booking_type === "health-package"
+                    ? "Selected Health Package"
+                    : "Requested Home Investigations"}
+                </h6>
                 <div className="d-flex flex-wrap gap-2">
                   {(selectedService.booking_data?.data?.investigations || []).map((inv, idx) => (
                     <span key={idx} className="badge bg-info text-dark p-2">

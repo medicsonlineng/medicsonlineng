@@ -329,78 +329,75 @@ export default function HospitalProfilePage() {
                     {t("Current Password")}
                     <span>*</span>
                   </label>
-                  <div className="position-relative">
-                    <input
-                      type={showCurrentPw ? "text" : "password"}
-                      className="form--control"
-                      required
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      placeholder={t("Enter Password...")}
-                    />
-                    <a
-                      href="#toggle-h-current"
-                      className="show-pass profile"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setShowCurrentPw((v) => !v);
-                      }}
-                    >
-                      <i className={`fa ${showCurrentPw ? "fa-eye" : "fa-eye-slash"}`} />
-                    </a>
-                  </div>
+                  <input
+                    type={showCurrentPw ? "text" : "password"}
+                    className="form--control"
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder={t("Enter Password...")}
+                  />
+                  <a
+                    href="#toggle-h-current"
+                    className="show-pass profile"
+                    aria-label={t("Toggle Password Visibility")}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setShowCurrentPw((v) => !v);
+                    }}
+                  >
+                    <i className={`fa ${showCurrentPw ? "fa-eye" : "fa-eye-slash"}`} />
+                  </a>
                 </div>
                 <div className="col-xl-12 col-lg-12 form-group show_hide_password">
                   <label>
                     {t("New Password")}
                     <span>*</span>
                   </label>
-                  <div className="position-relative">
-                    <input
-                      type={showNewPw ? "text" : "password"}
-                      className="form--control"
-                      required
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder={t("Enter Password...")}
-                    />
-                    <a
-                      href="#toggle-h-new"
-                      className="show-pass profile"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setShowNewPw((v) => !v);
-                      }}
-                    >
-                      <i className={`fa ${showNewPw ? "fa-eye" : "fa-eye-slash"}`} />
-                    </a>
-                  </div>
+                  <input
+                    type={showNewPw ? "text" : "password"}
+                    className="form--control"
+                    required
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder={t("Enter Password...")}
+                  />
+                  <a
+                    href="#toggle-h-new"
+                    className="show-pass profile"
+                    aria-label={t("Toggle Password Visibility")}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setShowNewPw((v) => !v);
+                    }}
+                  >
+                    <i className={`fa ${showNewPw ? "fa-eye" : "fa-eye-slash"}`} />
+                  </a>
                 </div>
                 <div className="col-xl-12 col-lg-12 form-group show_hide_password">
                   <label>
                     {t("Confirm Password")}
                     <span>*</span>
                   </label>
-                  <div className="position-relative">
-                    <input
-                      type={showConfirmPw ? "text" : "password"}
-                      className="form--control"
-                      required
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder={t("Enter Password...")}
-                    />
-                    <a
-                      href="#toggle-h-confirm"
-                      className="show-pass profile"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setShowConfirmPw((v) => !v);
-                      }}
-                    >
-                      <i className={`fa ${showConfirmPw ? "fa-eye" : "fa-eye-slash"}`} />
-                    </a>
-                  </div>
+                  <input
+                    type={showConfirmPw ? "text" : "password"}
+                    className="form--control"
+                    required
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder={t("Enter Password...")}
+                  />
+                  <a
+                    href="#toggle-h-confirm"
+                    className="show-pass profile"
+                    aria-label={t("Toggle Password Visibility")}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setShowConfirmPw((v) => !v);
+                    }}
+                  >
+                    <i className={`fa ${showConfirmPw ? "fa-eye" : "fa-eye-slash"}`} />
+                  </a>
                 </div>
               </div>
               <div className="col-xl-12 col-lg-12">

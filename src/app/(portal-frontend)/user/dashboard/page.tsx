@@ -23,12 +23,14 @@ interface DashboardPayload {
     _id: string;
     trx_id: string;
     date: string;
+    payment_method?: string;
+    type?: string;
     price: number;
     total_charge: number;
     payable_price: number;
     status: number;
     doctor_image_url?: string;
-    booking_data?: { data?: { name?: string; email?: string } };
+    booking_data?: { data?: { name?: string; email?: string; visit_type?: string } };
     doctor_id?: { name?: string; image?: string };
     schedule_id?: { from_time?: string; to_time?: string };
   }>;
@@ -195,10 +197,20 @@ export default function UserDashboardPage() {
                   {isOpen && (
                     <div className="preview-list-wrapper" style={{ display: "block" }}>
                       {[
+                        ["las la-hashtag", t("Booking ID"), b.trx_id],
                         ["las la-user", t("Patient Name"), b.booking_data?.data?.name || "N/A"],
                         ["las la-envelope", t("Email"), b.booking_data?.data?.email || "N/A"],
+                        ["las la-stethoscope", t("Visit Type"), b.booking_data?.data?.visit_type || "New"],
                         ["las la-history", t("Schedule Date"), b.date],
-                        ["las la-clock", t("Schedule Time"), `${b.schedule_id?.from_time || ""} - ${b.schedule_id?.to_time || ""}`],
+                        [
+                          "las la-clock",
+                          t("Schedule Time"),
+                          b.schedule_id?.from_time && b.schedule_id?.to_time
+                            ? `${b.schedule_id.from_time} - ${b.schedule_id.to_time}`
+                            : "N/A",
+                        ],
+                        ["las la-credit-card", t("Payment Method"), b.payment_method || "Cash Payment"],
+                        ["las la-wallet", t("Doctor Fee"), `${Number(b.price || 0).toFixed(2)} ${curCode}`],
                         ["las la-battery-half", t("Charge"), `${Number(b.total_charge || 0).toFixed(2)} ${curCode}`],
                         ["las la-battery-full", t("Total"), `${Number(b.payable_price || 0).toFixed(2)} ${curCode}`],
                         ["las la-smoking", t("Status"), badge.value],

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import PaginationBar from "@/components/shared/PaginationBar";
 import { useI18n } from "@/components/shared/I18nContext";
 
 export interface SearchHospital {
@@ -240,29 +241,7 @@ export default function DoctorSearchClient({
             )}
           </div>
 
-          {totalPages > 1 && (
-            <div className="d-flex justify-content-center align-items-center gap-3 mt-4">
-              <button
-                type="button"
-                className="btn-cancel"
-                disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                {t("Previous")}
-              </button>
-              <span className="small text-muted">
-                {t("Page")} {safePage} / {totalPages}
-              </span>
-              <button
-                type="button"
-                className="btn--base"
-                disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              >
-                {t("Next")}
-              </button>
-            </div>
-          )}
+          <PaginationBar page={safePage} totalPages={totalPages} onPageChange={setPage} />
         </div>
       </section>
     </>

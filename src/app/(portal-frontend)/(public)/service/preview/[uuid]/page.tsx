@@ -1,9 +1,10 @@
 import { redirect } from "next/navigation";
 import { connectDB } from "@/lib/db/mongoose";
-import { BookingTempData } from "@/lib/models";
+import { BookingTempData, PaymentGateway, PaymentGatewayCurrency } from "@/lib/models";
 import { getAuthenticatedUser } from "@/lib/auth/helpers";
 import { getDefaultCurrency } from "@/lib/data/site-data";
-import { GlobalConst } from "@/lib/constants";
+import { getPublicAssetUrl } from "@/lib/storage/r2";
+import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import { getTranslator } from "@/lib/i18n";
 import HomeServicePreviewClient from "./HomeServicePreviewClient";
 
@@ -27,13 +28,45 @@ export default async function HomeServicePreviewPage({
     redirect("/home-service");
   }
 
-  const [cur, { t }] = await Promise.all([getDefaultCurrency(), getTranslator()]);
+  const [cur, gateways, gwCurrencies, { t }] = await Promise.all([
+    getDefaultCurrency(),
+    PaymentGateway.find({
+      type: PaymentGatewayConst.AUTOMATIC,
+      slug: PaymentGatewayConst.PAYMENTMETHOD,
+      status: true,
+      alias: { $ne: PaymentGatewayConst.TATUM },
+    }).lean(),
+    PaymentGatewayCurrency.find().lean(),
+    getTranslator(),
+  ]);
+
   const d = temp.data as Record<string, unknown>;
   const invs = (d.investigations as Array<{ name: string }>) || [];
+  const price = Number(d.price || 0);
+  const charge = Number(d.total_charge || 0);
+  const payable = Number(d.payable_price || price + charge);
+
+  const formattedGateways = gateways.map((gw) => ({
+    _id: gw._id.toString(),
+    name: gw.name,
+    alias: gw.alias,
+    imageUrl: getPublicAssetUrl(gw.image, "payment-gateways"),
+    currencies: gwCurrencies
+      .filter((c) => c.payment_gateway_id.toString() === gw._id.toString())
+      .map((c) => ({
+        _id: c._id.toString(),
+        alias: c.alias,
+        name: c.name,
+        currency_code: c.currency_code,
+        rate: Number(c.rate || 1),
+      })),
+  }));
 
   return (
     <HomeServicePreviewClient
       uuid={uuid}
+      payable={payable}
+      gateways={formattedGateways}
       rows={[
         [t("Hospital Name"), String(d.hospital_name || "")],
         [t("Schedule Date"), String(d.date || "")],
@@ -46,7 +79,9 @@ export default async function HomeServicePreviewPage({
         [t("Email"), String(d.email || user.email)],
         [t("Address"), String(d.address || "")],
         [t("Services"), invs.map((i) => i.name).join(", ")],
-        [t("Total Fees (Cash on Visit)"), `${Number(d.price || 0).toFixed(2)} ${cur.code}`],
+        [t("Service Fees"), `${price.toFixed(2)} ${cur.code}`],
+        ...(charge > 0 ? ([[t("Fees & Charges"), `${charge.toFixed(2)} ${cur.code}`]] as Array<[string, string]>) : []),
+        [t("Payable Amount"), `${payable.toFixed(2)} ${cur.code}`],
       ]}
     />
   );

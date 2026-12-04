@@ -74,6 +74,7 @@ import {
   sendEmail,
 } from "@/lib/mail/mailer";
 import { getDefaultCurrency, getSiteSection } from "@/lib/data/site-data";
+import { ensureTransactionSettings } from "@/lib/payments";
 import { DEFAULT_SITE_SECTIONS } from "@/lib/data/defaults";
 import {
   broadcastHospitalNotification,
@@ -189,7 +190,7 @@ export async function GET(
         .sort({ createdAt: -1 })
         .lean(),
       ServiceBooking.find()
-        .select("price payable_price status createdAt hospital_id")
+        .select("price total_charge payable_price status createdAt hospital_id")
         .lean(),
       HospitalWallet.find(defCur._id ? { currency_id: defCur._id } : {}).select("balance").lean(),
       HospitalOfflineWallet.find().select("balance").lean(),
@@ -266,10 +267,28 @@ export async function GET(
     let homeServiceTotalMoney = 0;
     let homeServiceCompleted = 0;
     let homeServicePending = 0;
+    let serviceProfitTotal = 0;
+    let serviceProfitThisMonth = 0;
+    let serviceProfitLastMonth = 0;
     for (const s of serviceBookings) {
+      const sdt = new Date(s.createdAt);
       const isCanceled = s.status === PaymentGatewayConst.STATUS_REJECTED;
+      const samt = isCanceled ? 0 : Number(s.price || s.payable_price || 0);
+      const schg = isCanceled ? 0 : Number(s.total_charge || 0);
       if (!isCanceled) {
         homeServiceTotalMoney += Number(s.payable_price || s.price || 0);
+        totalBookingMoney += samt;
+        serviceProfitTotal += schg;
+        if (sdt.getFullYear() === thisYear && sdt.getMonth() === thisMonth) {
+          thisMonthMoney += samt;
+          serviceProfitThisMonth += schg;
+        } else if (
+          sdt.getFullYear() === lastMonthDate.getFullYear() &&
+          sdt.getMonth() === lastMonthDate.getMonth()
+        ) {
+          lastMonthMoney += samt;
+          serviceProfitLastMonth += schg;
+        }
       }
       if (s.status === PaymentGatewayConst.STATUS_SUCCESS) homeServiceCompleted++;
       else if (s.status === PaymentGatewayConst.STATUS_PENDING) homeServicePending++;
@@ -281,14 +300,30 @@ export async function GET(
     let withdrawalsApprovedTotal = 0;
     let withdrawalsPendingTotal = 0;
     let withdrawalFeeProfit = 0;
+    let withdrawalFeeThisMonth = 0;
+    let withdrawalFeeLastMonth = 0;
     for (const w of withdrawals) {
+      const wdt = new Date(w.createdAt);
       if (w.status === PaymentGatewayConst.STATUS_SUCCESS) {
         withdrawalsApprovedTotal += Number(w.request_amount || 0);
-        withdrawalFeeProfit += Number(w.total_charge || 0);
+        const wChg = Number(w.total_charge || 0);
+        withdrawalFeeProfit += wChg;
+        if (wdt.getFullYear() === thisYear && wdt.getMonth() === thisMonth) {
+          withdrawalFeeThisMonth += wChg;
+        } else if (
+          wdt.getFullYear() === lastMonthDate.getFullYear() &&
+          wdt.getMonth() === lastMonthDate.getMonth()
+        ) {
+          withdrawalFeeLastMonth += wChg;
+        }
       } else if (w.status === PaymentGatewayConst.STATUS_PENDING) {
         withdrawalsPendingTotal += Number(w.request_amount || 0);
       }
     }
+
+    const combinedBookingProfitTotal = totalProfit + serviceProfitTotal;
+    const combinedThisMonthProfit = thisMonthProfit + serviceProfitThisMonth + withdrawalFeeThisMonth;
+    const combinedLastMonthProfit = lastMonthProfit + serviceProfitLastMonth + withdrawalFeeLastMonth;
 
     return apiSuccess("Admin dashboard loaded", {
       currency: defCur,
@@ -312,15 +347,18 @@ export async function GET(
           withdrawalsApproved: withdrawalsApprovedTotal,
           withdrawalsPending: withdrawalsPendingTotal,
           withdrawalFeeProfit,
+          bookingFeeProfit: combinedBookingProfitTotal,
         },
         blogCategories: { total: blogCatsAll, active: blogCatsActive, inactive: blogCatsAll - blogCatsActive },
         blogs: { total: blogsAll, active: blogsActive, inactive: blogsAll - blogsActive },
         tickets: { total: ticketsAll, active: ticketsActive, pending: ticketsPending },
         money: { total: totalBookingMoney, thisMonth: thisMonthMoney, lastMonth: lastMonthMoney },
         profit: {
-          total: totalProfit + withdrawalFeeProfit,
-          thisMonth: thisMonthProfit,
-          lastMonth: lastMonthProfit,
+          total: combinedBookingProfitTotal + withdrawalFeeProfit,
+          thisMonth: combinedThisMonthProfit,
+          lastMonth: combinedLastMonthProfit,
+          bookingProfitTotal: combinedBookingProfitTotal,
+          withdrawalFeeProfit,
         },
       },
       charts: {
@@ -347,7 +385,7 @@ export async function GET(
 
   if (resource === "trx-settings") {
     const [settings, defCur] = await Promise.all([
-      TransactionSetting.find().lean(),
+      ensureTransactionSettings(),
       getDefaultCurrency(),
     ]);
     return apiSuccess("Transaction settings loaded", { settings, currency: defCur });
@@ -1521,13 +1559,22 @@ async function handleAdminPost(
 
   if (resource === "trx-settings") {
     const slug = String(body.slug || "doctor");
+    const fixedCharge = Math.max(0, Number(body.fixed_charge || 0));
+    const percentCharge = Math.max(0, Number(body.percent_charge || 0));
+    const minLimit = Math.max(0, Number(body.min_limit || 0));
+    const maxLimit = Math.max(0, Number(body.max_limit || 0));
+    if (maxLimit > 0 && minLimit > maxLimit) {
+      return apiError("Minimum limit cannot exceed maximum limit.", null, 422);
+    }
+    const status = body.status !== undefined ? Boolean(body.status) : true;
     await TransactionSetting.findOneAndUpdate(
       { slug },
       {
-        fixed_charge: Number(body.fixed_charge || 0),
-        percent_charge: Number(body.percent_charge || 0),
-        min_limit: Number(body.min_limit || 0),
-        max_limit: Number(body.max_limit || 0),
+        fixed_charge: fixedCharge,
+        percent_charge: percentCharge,
+        min_limit: minLimit,
+        max_limit: maxLimit,
+        status,
       },
       { upsert: true }
     );

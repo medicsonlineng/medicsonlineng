@@ -188,7 +188,7 @@ export default function HospitalBookingRequestPage() {
             <h3 className="title">{t("Doctor Booking Requests")}</h3>
           </div>
           <div className="d-flex flex-wrap align-items-center gap-2 mb-10">
-            <div className="btn-group btn-group-sm" role="group">
+            <div className="hospital-filter-group" role="group" aria-label={t("Filter booking requests")}>
               {[
                 ["all", "All"],
                 ["pending", "Pending"],
@@ -198,8 +198,8 @@ export default function HospitalBookingRequestPage() {
                 <button
                   key={key}
                   type="button"
-                  className={statusFilter === key ? "btn--base" : "btn btn-sm btn-outline-secondary"}
-                  style={{ padding: "6px 12px", fontSize: "12px" }}
+                  className={statusFilter === key ? "btn--base" : "hospital-filter-tab"}
+                  style={statusFilter === key ? { padding: "7px 14px", fontSize: "12px", borderRadius: "5px" } : undefined}
                   onClick={() => {
                     setStatusFilter(key);
                     setPage(1);

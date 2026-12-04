@@ -8,18 +8,20 @@ import {
   Doctor,
   DoctorBooking,
   DoctorSchedule,
+  Hospital,
   HospitalWallet,
   IPaymentGateway,
   IPaymentGatewayCurrency,
   PaymentGateway,
   PaymentGatewayCurrency,
+  ServiceBooking,
   TemporaryData,
   TransactionSetting,
   UserNotification,
 } from "@/lib/models";
 import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import { generateRandomToken, generateTrxId } from "@/lib/auth/helpers";
-import { renderBookingConfirmationHtml, sendEmail } from "@/lib/mail/mailer";
+import { renderBookingConfirmationHtml, renderBrandedEmailHtml, sendEmail } from "@/lib/mail/mailer";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import {
   broadcastHospitalNotification,
@@ -27,17 +29,57 @@ import {
   notifyAdminEvent,
 } from "@/lib/realtime/pusher";
 
-export function calculateDoctorBookingCharges(
-  doctorFees: number,
-  setting?: { fixed_charge?: number; percent_charge?: number } | null
+export interface BookingChargeSetting {
+  slug?: string;
+  fixed_charge?: number;
+  percent_charge?: number;
+  min_limit?: number;
+  max_limit?: number;
+  status?: boolean;
+}
+
+export function calculateBookingCharges(
+  baseAmount: number,
+  setting?: BookingChargeSetting | null,
+  fallbackDefaults?: { fixed_charge?: number; percent_charge?: number }
 ) {
-  const price = Number(doctorFees) || 0;
-  const fixed = Number(setting?.fixed_charge ?? 2);
-  const percent = Number(setting?.percent_charge ?? 1);
+  const price = Number(baseAmount) || 0;
+  const active = setting ? setting.status !== false : true;
+  const fixed = active
+    ? Number(setting?.fixed_charge ?? fallbackDefaults?.fixed_charge ?? 0)
+    : 0;
+  const percent = active
+    ? Number(setting?.percent_charge ?? fallbackDefaults?.percent_charge ?? 0)
+    : 0;
   const percentCharge = (percent / 100) * price;
   const totalCharge = Number((fixed + percentCharge).toFixed(2));
   const payablePrice = Number((price + totalCharge).toFixed(2));
   return { price, fixedCharge: fixed, percentCharge, totalCharge, payablePrice };
+}
+
+export function validateBookingAmountLimits(
+  baseAmount: number,
+  setting?: BookingChargeSetting | null,
+  currencyCode = "NGN"
+): string | null {
+  if (!setting || setting.status === false) return null;
+  const amt = Number(baseAmount) || 0;
+  const min = Number(setting.min_limit || 0);
+  const max = Number(setting.max_limit || 0);
+  if (min > 0 && amt < min) {
+    return `Minimum booking amount is ${min.toFixed(2)} ${currencyCode}.`;
+  }
+  if (max > 0 && amt > max) {
+    return `Maximum booking amount is ${max.toFixed(2)} ${currencyCode}.`;
+  }
+  return null;
+}
+
+export function calculateDoctorBookingCharges(
+  doctorFees: number,
+  setting?: BookingChargeSetting | null
+) {
+  return calculateBookingCharges(doctorFees, setting, { fixed_charge: 2, percent_charge: 1 });
 }
 
 export function calculateMoneyOutCharges(params: {
@@ -164,7 +206,11 @@ export async function initiateOnlineBookingPayment(params: {
   if (!gateway || !gateway.status) throw new Error("Payment gateway is unavailable.");
 
   const bData = tempBooking.data as Record<string, unknown>;
-  const payablePrice = Number(bData.payable_price || 0);
+  const bookingKind = (String(bData.booking_kind || (tempBooking.doctor_id ? "doctor" : "home-service"))) as
+    | "doctor"
+    | "home-service"
+    | "health-package";
+  const payablePrice = Number(bData.payable_price || bData.price || 0);
   const price = Number(bData.price || 0);
   const totalCharge = Number(bData.total_charge || 0);
   const gatewayPayable = Number((gwCurrency.rate * payablePrice).toFixed(2));
@@ -186,12 +232,23 @@ export async function initiateOnlineBookingPayment(params: {
     );
   }
 
-  const doctor = await Doctor.findById(tempBooking.doctor_id);
-  if (!doctor) throw new Error("Doctor not found.");
+  const doctor = tempBooking.doctor_id ? await Doctor.findById(tempBooking.doctor_id) : null;
+  if (bookingKind === "doctor" && !doctor) throw new Error("Doctor not found.");
+
+  const resolvedHospitalId = doctor?.hospital_id?.toString() || String(bData.hospital_id || "");
+  if (!resolvedHospitalId) throw new Error("Hospital not found.");
+  const hospitalDoc = await Hospital.findById(resolvedHospitalId).select("hospital_name").lean();
+
+  const itemTitle =
+    bookingKind === "doctor"
+      ? `Doctor Appointment - ${doctor?.name || "Doctor"}`
+      : bookingKind === "health-package"
+        ? `Health Package - ${String(bData.package_name || hospitalDoc?.hospital_name || "Package")}`
+        : `Home Service - ${String(bData.hospital_name || hospitalDoc?.hospital_name || "Service")}`;
 
   const defaultCur = await getDefaultCurrency();
   const wallet = await HospitalWallet.findOne({
-    hospital_id: doctor.hospital_id,
+    hospital_id: resolvedHospitalId,
     currency_id: defaultCur._id,
   });
 
@@ -207,14 +264,16 @@ export async function initiateOnlineBookingPayment(params: {
   const callbackUrl = `${appUrl}/api/payments/callback/${gateway.alias}`;
 
   const tempPayload = {
+    booking_kind: bookingKind,
     gateway_id: gateway._id.toString(),
     gateway_alias: gateway.alias,
     gateway_name: gateway.name,
     gateway_currency_id: gwCurrency._id.toString(),
     gateway_currency_code: gwCurrency.currency_code,
     booking_temp_uuid: tempBooking.uuid,
-    doctor_id: doctor._id.toString(),
-    hospital_id: doctor.hospital_id.toString(),
+    doctor_id: doctor?._id?.toString() || null,
+    health_package_id: bData.health_package_id ? String(bData.health_package_id) : null,
+    hospital_id: resolvedHospitalId,
     wallet_id: wallet?._id?.toString() || null,
     user_id: params.userId,
     price,
@@ -242,7 +301,7 @@ export async function initiateOnlineBookingPayment(params: {
               currency: gwCurrency.currency_code.toLowerCase(),
               unit_amount: Math.round(gatewayPayable * 100),
               product_data: {
-                name: `Doctor Appointment - ${doctor.name}`,
+                name: itemTitle,
               },
             },
             quantity: 1,
@@ -322,7 +381,7 @@ export async function initiateOnlineBookingPayment(params: {
           currency: gwCurrency.currency_code,
           redirect_url: successUrl,
           customer: { email: params.userEmail, name: params.userName },
-          customizations: { title: "MedicsOnline Appointment Payment" },
+          customizations: { title: `MedicsOnline - ${itemTitle}` },
         }),
       });
       const flwJson = (await flwRes.json()) as { data?: { link?: string } };
@@ -420,7 +479,7 @@ export async function initiateOnlineBookingPayment(params: {
         cus_city: "N/A",
         cus_country: "Bangladesh",
         shipping_method: "NO",
-        product_name: `Doctor Appointment - ${doctor.name}`,
+        product_name: itemTitle,
         product_category: "Healthcare",
         product_profile: "general",
       });
@@ -552,26 +611,181 @@ export async function initiateOnlineBookingPayment(params: {
  * 4) Credits HospitalWallet.balance += base doctor fee (platform retains total_charge)
  * 5) Cleans TemporaryData + BookingTempData, creates UserNotification & sends receipt email
  */
-export async function finalizeOnlineDoctorBooking(params: {
+export async function finalizeOnlineBooking(params: {
   token: string;
   gatewayResponse: Record<string, unknown>;
   device?: Record<string, string>;
   creditWalletNow?: boolean;
 }) {
   await connectDB();
-  const existing = await DoctorBooking.findOne({ callback_ref: params.token });
-  if (existing) return existing;
+  const existingDoc = await DoctorBooking.findOne({ callback_ref: params.token });
+  if (existingDoc) return { booking: existingDoc, kind: "doctor" as const };
+  const existingService = await ServiceBooking.findOne({ callback_ref: params.token });
+  if (existingService) {
+    return {
+      booking: existingService,
+      kind: (existingService.booking_type || "home-service") as "home-service" | "health-package",
+    };
+  }
 
   const tempData = await TemporaryData.findOne({ identifier: params.token });
   if (!tempData) throw new Error("Payment session expired or already processed.");
 
   const td = tempData.data as Record<string, unknown>;
+  const bookingKind = (String(td.booking_kind || (td.doctor_id ? "doctor" : "home-service"))) as
+    | "doctor"
+    | "home-service"
+    | "health-package";
   const bookingTemp = await BookingTempData.findOne({
     uuid: String(td.booking_temp_uuid || ""),
   });
   if (!bookingTemp) throw new Error("Booking temporary record expired.");
 
   const bData = bookingTemp.data as Record<string, unknown>;
+
+  if (bookingKind === "home-service" || bookingKind === "health-package") {
+    const hospitalId = String(td.hospital_id || bData.hospital_id || "");
+    const hospitalDoc = await Hospital.findById(hospitalId).select("hospital_name").lean();
+    const hospitalName = String(bData.hospital_name || hospitalDoc?.hospital_name || "Hospital");
+    const prefix = bookingKind === "health-package" ? "HP" : "PB";
+
+    const createdService = await withTransaction(async (session) => {
+      if (bookingKind === "home-service") {
+        const conflict = await ServiceBooking.countDocuments({
+          hospital_id: hospitalId,
+          date: String(bData.date || ""),
+          "booking_data.data.time": String(bData.time || ""),
+          booking_type: { $ne: "health-package" },
+          status: { $ne: PaymentGatewayConst.STATUS_REJECTED },
+        }).session(session || null);
+        if (conflict > 0) {
+          throw new Error("This home service time slot was just booked. Please select another time.");
+        }
+      }
+
+      const trxId = generateTrxId(prefix, 8);
+      const [created] = await ServiceBooking.create(
+        [
+          {
+            booking_type: bookingKind,
+            health_package_id: td.health_package_id || bData.health_package_id || null,
+            user_id: bookingTemp.user_id,
+            hospital_id: hospitalId,
+            booking_data: { data: bData },
+            payment_gateway_currency_id: td.gateway_currency_id || null,
+            trx_id: trxId,
+            date: String(bData.date || ""),
+            payment_method: String(td.gateway_name || "Online"),
+            slug: bookingTemp.slug,
+            uuid: uuidv4(),
+            price: Number(td.price || 0),
+            total_charge: Number(td.total_charge || 0),
+            payable_price: Number(td.payable_price || td.price || 0),
+            gateway_payable_price: Number(td.gateway_payable_price || 0),
+            payment_currency: String(td.gateway_currency_code || "NGN"),
+            message: String(bData.message || ""),
+            type: GlobalConst.ONLINE_PAYMENT,
+            remark: String(td.gateway_alias || "online"),
+            details: { gateway_response: params.gatewayResponse },
+            status: PaymentGatewayConst.STATUS_PENDING,
+            callback_ref: params.token,
+            device: params.device || null,
+          },
+        ],
+        { session }
+      );
+
+      if (params.creditWalletNow !== false) {
+        if (td.wallet_id) {
+          await HospitalWallet.findByIdAndUpdate(
+            td.wallet_id,
+            { $inc: { balance: Number(td.price || 0) } },
+            { session }
+          );
+        } else {
+          const defCur = await Currency.findOne({ default: true }).session(session || null);
+          if (defCur) {
+            await HospitalWallet.findOneAndUpdate(
+              { hospital_id: hospitalId, currency_id: defCur._id },
+              { $inc: { balance: Number(td.price || 0) } },
+              { upsert: true, session }
+            );
+          }
+        }
+      }
+
+      await TemporaryData.deleteOne({ _id: tempData._id }).session(session || null);
+      await BookingTempData.deleteOne({ _id: bookingTemp._id }).session(session || null);
+      return created;
+    });
+
+    const titleLabel =
+      bookingKind === "health-package" ? "Health Package Order" : "Home Service Booking";
+    const subjectLabel =
+      bookingKind === "health-package"
+        ? String(bData.package_name || hospitalName)
+        : hospitalName;
+
+    await Promise.all([
+      UserNotification.create({
+        user_id: bookingTemp.user_id,
+        message: {
+          title: titleLabel,
+          doctor: subjectLabel,
+          date: createdService.date,
+          from_time: String(bData.time || ""),
+          to_time: String(bData.shift || ""),
+          success: "Successfully Booked.",
+        },
+      }),
+      broadcastUserNotification(bookingTemp.user_id.toString(), {
+        title: `${titleLabel} Confirmed (${createdService.trx_id})`,
+        subtitle: `${subjectLabel} · ${createdService.date}`,
+        href: "/user/service-booking",
+      }),
+      broadcastHospitalNotification(hospitalId, {
+        title: `Paid ${titleLabel} (${createdService.trx_id})`,
+        subtitle: `${String(bData.name || "Patient")} · ${subjectLabel} · ${createdService.date}`,
+        href: "/hospitals/home-service-request",
+      }),
+      notifyAdminEvent({
+        type: "BOOKING",
+        kind: "booking",
+        title: `Online ${titleLabel} #${createdService.trx_id} (${createdService.payment_method})`,
+        subtitle: `${subjectLabel} · ${createdService.date}`,
+        href: "/admin/booking-log?type=home-service",
+      }),
+    ]);
+
+    const settings = await getBasicSettings();
+    if (settings.email_notification && bData.email) {
+      const defCur = await getDefaultCurrency();
+      await sendEmail({
+        to: String(bData.email),
+        subject: `${titleLabel} Confirmation - ${createdService.trx_id}`,
+        html: renderBrandedEmailHtml({
+          siteName: settings.site_name,
+          greeting: `Hello <strong>${String(bData.name || "Patient")}</strong>,`,
+          title: `${titleLabel} Confirmed`,
+          bodyHtml: `<p>Your online payment for <strong>${subjectLabel}</strong> with ${hospitalName} has been confirmed.</p>`,
+          details: [
+            ["Booking ID", createdService.trx_id],
+            ["Hospital", hospitalName],
+            ["Service / Package", subjectLabel],
+            ["Schedule Date", createdService.date],
+            ["Shift / Time", `${String(bData.shift || "")} ${String(bData.time || "")}`.trim()],
+            ["Base Fee", `${Number(createdService.price || 0).toFixed(2)} ${defCur.code}`],
+            ["Platform Charge", `${Number(createdService.total_charge || 0).toFixed(2)} ${defCur.code}`],
+            ["Total Paid", `${Number(createdService.payable_price || createdService.price || 0).toFixed(2)} ${defCur.code}`],
+            ["Payment Method", createdService.payment_method],
+          ],
+        }),
+      }).catch(() => {});
+    }
+
+    return { booking: createdService, kind: bookingKind };
+  }
+
   const schedule = await DoctorSchedule.findById(bookingTemp.schedule_id);
   const doctor = await Doctor.findById(bookingTemp.doctor_id);
   if (!doctor || !schedule) throw new Error("Doctor or schedule no longer exists.");
@@ -701,15 +915,82 @@ export async function finalizeOnlineDoctorBooking(params: {
     });
   }
 
-  return createdBooking;
+  return { booking: createdBooking, kind: "doctor" as const };
+}
+
+export async function finalizeOnlineDoctorBooking(params: {
+  token: string;
+  gatewayResponse: Record<string, unknown>;
+  device?: Record<string, string>;
+  creditWalletNow?: boolean;
+}) {
+  const res = await finalizeOnlineBooking(params);
+  return res.booking;
+}
+
+const DEFAULT_TRX_SETTINGS = [
+  {
+    slug: "doctor",
+    title: "Doctor Booking Charges",
+    fixed_charge: 2,
+    percent_charge: 1,
+    min_limit: 0,
+    max_limit: 0,
+    monthly_limit: 0,
+    daily_limit: 0,
+    status: true,
+  },
+  {
+    slug: "home-service",
+    title: "Home Service Charges",
+    fixed_charge: 0,
+    percent_charge: 0,
+    min_limit: 0,
+    max_limit: 0,
+    monthly_limit: 0,
+    daily_limit: 0,
+    status: true,
+  },
+  {
+    slug: "health-package",
+    title: "Health Package Charges",
+    fixed_charge: 0,
+    percent_charge: 0,
+    min_limit: 0,
+    max_limit: 0,
+    monthly_limit: 0,
+    daily_limit: 0,
+    status: true,
+  },
+];
+
+export async function ensureTransactionSettings() {
+  await connectDB();
+  for (const def of DEFAULT_TRX_SETTINGS) {
+    await TransactionSetting.findOneAndUpdate(
+      { slug: def.slug },
+      { $setOnInsert: def },
+      { upsert: true }
+    ).catch(() => {});
+  }
+  return TransactionSetting.find().sort({ createdAt: 1 }).lean();
+}
+
+export async function getTransactionSettingBySlug(
+  slug: "doctor" | "home-service" | "health-package"
+) {
+  await connectDB();
+  const doc = await TransactionSetting.findOne({ slug }).lean();
+  if (doc) return doc;
+  const fallback = DEFAULT_TRX_SETTINGS.find((d) => d.slug === slug) || DEFAULT_TRX_SETTINGS[0];
+  await TransactionSetting.findOneAndUpdate(
+    { slug },
+    { $setOnInsert: fallback },
+    { upsert: true }
+  ).catch(() => {});
+  return fallback;
 }
 
 export async function getTransactionDoctorSetting() {
-  await connectDB();
-  return (
-    (await TransactionSetting.findOne({ slug: "doctor", status: true }).lean()) || {
-      fixed_charge: 0,
-      percent_charge: 0,
-    }
-  );
+  return getTransactionSettingBySlug("doctor");
 }

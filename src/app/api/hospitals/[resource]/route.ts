@@ -1093,6 +1093,8 @@ export async function POST(
       getDefaultCurrency(),
     ]);
     const statusLabel = nextStatus === PaymentGatewayConst.STATUS_SUCCESS ? "Completed" : "Canceled";
+    const reqKindLabel =
+      updated.booking_type === "health-package" ? "Health Package" : "Home Service";
     const sData = (updated.booking_data as {
       data?: {
         email?: string;
@@ -1100,27 +1102,29 @@ export async function POST(
         shift?: string;
         time?: string;
         address?: string;
+        package_name?: string;
         investigations?: Array<{ name?: string }>;
       };
     })?.data;
     const targetEmail = sData?.email || uDoc?.email || "";
-    const invNames = (sData?.investigations || [])
-      .map((i) => i.name)
-      .filter(Boolean)
-      .join(", ");
+    const invNames =
+      (sData?.investigations || [])
+        .map((i) => i.name)
+        .filter(Boolean)
+        .join(", ") || sData?.package_name || "";
 
     if (updated.user_id) {
       await Promise.all([
         UserNotification.create({
           user_id: updated.user_id,
           message: {
-            title: `Home Service ${updated.trx_id} ${statusLabel}`,
+            title: `${reqKindLabel} ${updated.trx_id} ${statusLabel}`,
             date: updated.date,
             success: statusLabel,
           },
         }).catch(() => {}),
         broadcastUserNotification(updated.user_id.toString(), {
-          title: `Home Service #${updated.trx_id} ${statusLabel}`,
+          title: `${reqKindLabel} #${updated.trx_id} ${statusLabel}`,
           subtitle: `${hospital.hospital_name} · ${updated.date}`,
           href: "/user/service-booking",
         }),
@@ -1130,12 +1134,12 @@ export async function POST(
     if (targetEmail && settings.email_notification) {
       await sendEmail({
         to: targetEmail,
-        subject: `Home Service ${statusLabel} - ${updated.trx_id}`,
+        subject: `${reqKindLabel} ${statusLabel} - ${updated.trx_id}`,
         html: renderBrandedEmailHtml({
           siteName: settings.site_name,
           greeting: `Hello <strong>${sData?.name || uDoc?.firstname || "Patient"}</strong>,`,
-          title: `Home Service Status: ${statusLabel}`,
-          bodyHtml: `<p>Your home service request <strong>${updated.trx_id}</strong> with ${hospital.hospital_name} has been marked as <strong>${statusLabel}</strong>.</p>`,
+          title: `${reqKindLabel} Status: ${statusLabel}`,
+          bodyHtml: `<p>Your ${reqKindLabel.toLowerCase()} booking <strong>${updated.trx_id}</strong> with ${hospital.hospital_name} has been marked as <strong>${statusLabel}</strong>.</p>`,
           details: [
             ["Booking ID", updated.trx_id],
             ["Hospital", hospital.hospital_name],

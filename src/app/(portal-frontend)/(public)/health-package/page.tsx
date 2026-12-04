@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { v4 as uuidv4 } from "uuid";
 import { connectDB } from "@/lib/db/mongoose";
 import { HealthPackage, Hospital } from "@/lib/models";
 import { getDefaultCurrency } from "@/lib/data/site-data";
@@ -23,6 +24,7 @@ export default async function HealthPackagePage({
   ]);
   let items: Array<{
     _id: string;
+    uuid?: string;
     name: string;
     title: string;
     description?: string;
@@ -39,6 +41,24 @@ export default async function HealthPackagePage({
       .select("_id")
       .lean();
     const activeHospitalIds = activeHospitals.map((h) => h._id);
+
+    // Seed starter health packages for the first active hospital when none exist yet
+    if (activeHospitalIds.length > 0 && (await HealthPackage.countDocuments()) === 0) {
+      await HealthPackage.insertMany(
+        DEFAULT_HEALTH_PACKAGES.map((p) => ({
+          hospital_id: activeHospitalIds[0],
+          name: p.name,
+          title: p.title,
+          description: p.title,
+          regular_price: p.regular_price,
+          offer_price: p.offer_price,
+          slug: p.slug,
+          uuid: uuidv4(),
+          status: true,
+        }))
+      ).catch(() => {});
+    }
+
     const totalCount = await HealthPackage.countDocuments({
       status: true,
       ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
@@ -61,6 +81,7 @@ export default async function HealthPackagePage({
         const hosp = d.hospital_id as { _id?: { toString: () => string }; hospital_name?: string } | null;
         return {
           _id: d._id.toString(),
+          uuid: d.uuid,
           name: d.name,
           title: d.title,
           description: d.description || "",
@@ -162,7 +183,13 @@ export default async function HealthPackagePage({
                     </div>
                     <div className="mt-3">
                       <Link
-                        href={pkg.hospitalId ? `/find-doctor?hospital=${pkg.hospitalId}` : "/find-doctor"}
+                        href={
+                          pkg.uuid
+                            ? `/health-package/book/${pkg.uuid}`
+                            : pkg.hospitalId
+                              ? `/find-doctor?hospital=${pkg.hospitalId}`
+                              : "/find-doctor"
+                        }
                         className="btn--base btn-sm w-100 text-center"
                         style={{ padding: "7px 14px", fontSize: "13px" }}
                       >

@@ -122,9 +122,12 @@ export const DoctorBooking: Model<IDoctorBooking> =
 
 export interface IServiceBooking extends Document {
   _id: Types.ObjectId;
+  booking_type?: "home-service" | "health-package";
+  health_package_id?: Types.ObjectId | null;
   user_id?: Types.ObjectId | null;
   hospital_id?: Types.ObjectId | null;
   booking_data: Record<string, unknown>;
+  payment_gateway_currency_id?: Types.ObjectId | null;
   trx_id: string;
   booking_exp_seconds: number;
   date: string;
@@ -134,9 +137,24 @@ export interface IServiceBooking extends Document {
   price: number;
   total_charge?: number | null;
   payable_price?: number | null;
+  gateway_payable_price?: number | null;
+  payment_currency?: string | null;
   message?: string | null;
   type: string;
   remark?: string | null;
+  details?: Record<string, unknown> | null;
+  reject_reason?: string | null;
+  callback_ref?: string | null;
+  device?: {
+    ip?: string;
+    city?: string;
+    country?: string;
+    longitude?: string;
+    latitude?: string;
+    browser?: string;
+    os?: string;
+    timezone?: string;
+  } | null;
   status: number; // 1=Success, 2=Pending, 4=Rejected/Canceled
   createdAt: Date;
   updatedAt: Date;
@@ -144,9 +162,26 @@ export interface IServiceBooking extends Document {
 
 const ServiceBookingSchema = new Schema<IServiceBooking>(
   {
+    booking_type: {
+      type: String,
+      enum: ["home-service", "health-package"],
+      default: "home-service",
+      index: true,
+    },
+    health_package_id: {
+      type: Schema.Types.ObjectId,
+      ref: "HealthPackage",
+      default: null,
+      index: true,
+    },
     user_id: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
     hospital_id: { type: Schema.Types.ObjectId, ref: "Hospital", default: null, index: true },
     booking_data: { type: Schema.Types.Mixed, required: true },
+    payment_gateway_currency_id: {
+      type: Schema.Types.ObjectId,
+      ref: "PaymentGatewayCurrency",
+      default: null,
+    },
     trx_id: { type: String, required: true, unique: true, index: true },
     booking_exp_seconds: { type: Number, default: 600 },
     date: { type: String, required: true, index: true },
@@ -156,9 +191,15 @@ const ServiceBookingSchema = new Schema<IServiceBooking>(
     price: { type: Number, default: 0 },
     total_charge: { type: Number, default: 0 },
     payable_price: { type: Number, default: 0 },
+    gateway_payable_price: { type: Number, default: null },
+    payment_currency: { type: String, default: null },
     message: { type: String, default: null },
     type: { type: String, default: "cash" },
     remark: { type: String, default: "cash" },
+    details: { type: Schema.Types.Mixed, default: null },
+    reject_reason: { type: String, default: null },
+    callback_ref: { type: String, default: null, index: true },
+    device: { type: Schema.Types.Mixed, default: null },
     status: { type: Number, default: 2, index: true },
   },
   { timestamps: true }

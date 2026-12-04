@@ -121,6 +121,21 @@ export default async function PortalFrontendLayout({
           object-fit: cover;
           border-radius: 50%;
         }
+        .dashboard-list-user-wrapper .dashboard-list-user-icon {
+          border-radius: 50%;
+          overflow: hidden;
+          flex-shrink: 0;
+        }
+        .dashboard-list-user-wrapper .dashboard-list-user-icon img {
+          width: 45px;
+          height: 45px;
+          border-radius: 50%;
+          object-fit: cover;
+        }
+        .doctor-list-item .doctor-thumb img,
+        .doctor-details-thumb img {
+          object-fit: cover;
+        }
         /* About Us Client Feedback / Testimonial Section Parity Fixes */
         .testimonial-section {
           margin-left: 0 !important;
@@ -353,6 +368,51 @@ export default async function PortalFrontendLayout({
           margin-top: 2px;
           font-size: 13px;
           font-weight: 600;
+        }
+        /* Password visibility toggle eye alignment (User & Hospital Change Password + Auth forms) */
+        .form-group.show_hide_password {
+          position: relative;
+        }
+        .form-group.show_hide_password .show-pass.profile {
+          position: absolute;
+          top: 47px;
+          right: 28px;
+          z-index: 4;
+          color: #6b7280;
+          font-size: 14px;
+          line-height: 1;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .rtl .form-group.show_hide_password .show-pass.profile {
+          right: auto;
+          left: 28px;
+        }
+        /* Separate Hospital & Portal status filter pills cleanly instead of clumped btn-group */
+        .hospital-filter-group {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 8px;
+        }
+        .hospital-filter-tab {
+          background-color: #ffffff;
+          color: #4b5563;
+          border: 1px solid #d1d5db;
+          border-radius: 5px;
+          padding: 7px 14px;
+          font-size: 12px;
+          font-weight: 600;
+          line-height: 1.2;
+          transition: all 0.2s ease;
+          cursor: pointer;
+        }
+        .hospital-filter-tab:hover {
+          border-color: var(--primary-color);
+          color: var(--primary-color);
+          background-color: #f8fafc;
         }
         /* Mobile hamburger menu & drawer overlay stacking */
         .mobile-nav-backdrop {

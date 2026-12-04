@@ -5,6 +5,7 @@ import {
   DoctorBooking,
   HospitalWallet,
   PaymentGateway,
+  ServiceBooking,
   TemporaryData,
 } from "@/lib/models";
 import {
@@ -13,7 +14,7 @@ import {
   extractClientDevice,
 } from "@/lib/auth/helpers";
 import {
-  finalizeOnlineDoctorBooking,
+  finalizeOnlineBooking,
   getCredentialValue,
   verifyPerfectMoneyV2Hash,
   verifyRazorpaySignature,
@@ -112,14 +113,18 @@ async function handlePaymentAction(
       if (isApp) return apiError("Paystack verification failed.", null, 400);
       return NextResponse.redirect(`${appUrl}/find-doctor?payment=failed`);
     }
-    const booking = await finalizeOnlineDoctorBooking({
+    const { booking, kind } = await finalizeOnlineBooking({
       token,
       gatewayResponse: verifyJson as unknown as Record<string, unknown>,
       device: extractClientDevice(req),
       creditWalletNow: true,
     });
     if (isApp) return apiSuccess("Payment successful!", { booking });
-    return NextResponse.redirect(`${appUrl}/user/my-booking?payment=success`);
+    const redirectPath =
+      kind === "home-service" || kind === "health-package"
+        ? "/user/service-booking?payment=success"
+        : "/user/my-booking?payment=success";
+    return NextResponse.redirect(`${appUrl}${redirectPath}`);
   }
 
   // 3. Server-to-Server Webhook / IPN (/api/payments/callback/[gateway])
@@ -140,7 +145,9 @@ async function handlePaymentAction(
     }
 
     if (gateway === PaymentGatewayConst.COIN_GATE && params.status === "paid" && token) {
-      const existing = await DoctorBooking.findOne({ callback_ref: token });
+      const existing =
+        (await DoctorBooking.findOne({ callback_ref: token })) ||
+        (await ServiceBooking.findOne({ callback_ref: token }));
       if (existing) {
         const alreadyCredited = Boolean(
           (existing.details as Record<string, unknown> | null)?.wallet_credited
@@ -160,7 +167,7 @@ async function handlePaymentAction(
           await existing.save();
         }
       } else if (resolvedTemp) {
-        await finalizeOnlineDoctorBooking({
+        await finalizeOnlineBooking({
           token,
           gatewayResponse: { ...params, wallet_credited: true },
           creditWalletNow: true,
@@ -185,7 +192,7 @@ async function handlePaymentAction(
           receivedHash: params.V2_HASH || "",
         });
         if (ok && token) {
-          await finalizeOnlineDoctorBooking({
+          await finalizeOnlineBooking({
             token,
             gatewayResponse: params,
             creditWalletNow: true,
@@ -196,7 +203,7 @@ async function handlePaymentAction(
     }
 
     if (gateway === PaymentGatewayConst.SSLCOMMERZ && params.status === "VALID" && token) {
-      await finalizeOnlineDoctorBooking({ token, gatewayResponse: params, creditWalletNow: true }).catch(() => {});
+      await finalizeOnlineBooking({ token, gatewayResponse: params, creditWalletNow: true }).catch(() => {});
       return apiSuccess("SSLCommerz IPN handled.");
     }
 
@@ -208,10 +215,15 @@ async function handlePaymentAction(
     try {
       const tempData = resolvedTemp || (await resolveTempPayment(token));
       if (!tempData) {
-        const existing = await DoctorBooking.findOne({ callback_ref: token });
-        if (existing) {
-          if (isApp) return apiSuccess("Payment already confirmed.", { booking: existing });
+        const existingDoc = await DoctorBooking.findOne({ callback_ref: token });
+        if (existingDoc) {
+          if (isApp) return apiSuccess("Payment already confirmed.", { booking: existingDoc });
           return NextResponse.redirect(`${appUrl}/user/my-booking?payment=success`);
+        }
+        const existingSrv = await ServiceBooking.findOne({ callback_ref: token });
+        if (existingSrv) {
+          if (isApp) return apiSuccess("Payment already confirmed.", { booking: existingSrv });
+          return NextResponse.redirect(`${appUrl}/user/service-booking?payment=success`);
         }
         throw new Error("Payment session expired.");
       }
@@ -336,7 +348,7 @@ async function handlePaymentAction(
       }
 
       const creditNow = gateway !== PaymentGatewayConst.COIN_GATE;
-      const booking = await finalizeOnlineDoctorBooking({
+      const { booking, kind } = await finalizeOnlineBooking({
         token,
         gatewayResponse: params,
         device: extractClientDevice(req),
@@ -344,7 +356,11 @@ async function handlePaymentAction(
       });
 
       if (isApp) return apiSuccess("Payment completed successfully!", { booking });
-      return NextResponse.redirect(`${appUrl}/user/my-booking?payment=success`);
+      const redirectPath =
+        kind === "home-service" || kind === "health-package"
+          ? "/user/service-booking?payment=success"
+          : "/user/my-booking?payment=success";
+      return NextResponse.redirect(`${appUrl}${redirectPath}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Payment verification failed.";
       if (isApp) return apiError(msg, null, 400);

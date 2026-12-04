@@ -12,9 +12,16 @@ import {
 import {
   apiError,
   apiSuccess,
+  extractClientDevice,
   generateTrxId,
   getAuthenticatedUser,
 } from "@/lib/auth/helpers";
+import {
+  calculateBookingCharges,
+  getTransactionSettingBySlug,
+  initiateOnlineBookingPayment,
+  validateBookingAmountLimits,
+} from "@/lib/payments";
 import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { renderBookingConfirmationHtml, sendEmail } from "@/lib/mail/mailer";
@@ -132,10 +139,20 @@ export async function POST(req: NextRequest) {
       : Number(inv.regular_price || 0);
 
   const price = selectedInvs.reduce((sum, inv) => sum + resolveInvPrice(inv), 0);
+  const [trxSetting, defCur] = await Promise.all([
+    getTransactionSettingBySlug("home-service"),
+    getDefaultCurrency(),
+  ]);
+  const limitErr = validateBookingAmountLimits(price, trxSetting, defCur.code);
+  if (limitErr) {
+    return apiError(limitErr, null, 422);
+  }
+  const charges = calculateBookingCharges(price, trxSetting);
 
   const tempUuid = uuidv4();
   const slug = slugify(name, { lower: true, strict: true }) || "home-service";
   const payload = {
+    booking_kind: "home-service",
     name,
     hospital_id: hospital._id.toString(),
     hospital_name: hospital.hospital_name,
@@ -154,7 +171,9 @@ export async function POST(req: NextRequest) {
       price: resolveInvPrice(inv),
     })),
     message,
-    price,
+    price: charges.price,
+    total_charge: charges.totalCharge,
+    payable_price: charges.payablePrice,
     user_id: user._id.toString(),
     slug,
     uuid: tempUuid,
@@ -170,11 +189,13 @@ export async function POST(req: NextRequest) {
   return apiSuccess("Proceed to home service preview.", {
     uuid: tempUuid,
     redirect: `/service/preview/${tempUuid}`,
-    price,
+    price: charges.price,
+    total_charge: charges.totalCharge,
+    payable_price: charges.payablePrice,
   });
 }
 
-// PUT /api/home-service -> Confirm cash-only Home Service booking
+// PUT /api/home-service -> Confirm Home Service booking (Cash or Online Payment)
 export async function PUT(req: NextRequest) {
   const user = await getAuthenticatedUser(req);
   if (!user) return apiError("Authentication required.", null, 401);
@@ -182,12 +203,34 @@ export async function PUT(req: NextRequest) {
   await connectDB();
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const tempUuid = String(body.uuid || "");
+  const paymentMethod = String(body.payment_method || GlobalConst.CASH_PAYMENT);
+  const gatewayCurrencyAlias = String(body.gateway_currency || "");
   const temp = await BookingTempData.findOne({ uuid: tempUuid, user_id: user._id });
   if (!temp) return apiError("Home service session expired or not found.", null, 404);
 
   if (Date.now() - temp.createdAt.getTime() > GlobalConst.BOOKING_EXP_SEC * 1000) {
     await BookingTempData.deleteOne({ _id: temp._id });
     return apiError("Session expired. Please book again.", null, 400);
+  }
+
+  if (paymentMethod === GlobalConst.ONLINE_PAYMENT) {
+    if (!gatewayCurrencyAlias) {
+      return apiError("Please select a payment gateway and currency.", null, 422);
+    }
+    try {
+      const result = await initiateOnlineBookingPayment({
+        bookingTempUuid: tempUuid,
+        gatewayCurrencyAlias,
+        userId: user._id.toString(),
+        userEmail: user.email,
+        userName: `${user.firstname} ${user.lastname || ""}`.trim(),
+        source: "WEB",
+        appOrigin: req.nextUrl.origin,
+      });
+      return apiSuccess("Redirecting to payment gateway...", result);
+    } catch (err) {
+      return apiError(err instanceof Error ? err.message : "Payment initiation failed.", null, 400);
+    }
   }
 
   const data = temp.data as Record<string, unknown>;
@@ -198,6 +241,7 @@ export async function PUT(req: NextRequest) {
         hospital_id: String(data.hospital_id || ""),
         date: String(data.date || ""),
         "booking_data.data.time": String(data.time || ""),
+        booking_type: { $ne: "health-package" },
         status: { $ne: PaymentGatewayConst.STATUS_REJECTED },
       }).session(session || null);
       if (conflict > 0) {
@@ -205,9 +249,13 @@ export async function PUT(req: NextRequest) {
       }
 
       const trxId = generateTrxId("PB", 8);
+      const basePrice = Number(data.price || 0);
+      const totalCharge = Number(data.total_charge || 0);
+      const payablePrice = Number(data.payable_price || basePrice + totalCharge);
       const [created] = await ServiceBooking.create(
         [
           {
+            booking_type: "home-service",
             user_id: user._id,
             hospital_id: String(data.hospital_id || ""),
             booking_data: { data },
@@ -216,13 +264,14 @@ export async function PUT(req: NextRequest) {
             payment_method: GlobalConst.CASH_PAYMENT,
             slug: temp.slug,
             uuid: uuidv4(),
-            price: Number(data.price || 0),
-            total_charge: 0,
-            payable_price: Number(data.price || 0),
+            price: basePrice,
+            total_charge: totalCharge,
+            payable_price: payablePrice,
             message: String(data.message || ""),
             type: GlobalConst.CASH_PAYMENT,
             remark: GlobalConst.CASH_PAYMENT,
             status: PaymentGatewayConst.STATUS_PENDING,
+            device: extractClientDevice(req),
           },
         ],
         { session }
@@ -261,7 +310,7 @@ export async function PUT(req: NextRequest) {
       kind: "home_service",
       title: `New Home Service #${booking.trx_id}`,
       subtitle: `${String(data.hospital_name || "")} · ${booking.date}`,
-      href: "/admin/booking-log",
+      href: "/admin/booking-log?type=home-service",
     }),
   ]);
 
