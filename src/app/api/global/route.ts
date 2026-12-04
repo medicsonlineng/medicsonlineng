@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
+
+export const dynamic = "force-dynamic";
 import fs from "node:fs";
 import path from "node:path";
 import { connectDB } from "@/lib/db/mongoose";
@@ -66,11 +68,15 @@ export async function GET(req: NextRequest) {
   }
   if (type === "timezones") {
     const tzs = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : ["Africa/Lagos", "UTC", "America/New_York", "Europe/London", "Asia/Dhaka"];
-    return apiSuccess("Timezones loaded", { timezones: tzs });
+    const res = apiSuccess("Timezones loaded", { timezones: tzs });
+    res.headers.set("Cache-Control", "no-store, max-age=0");
+    return res;
   }
   if (type === "currency") {
     const currency = await getDefaultCurrency();
-    return apiSuccess("Default currency loaded", { currency });
+    const res = apiSuccess("Default currency loaded", { currency });
+    res.headers.set("Cache-Control", "no-store, max-age=0");
+    return res;
   }
   return apiError("Unsupported global query type", null, 400);
 }

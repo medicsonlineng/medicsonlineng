@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import QRCode from "qrcode";
 import { toast } from "sonner";
 import SlidingSwitch from "@/components/shared/SlidingSwitch";
@@ -19,6 +19,7 @@ interface OnboardRow {
 }
 
 function AdminAppSettingsInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const initialTab = tabParam === "onboard" ? "onboard" : "splash";
@@ -68,7 +69,7 @@ function AdminAppSettingsInner() {
   }, [iosUrl]);
 
   const load = () => {
-    fetch("/api/admin/app-settings")
+    fetch("/api/admin/app-settings", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
         if (j?.data?.appSettings) {
@@ -125,6 +126,7 @@ function AdminAppSettingsInner() {
       if (res.ok) {
         toast.success(json?.message?.success?.[0] || "App splash & store URLs saved!");
         load();
+        router.refresh();
       } else {
         toast.error(json?.message?.error?.[0] || "Failed to update app settings.");
       }
@@ -484,6 +486,7 @@ function AdminAppSettingsInner() {
                               body: JSON.stringify({ op: "status", id: s._id }),
                             });
                             load();
+                            router.refresh();
                           }}
                         />
                       </td>
@@ -514,6 +517,7 @@ function AdminAppSettingsInner() {
                               });
                               toast.success("Screen deleted.");
                               load();
+                              router.refresh();
                             }}
                           >
                             <i className="las la-trash" />

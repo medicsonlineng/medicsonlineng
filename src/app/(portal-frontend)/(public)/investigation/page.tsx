@@ -46,15 +46,20 @@ export default async function InvestigationPage({
     const homeCat = cats.find((c) => c.numeric_id === GlobalConst.HOME_SERVICE_CATEGORY_ID);
     const invCat = cats.find((c) => c.numeric_id !== GlobalConst.HOME_SERVICE_CATEGORY_ID);
 
-    const totalCount = await Investigation.countDocuments({
-      status: true,
-      ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
-    });
-    if (totalCount > 0) {
-      hasDbRecords = true;
-      const filter: Record<string, unknown> = {
+    const [anyInvCount, totalCount] = await Promise.all([
+      Investigation.countDocuments(),
+      Investigation.countDocuments({
         status: true,
         ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
+      }),
+    ]);
+    if (anyInvCount > 0 || activeHospitalIds.length > 0) {
+      hasDbRecords = true;
+    }
+    if (totalCount > 0 && activeHospitalIds.length > 0) {
+      const filter: Record<string, unknown> = {
+        status: true,
+        hospital_id: { $in: activeHospitalIds },
       };
       if (hospital) filter.hospital_id = hospital;
       if (category === "home-service" && homeCat) filter.category_ids = homeCat._id;

@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Montserrat, Outfit, Inter, Karla, Josefin_Sans } from "next/font/google";
 import { Toaster } from "sonner";
 import { getTranslator } from "@/lib/i18n";
-import { getBasicSettings } from "@/lib/data/site-data";
+import { getBasicSettings, getSetupSeo } from "@/lib/data/site-data";
 import { getPublicAssetUrl } from "@/lib/storage/r2";
 import { I18nProvider } from "@/components/shared/I18nContext";
 
@@ -54,14 +54,23 @@ const josefin = Josefin_Sans({
 });
 
 export async function generateMetadata(): Promise<Metadata> {
-  const [settings, { t }] = await Promise.all([
+  const [settings, seo, { t }] = await Promise.all([
     getBasicSettings(),
+    getSetupSeo(),
     getTranslator(),
   ]);
   const fav = getPublicAssetUrl(settings.site_fav, "image-assets");
+  const title =
+    (seo?.title && String(seo.title).trim()) ||
+    `${t(settings.site_name)} - ${t(settings.site_title)}`;
+  const description =
+    (seo?.desc && String(seo.desc).trim()) || t(settings.site_title);
+  const keywords =
+    Array.isArray(seo?.tags) && seo.tags.length > 0 ? seo.tags : undefined;
   return {
-    title: `${t(settings.site_name)} - ${t(settings.site_title)}`,
-    description: t(settings.site_title),
+    title,
+    description,
+    ...(keywords ? { keywords } : {}),
     icons: { icon: fav },
   };
 }

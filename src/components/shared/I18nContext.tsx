@@ -40,12 +40,22 @@ export function I18nProvider({
   const [isPending, startTransition] = useTransition();
   const [state, setState] = useState<I18nState>({ locale, dir, messages });
 
-  // Sync when server props change after RSC refresh or navigation
+  // Sync when server props genuinely change after RSC refresh or navigation
   useEffect(() => {
-    setState({ locale, dir, messages });
+    setState((prev) => {
+      const prevKeys = Object.keys(prev.messages);
+      const nextKeys = Object.keys(messages);
+      const sameMsgs =
+        prevKeys.length === nextKeys.length &&
+        nextKeys.every((k) => prev.messages[k] === messages[k]);
+      if (prev.locale === locale && prev.dir === dir && sameMsgs) {
+        return prev;
+      }
+      return { locale, dir, messages };
+    });
     if (typeof document !== "undefined") {
-      document.documentElement.lang = locale;
-      document.documentElement.dir = dir;
+      if (document.documentElement.lang !== locale) document.documentElement.lang = locale;
+      if (document.documentElement.dir !== dir) document.documentElement.dir = dir;
       document.body.classList.toggle("rtl", dir === "rtl");
     }
   }, [locale, dir, messages]);

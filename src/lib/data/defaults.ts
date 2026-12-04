@@ -775,8 +775,8 @@ export const DEFAULT_SITE_SECTIONS: Record<string, Record<string, unknown>> = {
   },
   [SiteSectionConst.CONTACT_SECTION]: {
     schedules: [{ schedule: "Monday - Friday: 9:00 AM - 6:00 PM" }],
-    phone: "+1 (234) 567-8900",
-    address: "1234 Health Avenue, Suite 507, Cityname, Country",
+    phone: "+234 (703) 858-7375",
+    address: "Lagos, Nigeria",
     email: "support@medicsonline.ng",
     map_url: "https://maps.google.com/maps?q=Lagos,Nigeria&t=&z=13&ie=UTF8&iwloc=&output=embed",
     language: {

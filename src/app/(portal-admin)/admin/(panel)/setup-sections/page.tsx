@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import QRCode from "qrcode";
 import { toast } from "sonner";
 import { SiteSectionConst } from "@/lib/constants";
@@ -269,6 +269,7 @@ function resolveSectionImage(val: unknown): string {
 }
 
 function AdminSetupSectionsInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const urlTab = searchParams.get("tab");
   const urlSection = searchParams.get("section");
@@ -291,6 +292,7 @@ function AdminSetupSectionsInner() {
   const [sectionData, setSectionData] = useState<JsonMap>({});
   const [rawMode, setRawMode] = useState(false);
   const [rawJson, setRawJson] = useState("{}");
+  const [loadingSection, setLoadingSection] = useState(true);
   const [savingSection, setSavingSection] = useState(false);
 
   // CMS Item modal state
@@ -363,23 +365,35 @@ function AdminSetupSectionsInner() {
   }, [urlSection]);
 
   useEffect(() => {
-    fetch(`/api/admin/sections?key=${activeKey}`)
+    const controller = new AbortController();
+    setLoadingSection(true);
+    fetch(`/api/admin/sections?key=${encodeURIComponent(activeKey)}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
       .then((r) => r.json())
       .then((j) => {
         const val = (j?.data?.section?.value || {}) as JsonMap;
         setSectionData(val);
         setRawJson(JSON.stringify(val, null, 2));
+      })
+      .catch((err) => {
+        if (err?.name === "AbortError") return;
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingSection(false);
       });
+    return () => controller.abort();
   }, [activeKey]);
 
   const loadMeta = () => {
     Promise.all([
-      fetch("/api/admin/setup-pages").then((r) => r.json()),
-      fetch("/api/admin/useful-links").then((r) => r.json()),
-      fetch("/api/admin/blogs").then((r) => r.json()),
-      fetch("/api/admin/extensions").then((r) => r.json()),
-      fetch("/api/admin/setup-kyc").then((r) => r.json()),
-      fetch("/api/admin/languages").then((r) => r.json()),
+      fetch("/api/admin/setup-pages", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/api/admin/useful-links", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/api/admin/blogs", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/api/admin/extensions", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/api/admin/setup-kyc", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/api/admin/languages", { cache: "no-store" }).then((r) => r.json()),
     ]).then(([p, u, b, e, k, l]) => {
       setPages(p?.data?.pages || []);
       setUsefulLinks(u?.data?.links || []);
@@ -413,6 +427,7 @@ function AdminSetupSectionsInner() {
         setSectionData(nextVal);
         setRawJson(JSON.stringify(nextVal, null, 2));
         toast.success(successMsg || `${SECTION_SCHEMAS[activeKey]?.label || activeKey} updated!`);
+        router.refresh();
       } else toast.error("Failed to save section.");
     } finally {
       setSavingSection(false);
@@ -583,6 +598,7 @@ function AdminSetupSectionsInner() {
         setBlogEditorOpen(false);
         setEditBlogId(null);
         loadMeta();
+        router.refresh();
       } else {
         toast.error("Failed to save blog.");
       }
@@ -680,6 +696,7 @@ function AdminSetupSectionsInner() {
       setLinkModalOpen(false);
       setEditLinkId(null);
       loadMeta();
+      router.refresh();
     } else {
       toast.error("Failed to save useful link.");
     }
@@ -697,6 +714,7 @@ function AdminSetupSectionsInner() {
       toast.success("Extension credentials saved!");
       setEditExt(null);
       loadMeta();
+      router.refresh();
     } else {
       toast.error("Failed to save extension.");
     }
@@ -770,7 +788,11 @@ function AdminSetupSectionsInner() {
               </button>
             </div>
 
-            {rawMode ? (
+            {loadingSection ? (
+              <div className="p-5 border rounded text-center text-muted small">
+                Loading {schema.label}...
+              </div>
+            ) : rawMode ? (
               <div>
                 <textarea
                   className="form--control font-monospace"
@@ -1936,6 +1958,7 @@ function AdminSetupSectionsInner() {
                           body: JSON.stringify({ slug: p.slug }),
                         });
                         loadMeta();
+                        router.refresh();
                       }}
                     />
                   </td>

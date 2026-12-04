@@ -278,7 +278,7 @@ async function seed() {
       slug: GlobalConst.SYSTEM_MAINTENANCE,
       title: "Enhancing Your Experience - Site Under Maintenance",
       details:
-        "<p>Our website is down for scheduled upgrades. Need urgent help? Reach us at support@medicsonline.ng or +1 (234) 567-8900.</p>",
+        "<p>Our website is down for scheduled upgrades. Need urgent help? Reach us at support@medicsonline.ng or +234 (703) 858-7375.</p>",
       status: false,
     },
     { upsert: true }

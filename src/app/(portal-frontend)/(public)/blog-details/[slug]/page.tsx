@@ -51,13 +51,16 @@ export default async function BlogDetailsPage({
     date: string;
   }> = [];
 
+  let hasDbBlogs = false;
   try {
     await connectDB();
-    const [post, categories, allBlogs] = await Promise.all([
+    const [anyBlogsCount, post, categories, allBlogs] = await Promise.all([
+      Blog.countDocuments(),
       Blog.findOne({ slug, status: true }).lean(),
       BlogCategory.find({ status: true }).lean(),
       Blog.find({ status: true }).sort({ createdAt: -1 }).lean(),
     ]);
+    hasDbBlogs = anyBlogsCount > 0;
 
     if (post) {
       const langNode =
@@ -94,6 +97,7 @@ export default async function BlogDetailsPage({
   }
 
   if (!postData) {
+    if (hasDbBlogs) notFound();
     const fallbackPost = DEFAULT_BLOGS.find((b) => b.slug === slug);
     if (!fallbackPost) notFound();
 

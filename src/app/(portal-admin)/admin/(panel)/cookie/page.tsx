@@ -1,16 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import SlidingSwitch from "@/components/shared/SlidingSwitch";
 
 export default function AdminCookiePage() {
+  const router = useRouter();
   const [status, setStatus] = useState(true);
   const [link, setLink] = useState("privacy-policy");
   const [desc, setDesc] = useState("");
 
   useEffect(() => {
-    fetch("/api/admin/cookie")
+    fetch("/api/admin/cookie", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
         if (j?.data?.cookie) {
@@ -28,7 +30,10 @@ export default function AdminCookiePage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status, link, desc }),
     });
-    if (res.ok) toast.success("GDPR Cookie settings updated!");
+    if (res.ok) {
+      toast.success("GDPR Cookie settings updated!");
+      router.refresh();
+    }
   };
 
   return (

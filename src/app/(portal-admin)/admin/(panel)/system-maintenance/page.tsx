@@ -1,16 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import SlidingSwitch from "@/components/shared/SlidingSwitch";
 
 export default function AdminSystemMaintenancePage() {
+  const router = useRouter();
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
   const [status, setStatus] = useState(false);
 
   useEffect(() => {
-    fetch("/api/admin/maintenance")
+    fetch("/api/admin/maintenance", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
         if (j?.data?.maintenance) {
@@ -28,8 +30,10 @@ export default function AdminSystemMaintenancePage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title, details, status }),
     });
-    if (res.ok) toast.success("System maintenance settings updated!");
-    else toast.error("Failed to save.");
+    if (res.ok) {
+      toast.success("System maintenance settings updated!");
+      router.refresh();
+    } else toast.error("Failed to save.");
   };
 
   return (

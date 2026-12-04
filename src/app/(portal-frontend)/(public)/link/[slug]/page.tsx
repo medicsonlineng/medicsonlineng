@@ -28,28 +28,36 @@ export default async function UsefulLinkPage({
     slug: string;
     title: unknown;
     content: unknown;
+    status?: boolean;
   } | null = null;
+  let hasAnyDbLinks = false;
 
   try {
     await connectDB();
-    linkDoc = await UsefulLink.findOne({ slug: resolvedSlug, status: true }).lean();
+    hasAnyDbLinks = (await UsefulLink.countDocuments()) > 0;
+    linkDoc = await UsefulLink.findOne({ slug: resolvedSlug }).lean();
   } catch {
-    // Graceful fallback to bundled defaults
+    // Graceful fallback to bundled defaults when DB is unreachable
   }
 
-  const fallbackDoc = DEFAULT_USEFUL_LINKS.find((d) => d.slug === resolvedSlug) || null;
+  if (linkDoc) {
+    if (!linkDoc.status) notFound();
+  } else if (hasAnyDbLinks) {
+    notFound();
+  }
+
+  const fallbackDoc = !linkDoc
+    ? DEFAULT_USEFUL_LINKS.find((d) => d.slug === resolvedSlug) || null
+    : null;
   if (!linkDoc && !fallbackDoc) notFound();
 
-  const title =
-    resolveLangField(linkDoc?.title, "title", locale.code) ||
-    resolveLangField(fallbackDoc?.title, "title", locale.code) ||
-    resolvedSlug;
+  const title = linkDoc
+    ? resolveLangField(linkDoc.title, "title", locale.code) || resolvedSlug
+    : resolveLangField(fallbackDoc?.title, "title", locale.code) || resolvedSlug;
 
-  const dbContent = resolveLangField(linkDoc?.content, "content", locale.code);
-  const content =
-    dbContent && dbContent.trim().length > 0
-      ? dbContent
-      : resolveLangField(fallbackDoc?.content, "content", locale.code);
+  const content = linkDoc
+    ? resolveLangField(linkDoc.content, "content", locale.code)
+    : resolveLangField(fallbackDoc?.content, "content", locale.code);
 
   if (!content) notFound();
 

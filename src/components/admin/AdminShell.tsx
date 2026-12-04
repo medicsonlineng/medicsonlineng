@@ -423,7 +423,10 @@ export default function AdminShell({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
-    if (res.ok) toast.success("Application cache cleared!");
+    if (res.ok) {
+      toast.success("Application cache cleared!");
+      router.refresh();
+    }
   };
 
   const handleClearNotifications = async () => {

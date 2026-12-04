@@ -59,15 +59,20 @@ export default async function HealthPackagePage({
       ).catch(() => {});
     }
 
-    const totalCount = await HealthPackage.countDocuments({
-      status: true,
-      ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
-    });
-    if (totalCount > 0) {
-      hasDbRecords = true;
-      const filter: Record<string, unknown> = {
+    const [anyPkgCount, totalCount] = await Promise.all([
+      HealthPackage.countDocuments(),
+      HealthPackage.countDocuments({
         status: true,
         ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
+      }),
+    ]);
+    if (anyPkgCount > 0 || activeHospitalIds.length > 0) {
+      hasDbRecords = true;
+    }
+    if (totalCount > 0 && activeHospitalIds.length > 0) {
+      const filter: Record<string, unknown> = {
+        status: true,
+        hospital_id: { $in: activeHospitalIds },
       };
       if (name?.trim()) {
         const rx = { $regex: escapeRegExp(name.trim()), $options: "i" };

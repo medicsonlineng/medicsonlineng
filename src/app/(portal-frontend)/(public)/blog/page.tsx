@@ -38,8 +38,10 @@ export default async function BlogListPage() {
     date: string;
   }> = [];
 
+  let hasDbBlogs = false;
   try {
     await connectDB();
+    hasDbBlogs = (await Blog.countDocuments()) > 0;
     const docs = await Blog.find({ status: true }).sort({ createdAt: -1 }).lean();
     if (docs.length > 0) {
       posts = docs.map((b) => {
@@ -58,7 +60,7 @@ export default async function BlogListPage() {
     // Fall back to seeded default blogs below
   }
 
-  if (posts.length === 0) {
+  if (!hasDbBlogs && posts.length === 0) {
     posts = DEFAULT_BLOGS.map((b) => {
       const title = resolveLangField(b.data, "title", lang);
       const rawDesc = resolveLangField(b.data, "description", lang).replace(/<[^>]+>/g, " ");

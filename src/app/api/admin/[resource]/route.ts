@@ -74,7 +74,7 @@ import {
   renderBrandedEmailHtml,
   sendEmail,
 } from "@/lib/mail/mailer";
-import { getDefaultCurrency, getSiteSection } from "@/lib/data/site-data";
+import { getDefaultCurrency } from "@/lib/data/site-data";
 import {
   ensureTransactionSettings,
   normalizeGatewayRatesForBaseCurrency,
@@ -134,7 +134,18 @@ const RESOURCE_PERMISSION_MAP: Record<string, string> = {
   "support-tickets": "admin.support.ticket.index",
 };
 
+export const dynamic = "force-dynamic";
+
 export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ resource: string }> }
+) {
+  const res = await handleAdminGet(req, context);
+  res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+  return res;
+}
+
+async function handleAdminGet(
   req: NextRequest,
   context: { params: Promise<{ resource: string }> }
 ) {
@@ -1073,7 +1084,11 @@ export async function GET(
   if (resource === "sections") {
     const key = req.nextUrl.searchParams.get("key");
     if (key) {
-      const value = await getSiteSection(key);
+      const doc = await SiteSection.findOne({ key }).lean();
+      const value =
+        doc?.value && Object.keys(doc.value).length > 0
+          ? doc.value
+          : DEFAULT_SITE_SECTIONS[key] || {};
       return apiSuccess("Section loaded", { section: { key, value } });
     }
     const sections = await SiteSection.find().lean();
@@ -1246,10 +1261,13 @@ const REVALIDATE_RESOURCES = new Set([
   "trx-settings",
   "web-settings",
   "web-settings-assets",
+  "image-assets",
   "app-settings",
   "onboard-screens",
   "languages",
   "maintenance",
+  "email-config",
+  "push-notifications",
   "sections",
   "blogs",
   "setup-pages",
@@ -1270,6 +1288,7 @@ export async function POST(
   if (res.ok && REVALIDATE_RESOURCES.has(resource)) {
     revalidateAll();
   }
+  res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   return res;
 }
 
@@ -2680,7 +2699,17 @@ async function handleAdminPost(
       revalidateAll();
       return apiSuccess("Basic settings status updated successfully!");
     }
-    await BasicSettings.findOneAndUpdate({}, body.data || body, { upsert: true });
+    const rawBasic = { ...((body.data as Record<string, unknown>) || body) };
+    delete rawBasic._id;
+    delete rawBasic.__v;
+    delete rawBasic.createdAt;
+    delete rawBasic.updatedAt;
+    delete rawBasic.op;
+    delete rawBasic.mail_config;
+    delete rawBasic.push_notification_config;
+    delete rawBasic.broadcast_config;
+    delete rawBasic.sms_config;
+    await BasicSettings.findOneAndUpdate({}, { $set: rawBasic }, { upsert: true });
     revalidateAll();
     return apiSuccess("Basic settings updated!");
   }

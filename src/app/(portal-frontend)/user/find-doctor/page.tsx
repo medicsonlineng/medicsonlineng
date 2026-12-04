@@ -65,15 +65,16 @@ export default async function UserFindDoctorPage({
 
   try {
     await connectDB();
-    const [hospitals, branches, totalActiveDoctors] = await Promise.all([
+    const [hospitals, branches, anyHospitalCount, anyDoctorCount] = await Promise.all([
       Hospital.find({ status: true, deleted_at: null }).select("hospital_name").lean(),
       Branch.find({ status: true })
         .populate({ path: "department_ids", match: { status: true }, select: "name" })
         .lean(),
-      Doctor.countDocuments({ status: 1 }),
+      Hospital.countDocuments({ deleted_at: null }),
+      Doctor.countDocuments(),
     ]);
 
-    if (hospitals.length > 0 || totalActiveDoctors > 0) {
+    if (anyHospitalCount > 0 || anyDoctorCount > 0) {
       hasDbRecords = true;
       const activeHospitalIds = hospitals.map((h) => h._id);
       const activeBranchIds = branches
@@ -99,45 +100,47 @@ export default async function UserFindDoctorPage({
           })),
       }));
 
-      const filter: Record<string, unknown> = {
-        status: 1,
-        ...(activeHospitalIds.length > 0 ? { hospital_id: { $in: activeHospitalIds } } : {}),
-        ...(activeBranchIds.length > 0 ? { branch_id: { $in: activeBranchIds } } : {}),
-      };
-      if (sp.hospital) {
-        if (Types.ObjectId.isValid(sp.hospital)) filter.hospital_id = sp.hospital;
-        else filter._id = null;
-      }
-      if (sp.branch) {
-        if (Types.ObjectId.isValid(sp.branch)) filter.branch_id = sp.branch;
-        else filter._id = null;
-      }
-      if (sp.department) {
-        if (Types.ObjectId.isValid(sp.department)) filter.department_id = sp.department;
-        else filter._id = null;
-      }
-      if (sp.name?.trim()) {
-        const rx = { $regex: escapeRegExp(sp.name.trim()), $options: "i" };
-        filter.$or = [{ name: rx }, { specialty: rx }, { title: rx }];
-      }
+      if (activeHospitalIds.length > 0 && activeBranchIds.length > 0) {
+        const filter: Record<string, unknown> = {
+          status: 1,
+          hospital_id: { $in: activeHospitalIds },
+          branch_id: { $in: activeBranchIds },
+        };
+        if (sp.hospital) {
+          if (Types.ObjectId.isValid(sp.hospital)) filter.hospital_id = sp.hospital;
+          else filter._id = null;
+        }
+        if (sp.branch) {
+          if (Types.ObjectId.isValid(sp.branch)) filter.branch_id = sp.branch;
+          else filter._id = null;
+        }
+        if (sp.department) {
+          if (Types.ObjectId.isValid(sp.department)) filter.department_id = sp.department;
+          else filter._id = null;
+        }
+        if (sp.name?.trim()) {
+          const rx = { $regex: escapeRegExp(sp.name.trim()), $options: "i" };
+          filter.$or = [{ name: rx }, { specialty: rx }, { title: rx }];
+        }
 
-      const docs = await Doctor.find(filter)
-        .populate("hospital_id", "hospital_name")
-        .populate("branch_id", "name")
-        .sort({ createdAt: -1 })
-        .lean();
-      doctorsData = docs.map((d) => ({
-        _id: d._id.toString(),
-        slug: d.slug,
-        name: d.name,
-        title: d.title,
-        qualification: d.qualification,
-        specialty: d.specialty,
-        fees: Number(d.fees || 0),
-        imageUrl: getPublicAssetUrl(d.image, "doctor"),
-        hospitalName: (d.hospital_id as { hospital_name?: string } | null)?.hospital_name,
-        branchName: (d.branch_id as { name?: string } | null)?.name,
-      }));
+        const docs = await Doctor.find(filter)
+          .populate("hospital_id", "hospital_name")
+          .populate("branch_id", "name")
+          .sort({ createdAt: -1 })
+          .lean();
+        doctorsData = docs.map((d) => ({
+          _id: d._id.toString(),
+          slug: d.slug,
+          name: d.name,
+          title: d.title,
+          qualification: d.qualification,
+          specialty: d.specialty,
+          fees: Number(d.fees || 0),
+          imageUrl: getPublicAssetUrl(d.image, "doctor"),
+          hospitalName: (d.hospital_id as { hospital_name?: string } | null)?.hospital_name,
+          branchName: (d.branch_id as { name?: string } | null)?.name,
+        }));
+      }
     }
   } catch {
     // Fall back to seeded demo doctors below

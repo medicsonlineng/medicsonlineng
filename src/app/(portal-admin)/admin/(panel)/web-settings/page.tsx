@@ -1,11 +1,12 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import SlidingSwitch from "@/components/shared/SlidingSwitch";
 
 function AdminWebSettingsInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const initialTab = tabParam === "assets" || tabParam === "seo" ? tabParam : "basic";
@@ -25,7 +26,7 @@ function AdminWebSettingsInner() {
   }, [initialTab]);
 
   const loadSettings = () => {
-    fetch("/api/admin/web-settings")
+    fetch("/api/admin/web-settings", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
         if (j?.data?.basic) setBasic(j.data.basic);
@@ -59,8 +60,10 @@ function AdminWebSettingsInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ op: "basic", data: basic }),
       });
-      if (res.ok) toast.success("Basic settings updated!");
-      else toast.error("Failed to save settings.");
+      if (res.ok) {
+        toast.success("Basic settings updated!");
+        router.refresh();
+      } else toast.error("Failed to save settings.");
     } finally {
       setSaving(false);
     }
@@ -75,6 +78,7 @@ function AdminWebSettingsInner() {
       if (res.ok) {
         toast.success("Branding image assets uploaded to R2!");
         loadSettings();
+        router.refresh();
       } else {
         toast.error("Failed to upload assets.");
       }
@@ -97,7 +101,10 @@ function AdminWebSettingsInner() {
           tags: seo.tags.split(",").map((s) => s.trim()).filter(Boolean),
         }),
       });
-      if (res.ok) toast.success("SEO settings saved!");
+      if (res.ok) {
+        toast.success("SEO settings saved!");
+        router.refresh();
+      }
     } finally {
       setSaving(false);
     }
@@ -120,6 +127,7 @@ function AdminWebSettingsInner() {
         return;
       }
       toast.success(`${label} ${nextVal ? "Activated" : "Deactivated"}!`);
+      router.refresh();
     } catch {
       setBasic((prev) => ({ ...prev, [key]: !nextVal }));
       toast.error(`Failed to update ${label}.`);
