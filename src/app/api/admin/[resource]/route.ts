@@ -63,6 +63,7 @@ import {
 } from "@/lib/auth/helpers";
 import {
   AdminRoleConst,
+  formatExchangeRateText,
   GlobalConst,
   LanguageConst,
   PaymentGatewayConst,
@@ -631,9 +632,12 @@ export async function GET(
         if (b.payment_method === GlobalConst.ONLINE_PAYMENT) doctorOnlineEarnings += Number(b.price || 0);
         else doctorCashEarnings += Number(b.price || 0);
       }
-      const homeServiceEarnings = serviceBookingsList
-        .filter((s) => s.status !== PaymentGatewayConst.STATUS_REJECTED)
-        .reduce((sum, s) => sum + Number(s.payable_price || s.price || 0), 0);
+      let homeServiceEarnings = 0;
+      for (const s of serviceBookingsList) {
+        if (s.status === PaymentGatewayConst.STATUS_REJECTED) continue;
+        homeServiceEarnings += Number(s.price || 0);
+        platformFeesGenerated += Number(s.total_charge || 0);
+      }
 
       return apiSuccess("Hospital details loaded", {
         hospital: { ...hospital, image_url: getPublicAssetUrl(hospital.image, "hospital-profile") },
@@ -707,6 +711,7 @@ export async function GET(
             $group: {
               _id: "$hospital_id",
               homeServiceEarnings: { $sum: "$price" },
+              servicePlatformFees: { $sum: "$total_charge" },
               serviceCount: { $sum: 1 },
             },
           },
@@ -756,7 +761,7 @@ export async function GET(
           doctorEarnings: docEarn,
           homeServiceEarnings: srvEarn,
           totalGross: docEarn + srvEarn,
-          platformFees: Number(bk?.platformFees || 0),
+          platformFees: Number(bk?.platformFees || 0) + Number(sv?.servicePlatformFees || 0),
           bookingsCount: Number(bk?.bookingsCount || 0),
           serviceCount: Number(sv?.serviceCount || 0),
           doctorsCount: dMap.get(hid) || 0,
@@ -1762,7 +1767,7 @@ async function handleAdminPost(
             details: [
               ["Transaction ID", trx.trx_id],
               ["Request Amount", `${Number(trx.request_amount || 0).toFixed(2)} ${trx.request_currency || "NGN"}`],
-              ["Exchange Rate", `1 ${trx.request_currency || "NGN"} = ${Number(trx.exchange_rate || 1).toFixed(4)} ${trx.payment_currency || "NGN"}`],
+              ["Exchange Rate", formatExchangeRateText(trx.request_currency || "NGN", trx.payment_currency || "NGN", Number(trx.exchange_rate || 1))],
               ["Fees & Charges", `${Number(trx.total_charge || 0).toFixed(2)} ${trx.request_currency || "NGN"}`],
               ["Will Get", `${Number(trx.receive_amount || 0).toFixed(2)} ${trx.payment_currency || "NGN"}`],
               ["Total Payable", `${Number(trx.total_payable || 0).toFixed(2)} ${trx.request_currency || "NGN"}`],

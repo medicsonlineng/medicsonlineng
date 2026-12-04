@@ -56,10 +56,12 @@ import {
 import { createApiBearerToken } from "@/lib/auth/session";
 import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import {
+  calculateBookingCharges,
   calculateDoctorBookingCharges,
   calculateMoneyOutCharges,
   finalizeOnlineDoctorBooking,
   getTransactionDoctorSetting,
+  getTransactionSettingBySlug,
   initiateOnlineBookingPayment,
 } from "@/lib/payments";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
@@ -751,25 +753,58 @@ async function handleV1(
       if (!temp) return apiError("Checkout session expired.", null, 404);
       const d = temp.data as Record<string, unknown>;
       const dr = await Doctor.findById(temp.doctor_id);
-      const created = await DoctorBooking.create({
-        doctor_id: temp.doctor_id!,
-        schedule_id: temp.schedule_id!,
-        user_id: user._id,
-        hospital_id: dr?.hospital_id,
-        booking_data: { data: d },
-        trx_id: generateTrxId("PB", 8),
-        date: String(d.date || ""),
-        payment_method: GlobalConst.CASH_PAYMENT,
-        slug: temp.slug,
-        uuid: uuidv4(),
-        price: Number(d.price || 0),
-        total_charge: Number(d.total_charge || 0),
-        payable_price: Number(d.payable_price || 0),
-        type: GlobalConst.CASH_PAYMENT,
-        remark: GlobalConst.CASH_PAYMENT,
-        status: PaymentGatewayConst.STATUS_PENDING,
+      const schedule = await DoctorSchedule.findById(temp.schedule_id);
+      if (!dr || !schedule) return apiError("Doctor or schedule not found.", null, 404);
+
+      const created = await withTransaction(async (session) => {
+        const booked = await DoctorBooking.countDocuments({
+          doctor_id: dr._id,
+          schedule_id: schedule._id,
+          date: String(d.date || ""),
+          status: { $ne: PaymentGatewayConst.STATUS_REJECTED },
+        }).session(session || null);
+        if (booked >= schedule.max_client) {
+          throw new Error("Booking limit is over!");
+        }
+        const [docBooking] = await DoctorBooking.create(
+          [
+            {
+              doctor_id: temp.doctor_id!,
+              schedule_id: temp.schedule_id!,
+              user_id: user._id,
+              hospital_id: dr.hospital_id,
+              booking_data: { data: d },
+              trx_id: generateTrxId("PB", 8),
+              date: String(d.date || ""),
+              payment_method: GlobalConst.CASH_PAYMENT,
+              slug: temp.slug,
+              uuid: uuidv4(),
+              price: Number(d.price || 0),
+              total_charge: Number(d.total_charge || 0),
+              payable_price: Number(d.payable_price || 0),
+              type: GlobalConst.CASH_PAYMENT,
+              remark: GlobalConst.CASH_PAYMENT,
+              status: PaymentGatewayConst.STATUS_PENDING,
+            },
+          ],
+          { session }
+        );
+        await BookingTempData.deleteOne({ _id: temp._id }).session(session || null);
+        return docBooking;
+      }).catch((err: unknown) => {
+        throw err;
       });
-      await BookingTempData.deleteOne({ _id: temp._id });
+      await UserNotification.create({
+        user_id: user._id,
+        message: {
+          title: "Your Booking",
+          doctor: dr.name,
+          date: created.date,
+          from_time: schedule.from_time,
+          to_time: schedule.to_time,
+          success: "Successfully Booked.",
+        },
+      }).catch(() => {});
       return apiSuccess("Cash booking confirmed!", { booking: created });
     }
     if (route.startsWith("user/automatic/submit/") && method === "POST") {
@@ -807,23 +842,51 @@ async function handleV1(
       }
       const invDocs = await Investigation.find({ _id: { $in: invIds }, hospital_id: hospId }).lean();
       if (invDocs.length === 0) return apiError("No matching investigations found.", null, 404);
-      const total = invDocs.reduce((acc, i) => acc + Number(i.offer_price ?? i.regular_price ?? 0), 0);
+      const total = invDocs.reduce(
+        (acc, i) =>
+          acc +
+          Number(
+            i.offer_price != null && Number(i.offer_price) > 0
+              ? i.offer_price
+              : i.regular_price ?? 0
+          ),
+        0
+      );
+      const setting = await getTransactionSettingBySlug("home-service");
+      const charges = calculateBookingCharges(total, setting);
       const tempUuid = uuidv4();
       const slug = slugify(String(body.name || user.firstname), { lower: true, strict: true }) || tempUuid;
       await BookingTempData.create({
         user_id: user._id,
         slug,
         uuid: tempUuid,
-        data: { ...body, hospital_id: hospId, investigation_ids: invIds, total_price: total },
+        data: {
+          ...body,
+          hospital_id: hospId,
+          investigation_ids: invIds,
+          total_price: charges.price,
+          price: charges.price,
+          total_charge: charges.totalCharge,
+          payable_price: charges.payablePrice,
+        },
       });
-      return apiSuccess("Service checkout initialized.", { uuid: tempUuid, total_price: total, investigations: invDocs });
+      return apiSuccess("Service checkout initialized.", {
+        uuid: tempUuid,
+        total_price: charges.price,
+        charges,
+        investigations: invDocs,
+      });
     }
     if (route.startsWith("user/service/booking/confirm/") && method === "POST") {
       const uuid = route.split("/").pop() || "";
       const temp = await BookingTempData.findOne({ user_id: user._id, uuid });
       if (!temp) return apiError("Service checkout session not found.", null, 404);
       const d = temp.data as Record<string, unknown>;
+      const basePrice = Number(d.price ?? d.total_price ?? 0);
+      const totalCharge = Number(d.total_charge || 0);
+      const payablePrice = Number(d.payable_price ?? basePrice + totalCharge);
       const created = await ServiceBooking.create({
+        booking_type: "home-service",
         hospital_id: String(d.hospital_id),
         user_id: user._id,
         booking_data: { data: d },
@@ -831,13 +894,14 @@ async function handleV1(
         date: String(d.date || ""),
         time: String(d.time || ""),
         shift: String(d.shift || "morning"),
+        payment_method: GlobalConst.CASH_PAYMENT,
         slug: temp.slug,
         uuid: uuidv4(),
-        type: "home-service",
-        price: Number(d.total_price || 0),
-        total_charge: 0,
-        payable_price: Number(d.total_price || 0),
-        remark: String(d.message || ""),
+        type: GlobalConst.CASH_PAYMENT,
+        price: basePrice,
+        total_charge: totalCharge,
+        payable_price: payablePrice,
+        remark: GlobalConst.CASH_PAYMENT,
         status: PaymentGatewayConst.STATUS_PENDING,
       });
       await BookingTempData.deleteOne({ _id: temp._id });
@@ -1352,7 +1416,11 @@ async function handleV1(
         const prev = s.status;
         s.status = nextStatus;
         await s.save({ session });
-        if (prev === 2 && nextStatus === 1) {
+        if (
+          prev === 2 &&
+          nextStatus === 1 &&
+          (!s.payment_method || s.payment_method === GlobalConst.CASH_PAYMENT)
+        ) {
           await HospitalOfflineWallet.findOneAndUpdate(
             { hospital_id: hospital._id },
             { $inc: { balance: s.price } },
