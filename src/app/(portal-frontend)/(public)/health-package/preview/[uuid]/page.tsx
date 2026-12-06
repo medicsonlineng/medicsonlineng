@@ -59,6 +59,8 @@ export default async function HealthPackagePreviewPage({
   const d = temp.data as Record<string, unknown>;
   const price = Number(d.price || 0);
   const charge = Number(d.total_charge || 0);
+  const discount = Number(d.discount_amount || 0);
+  const couponCode = d.coupon_code ? String(d.coupon_code) : "";
   const payable = Number(d.payable_price || price + charge);
 
   const formattedGateways = gateways.map((gw) => ({
@@ -95,6 +97,9 @@ export default async function HealthPackagePreviewPage({
         [t("Address"), String(d.address || "")],
         [t("Package Price"), `${price.toFixed(2)} ${cur.code}`],
         [t("Fees & Charges"), `${charge.toFixed(2)} ${cur.code}`],
+        ...(discount > 0
+          ? ([[`${t("Promo Discount")}${couponCode ? ` (${couponCode})` : ""}`, `-${discount.toFixed(2)} ${cur.code}`]] as Array<[string, string]>)
+          : []),
         [t("Payable Amount"), `${payable.toFixed(2)} ${cur.code}`],
       ]}
     />

@@ -25,6 +25,8 @@ export interface DoctorCardItem {
   qualification: string;
   specialty: string;
   fees: number;
+  avg_rating?: number;
+  review_count?: number;
   imageUrl: string;
   hospitalName?: string;
   branchName?: string;
@@ -213,15 +215,30 @@ export default function DoctorSearchClient({
                 <div key={dr._id} className="col-lg-6 col-md-10 mb-20">
                   <div className="doctor-card">
                     <div className="doctor-thumb">
-                      <img src={dr.imageUrl} alt={dr.name} />
+                      <Link href={`/doctor/${dr.slug}`}>
+                        <img src={dr.imageUrl} alt={dr.name} />
+                      </Link>
                     </div>
                     <div className="doctor-details">
                       <h4 className="title">
-                        <i className="las la-user" /> {dr.name}
+                        <Link href={`/doctor/${dr.slug}`} className="text-decoration-none text-reset">
+                          <i className="las la-user" /> {dr.name}
+                        </Link>
                       </h4>
                       <p>{dr.title}</p>
                       <strong>{dr.qualification}</strong>
                       <p>{`{ ${dr.specialty} }`}</p>
+                      {Number(dr.review_count || 0) > 0 && (
+                        <div className="d-flex align-items-center gap-1 small mb-2">
+                          <i className="fas fa-star text-warning" />
+                          <strong style={{ color: "#1E293B" }}>
+                            {Number(dr.avg_rating || 0).toFixed(1)}
+                          </strong>
+                          <span className="text-muted">
+                            ({dr.review_count} {Number(dr.review_count) === 1 ? t("review") : t("reviews")})
+                          </span>
+                        </div>
+                      )}
                       {(dr.hospitalName || dr.fees > 0) && (
                         <p className="small text-muted mb-2">
                           {dr.hospitalName ? `${dr.hospitalName}` : ""}
@@ -229,9 +246,23 @@ export default function DoctorSearchClient({
                           {dr.fees > 0 ? ` · ${dr.fees.toFixed(2)} ${curCode}` : ""}
                         </p>
                       )}
-                      <div className="booking-btn">
+                      <div className="booking-btn d-flex flex-wrap gap-2">
                         <Link href={`/get-service/${dr.slug}`} className="btn--base btn">
                           {t("Book Now")}
+                        </Link>
+                        <Link
+                          href={`/doctor/${dr.slug}`}
+                          className="btn btn-outline-primary"
+                          style={{
+                            borderRadius: 6,
+                            fontSize: 13,
+                            fontWeight: 600,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            padding: "8px 14px",
+                          }}
+                        >
+                          {t("View Profile")}
                         </Link>
                       </div>
                     </div>

@@ -35,6 +35,8 @@ export default function DoctorBookingPreviewClient({
     email: string;
     fees: number;
     charge: number;
+    couponCode?: string;
+    discountAmount?: number;
     payable: number;
   };
   gateways: GatewayOption[];
@@ -91,6 +93,14 @@ export default function DoctorBookingPreviewClient({
     [t("Email"), summary.email],
     [t("Doctor Fees"), `${summary.fees.toFixed(2)} ${currencyCode}`],
     [t("Fees & Charges"), `${summary.charge.toFixed(2)} ${currencyCode}`],
+    ...(Number(summary.discountAmount || 0) > 0
+      ? [
+          [
+            `${t("Promo Discount")}${summary.couponCode ? ` (${summary.couponCode})` : ""}`,
+            `-${Number(summary.discountAmount || 0).toFixed(2)} ${currencyCode}`,
+          ] as [string, string],
+        ]
+      : []),
     [t("Payable Amount"), `${summary.payable.toFixed(2)} ${currencyCode}`],
   ];
 

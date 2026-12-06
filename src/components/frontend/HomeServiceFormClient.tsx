@@ -4,6 +4,13 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useI18n } from "@/components/shared/I18nContext";
+import PromoCouponField, { type AppliedCouponInfo } from "@/components/frontend/PromoCouponField";
+import {
+  FamilyMemberQuickPicker,
+  SavedAddressQuickPicker,
+  type QuickFamilyMember,
+  type QuickSavedAddress,
+} from "@/components/frontend/QuickFillPickers";
 
 interface HomeServiceInvestigation {
   _id: string;
@@ -16,12 +23,18 @@ export default function HomeServiceFormClient({
   hospitals,
   initialHospitalId = "",
   userEmail,
+  userDefaults,
+  familyMembers = [],
+  savedAddresses = [],
   contactInfo,
   currencyCode,
 }: {
   hospitals: Array<{ _id: string; hospital_name: string }>;
   initialHospitalId?: string;
   userEmail: string;
+  userDefaults?: { name: string; phone?: string };
+  familyMembers?: QuickFamilyMember[];
+  savedAddresses?: QuickSavedAddress[];
   contactInfo: { address: string; email: string; phone: string };
   currencyCode: string;
 }) {
@@ -41,7 +54,19 @@ export default function HomeServiceFormClient({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [loadingInvs, setLoadingInvs] = useState(false);
   const [message, setMessage] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<AppliedCouponInfo | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const selectedSubtotal = investigations
+    .filter((inv) => selectedIds.includes(inv._id))
+    .reduce(
+      (sum, inv) =>
+        sum +
+        (inv.offer_price != null && Number(inv.offer_price) > 0
+          ? Number(inv.offer_price)
+          : Number(inv.regular_price || 0)),
+      0
+    );
 
   const handleHospitalChange = async (id: string) => {
     setHospitalId(id);
@@ -106,6 +131,7 @@ export default function HomeServiceFormClient({
           shift,
           investigations: selectedIds,
           message,
+          coupon_code: appliedCoupon?.code || "",
         }),
       });
       const json = await res.json();
@@ -195,6 +221,17 @@ export default function HomeServiceFormClient({
                 <h3 className="title">
                   <i className="fas fa-info-circle text--base mb-20" /> {t("Appointment Form")}
                 </h3>
+                <FamilyMemberQuickPicker
+                  members={familyMembers}
+                  selfProfile={userDefaults}
+                  onSelect={(m) => {
+                    setName(m.name);
+                    if (m.gender) setGender(m.gender);
+                    if (m.age) setAge(m.age);
+                    if (m.age_type) setAgeType(m.age_type.toLowerCase());
+                    if (m.phone) setNumber(m.phone);
+                  }}
+                />
                 <div className="row mb-10-none">
                   <div className="col-lg-6 col-md-6 mb-10">
                     <label>{t("Enter Name")}</label>
@@ -261,6 +298,13 @@ export default function HomeServiceFormClient({
                   </div>
                   <div className="col-xl-12 col-lg-12 col-md-12 form-group">
                     <label>{t("Address")}</label>
+                    <SavedAddressQuickPicker
+                      addresses={savedAddresses}
+                      onSelect={(a) => {
+                        setAddress(a.formatted);
+                        if (!number && a.phone) setNumber(a.phone);
+                      }}
+                    />
                     <input
                       type="text"
                       className="form--control"
@@ -333,6 +377,16 @@ export default function HomeServiceFormClient({
                       placeholder={t("Write Here...")}
                       value={message}
                       onChange={(e) => setMessage(e.target.value)}
+                    />
+                  </div>
+                  <div className="col-xl-12 col-lg-12 form-group">
+                    <PromoCouponField
+                      scope="home-service"
+                      subtotal={selectedSubtotal}
+                      currencyCode={currencyCode}
+                      applied={appliedCoupon}
+                      onApply={setAppliedCoupon}
+                      onClear={() => setAppliedCoupon(null)}
                     />
                   </div>
                   <div className="col-lg-12 form-group">

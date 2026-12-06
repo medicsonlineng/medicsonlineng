@@ -32,6 +32,7 @@ import {
   broadcastUserNotification,
   notifyAdminEvent,
 } from "@/lib/realtime/pusher";
+import { evaluateCouponCode, recordCouponRedemption } from "@/lib/booking/engagement";
 
 // GET /api/home-service?hospital_id=... -> Eligible home service investigations
 export async function GET(req: NextRequest) {
@@ -94,6 +95,7 @@ export async function POST(req: NextRequest) {
   const time = String(body.time || "").trim();
   const shift = String(body.shift || "morning").trim();
   const message = String(body.message || "").trim();
+  const rawCouponCode = String(body.coupon_code || "").trim();
   const investigationIds = Array.isArray(body.investigations)
     ? body.investigations.map(String)
     : [];
@@ -157,6 +159,24 @@ export async function POST(req: NextRequest) {
   }
   const charges = calculateBookingCharges(price, trxSetting);
 
+  let couponCode: string | null = null;
+  let discountAmount = 0;
+  let finalPayable = charges.payablePrice;
+  if (rawCouponCode) {
+    const cRes = await evaluateCouponCode({
+      rawCode: rawCouponCode,
+      subtotal: charges.price,
+      totalCharge: charges.totalCharge,
+      scope: "home-service",
+    });
+    if (!cRes.valid) {
+      return apiError(cRes.error || "Invalid promo code.", null, 422);
+    }
+    couponCode = cRes.code || null;
+    discountAmount = cRes.discountAmount;
+    finalPayable = cRes.finalPayable;
+  }
+
   const tempUuid = uuidv4();
   const slug = slugify(name, { lower: true, strict: true }) || "home-service";
   const payload = {
@@ -181,7 +201,9 @@ export async function POST(req: NextRequest) {
     message,
     price: charges.price,
     total_charge: charges.totalCharge,
-    payable_price: charges.payablePrice,
+    coupon_code: couponCode,
+    discount_amount: discountAmount,
+    payable_price: finalPayable,
     user_id: user._id.toString(),
     slug,
     uuid: tempUuid,
@@ -199,7 +221,9 @@ export async function POST(req: NextRequest) {
     redirect: `/service/preview/${tempUuid}`,
     price: charges.price,
     total_charge: charges.totalCharge,
-    payable_price: charges.payablePrice,
+    coupon_code: couponCode,
+    discount_amount: discountAmount,
+    payable_price: finalPayable,
   });
 }
 
@@ -274,6 +298,8 @@ export async function PUT(req: NextRequest) {
             uuid: uuidv4(),
             price: basePrice,
             total_charge: totalCharge,
+            coupon_code: data.coupon_code ? String(data.coupon_code) : null,
+            discount_amount: Number(data.discount_amount || 0),
             payable_price: payablePrice,
             message: String(data.message || ""),
             type: GlobalConst.CASH_PAYMENT,
@@ -289,6 +315,10 @@ export async function PUT(req: NextRequest) {
     });
   } catch (err) {
     return apiError(err instanceof Error ? err.message : "Home service confirmation failed.", null, 400);
+  }
+
+  if (booking.coupon_code) {
+    await recordCouponRedemption(booking.coupon_code);
   }
 
   await Promise.all([

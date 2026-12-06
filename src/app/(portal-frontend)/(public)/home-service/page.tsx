@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { connectDB } from "@/lib/db/mongoose";
-import { Hospital } from "@/lib/models";
+import { FamilyMember, Hospital, UserAddress } from "@/lib/models";
+import { formatUserAddressLine } from "@/lib/booking/engagement";
 import { getAuthenticatedUser } from "@/lib/auth/helpers";
 import { issueUserEmailVerification } from "@/lib/auth/email-verification";
 import { getBasicSettings, getDefaultCurrency, getSiteSection } from "@/lib/data/site-data";
@@ -33,10 +34,12 @@ export default async function HomeServicePage({
       `/authorize/mail/${issued.record.token}?redirect=${encodeURIComponent(dest)}`
     );
   }
-  const [hospitals, contact, currency] = await Promise.all([
+  const [hospitals, contact, currency, familyMembers, savedAddresses] = await Promise.all([
     Hospital.find({ status: true, deleted_at: null }).select("hospital_name").lean(),
     getSiteSection(SiteSectionConst.CONTACT_SECTION),
     getDefaultCurrency(),
+    FamilyMember.find({ user_id: user._id }).sort({ createdAt: -1 }).lean(),
+    UserAddress.find({ user_id: user._id }).sort({ is_default: -1, createdAt: -1 }).lean(),
   ]);
 
   return (
@@ -47,6 +50,27 @@ export default async function HomeServicePage({
       }))}
       initialHospitalId={preselectHospitalId || ""}
       userEmail={user.email}
+      userDefaults={{
+        name: `${user.firstname} ${user.lastname || ""}`.trim(),
+        phone: user.full_mobile || user.mobile || "",
+      }}
+      familyMembers={familyMembers.map((m) => ({
+        _id: m._id.toString(),
+        name: m.name,
+        relationship: m.relationship,
+        gender: m.gender,
+        age: String(m.age ?? ""),
+        age_type: m.age_type,
+        phone: m.phone || "",
+      }))}
+      savedAddresses={savedAddresses.map((a) => ({
+        _id: a._id.toString(),
+        label: a.label,
+        recipient_name: a.name,
+        phone: a.phone,
+        formatted: formatUserAddressLine(a),
+        is_default: a.is_default,
+      }))}
       contactInfo={{
         address: String(contact?.address || ""),
         email: String(contact?.email || ""),

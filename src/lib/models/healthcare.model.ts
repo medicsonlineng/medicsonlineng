@@ -72,7 +72,10 @@ export interface IDoctor extends Document {
   floor_number: number;
   room_number: number;
   address: string;
+  bio?: string;
   fees: number;
+  avg_rating?: number;
+  review_count?: number;
   slug: string;
   status: number; // 1=Active, 2=Pending/Freeze, 3=Rejected
   createdAt: Date;
@@ -96,7 +99,10 @@ const DoctorSchema = new Schema<IDoctor>(
     floor_number: { type: Number, default: 1 },
     room_number: { type: Number, default: 101 },
     address: { type: String, default: "" },
+    bio: { type: String, default: "" },
     fees: { type: Number, required: true, default: 0 },
+    avg_rating: { type: Number, default: 0 },
+    review_count: { type: Number, default: 0 },
     slug: { type: String, required: true, unique: true },
     status: { type: Number, default: 1 },
   },

@@ -87,6 +87,8 @@ export default async function DoctorBookingPreviewPage({
         email: String(d.email || user.email),
         fees: Number(d.price || 0),
         charge: Number(d.total_charge || 0),
+        couponCode: d.coupon_code ? String(d.coupon_code) : undefined,
+        discountAmount: Number(d.discount_amount || 0),
         payable: Number(d.payable_price || 0),
       }}
       gateways={formattedGateways}

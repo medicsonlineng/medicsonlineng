@@ -4,6 +4,13 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useI18n } from "@/components/shared/I18nContext";
+import PromoCouponField, { type AppliedCouponInfo } from "@/components/frontend/PromoCouponField";
+import {
+  FamilyMemberQuickPicker,
+  SavedAddressQuickPicker,
+  type QuickFamilyMember,
+  type QuickSavedAddress,
+} from "@/components/frontend/QuickFillPickers";
 
 interface PackageInfo {
   _id: string;
@@ -20,11 +27,15 @@ interface PackageInfo {
 export default function HealthPackageBookingClient({
   pkg,
   userDefaults,
+  familyMembers = [],
+  savedAddresses = [],
   charges,
   currencyCode,
 }: {
   pkg: PackageInfo;
   userDefaults: { name: string; email: string; mobile: string };
+  familyMembers?: QuickFamilyMember[];
+  savedAddresses?: QuickSavedAddress[];
   charges: { totalCharge: number; payablePrice: number };
   currencyCode: string;
 }) {
@@ -40,6 +51,7 @@ export default function HealthPackageBookingClient({
   const [number, setNumber] = useState(userDefaults.mobile);
   const [address, setAddress] = useState("");
   const [message, setMessage] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<AppliedCouponInfo | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -62,6 +74,7 @@ export default function HealthPackageBookingClient({
           time,
           shift,
           message,
+          coupon_code: appliedCoupon?.code || "",
         }),
       });
       const json = await res.json();
@@ -116,10 +129,18 @@ export default function HealthPackageBookingClient({
                           </span>
                         </li>
                       )}
+                      {appliedCoupon && (
+                        <li>
+                          {t("Promo Discount")} ({appliedCoupon.code}):{" "}
+                          <span className="text-success fw-bold">
+                            -{appliedCoupon.discountAmount.toFixed(2)} {currencyCode}
+                          </span>
+                        </li>
+                      )}
                       <li>
                         {t("Total Payable")}:{" "}
                         <span className="text--base fw-bold">
-                          {charges.payablePrice.toFixed(2)} {currencyCode}
+                          {(appliedCoupon ? appliedCoupon.finalPayable : charges.payablePrice).toFixed(2)} {currencyCode}
                         </span>
                       </li>
                     </ul>
@@ -175,6 +196,17 @@ export default function HealthPackageBookingClient({
                   <i className="fas fa-info-circle text--base mb-20" />{" "}
                   {t("Health Package Booking Form")}
                 </h3>
+                <FamilyMemberQuickPicker
+                  members={familyMembers}
+                  selfProfile={{ name: userDefaults.name, phone: userDefaults.mobile }}
+                  onSelect={(m) => {
+                    setName(m.name);
+                    if (m.gender) setGender(m.gender);
+                    if (m.age) setAge(m.age);
+                    if (m.age_type) setAgeType(m.age_type.toLowerCase());
+                    if (m.phone) setNumber(m.phone);
+                  }}
+                />
                 <div className="row mb-10-none">
                   <div className="col-lg-6 col-md-6 mb-10">
                     <label>{t("Patient Name")}</label>
@@ -246,6 +278,13 @@ export default function HealthPackageBookingClient({
                   </div>
                   <div className="col-xl-12 col-lg-12 col-md-12 form-group">
                     <label>{t("Address")}</label>
+                    <SavedAddressQuickPicker
+                      addresses={savedAddresses}
+                      onSelect={(a) => {
+                        setAddress(a.formatted);
+                        if (!number && a.phone) setNumber(a.phone);
+                      }}
+                    />
                     <input
                       type="text"
                       className="form--control"
@@ -265,6 +304,17 @@ export default function HealthPackageBookingClient({
                       value={message}
                       onChange={(e) => setMessage(e.target.value)}
                       placeholder={t("Any allergies, sample collection notes, or preferences...")}
+                    />
+                  </div>
+                  <div className="col-xl-12 col-lg-12 col-md-12 form-group">
+                    <PromoCouponField
+                      scope="health-package"
+                      subtotal={pkg.effectivePrice}
+                      totalCharge={charges.totalCharge}
+                      currencyCode={currencyCode}
+                      applied={appliedCoupon}
+                      onApply={setAppliedCoupon}
+                      onClear={() => setAppliedCoupon(null)}
                     />
                   </div>
                   <div className="col-xl-12 col-lg-12 form-group">

@@ -31,6 +31,7 @@ import {
   broadcastUserNotification,
   notifyAdminEvent,
 } from "@/lib/realtime/pusher";
+import { evaluateCouponCode, recordCouponRedemption } from "@/lib/booking/engagement";
 
 export async function GET(req: NextRequest) {
   await connectDB();
@@ -88,6 +89,7 @@ export async function POST(req: NextRequest) {
   const date = String(body.date || "").trim();
   const visitType = String(body.visit_type || "New").trim();
   const message = String(body.message || "").trim();
+  const rawCouponCode = String(body.coupon_code || "").trim();
 
   if (!doctorId || !scheduleId || !name || !gender || !age || !number || !date) {
     return apiError("All required appointment fields must be completed.", null, 422);
@@ -147,6 +149,24 @@ export async function POST(req: NextRequest) {
   }
   const charges = calculateDoctorBookingCharges(doctor.fees, trxSetting);
 
+  let couponCode: string | null = null;
+  let discountAmount = 0;
+  let finalPayable = charges.payablePrice;
+  if (rawCouponCode) {
+    const cRes = await evaluateCouponCode({
+      rawCode: rawCouponCode,
+      subtotal: charges.price,
+      totalCharge: charges.totalCharge,
+      scope: "doctor",
+    });
+    if (!cRes.valid) {
+      return apiError(cRes.error || "Invalid promo code.", null, 422);
+    }
+    couponCode = cRes.code || null;
+    discountAmount = cRes.discountAmount;
+    finalPayable = cRes.finalPayable;
+  }
+
   const tempUuid = uuidv4();
   const slug = slugify(name, { lower: true, strict: true }) || "booking";
   const payload = {
@@ -165,7 +185,9 @@ export async function POST(req: NextRequest) {
     message,
     price: charges.price,
     total_charge: charges.totalCharge,
-    payable_price: charges.payablePrice,
+    coupon_code: couponCode,
+    discount_amount: discountAmount,
+    payable_price: finalPayable,
     slug,
     uuid: tempUuid,
   };
@@ -259,6 +281,8 @@ export async function PUT(req: NextRequest) {
             uuid: uuidv4(),
             price: Number(bData.price || 0),
             total_charge: Number(bData.total_charge || 0),
+            coupon_code: bData.coupon_code ? String(bData.coupon_code) : null,
+            discount_amount: Number(bData.discount_amount || 0),
             payable_price: Number(bData.payable_price || 0),
             message: String(bData.message || ""),
             type: GlobalConst.CASH_PAYMENT,
@@ -272,6 +296,10 @@ export async function PUT(req: NextRequest) {
       await BookingTempData.deleteOne({ _id: tempBooking._id }).session(session || null);
       return booking;
     });
+
+    if (created.coupon_code) {
+      await recordCouponRedemption(created.coupon_code);
+    }
 
     await Promise.all([
       UserNotification.create({

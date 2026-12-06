@@ -10,6 +10,7 @@ import {
   Department,
   Doctor,
   DoctorBooking,
+  DoctorReview,
   DoctorSchedule,
   HealthPackage,
   Hospital,
@@ -427,6 +428,34 @@ export async function GET(
     return apiSuccess("Tickets loaded", { tickets });
   }
 
+  if (resource === "reviews") {
+    const [reviews, doctors] = await Promise.all([
+      DoctorReview.find({ hospital_id: hospital._id, status: true })
+        .populate("doctor_id", "name slug specialty image avg_rating review_count")
+        .populate("user_id", "firstname lastname image")
+        .sort({ createdAt: -1 })
+        .lean(),
+      Doctor.find({ hospital_id: hospital._id })
+        .select("name slug specialty image avg_rating review_count")
+        .sort({ avg_rating: -1, review_count: -1 })
+        .lean(),
+    ]);
+    const totalReviews = reviews.length;
+    const avgOverall =
+      totalReviews > 0
+        ? Number((reviews.reduce((s, r) => s + Number(r.rating || 0), 0) / totalReviews).toFixed(1))
+        : 0;
+    const recommendRate =
+      totalReviews > 0
+        ? Math.round((reviews.filter((r) => r.recommend !== false).length / totalReviews) * 100)
+        : 0;
+    return apiSuccess("Hospital reviews loaded", {
+      reviews,
+      doctors: doctors.map((d) => ({ ...d, image_url: getPublicAssetUrl(d.image, "doctor") })),
+      stats: { totalReviews, avgOverall, recommendRate },
+    });
+  }
+
   return apiError("Unsupported hospital GET resource.", null, 404);
 }
 
@@ -658,6 +687,7 @@ async function handleHospitalPost(
     const floorNumber = Number(fd.get("floor_number") || 1);
     const roomNumber = Number(fd.get("room_number") || 101);
     const address = String(fd.get("address") || "").trim();
+    const bio = String(fd.get("bio") || "").trim().slice(0, 2000);
     const fees = Number(fd.get("fees") || 0);
     const schedulesRaw = String(fd.get("schedules") || "[]");
 
@@ -746,6 +776,7 @@ async function handleHospitalPost(
         floor_number: floorNumber,
         room_number: roomNumber,
         address,
+        bio,
         fees,
         ...(imageKey ? { image: imageKey } : {}),
       });
@@ -767,6 +798,7 @@ async function handleHospitalPost(
         floor_number: floorNumber,
         room_number: roomNumber,
         address,
+        bio,
         fees,
         slug: uuidv4(),
         status: 1,

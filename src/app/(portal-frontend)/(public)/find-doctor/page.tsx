@@ -115,6 +115,8 @@ export default async function FindDoctorPage({
         qualification: d.qualification,
         specialty: d.specialty,
         fees: d.fees,
+        avg_rating: d.avg_rating || 0,
+        review_count: d.review_count || 0,
         imageUrl: d.imageUrl,
         hospitalName: d.hospitalName || undefined,
         branchName: d.branchName || undefined,
