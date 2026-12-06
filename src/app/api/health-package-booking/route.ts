@@ -4,6 +4,7 @@ import slugify from "slugify";
 import { connectDB, withTransaction } from "@/lib/db/mongoose";
 import {
   BookingTempData,
+  Branch,
   HealthPackage,
   Hospital,
   ServiceBooking,
@@ -18,7 +19,7 @@ import {
 } from "@/lib/auth/helpers";
 import { issueUserEmailVerification } from "@/lib/auth/email-verification";
 import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
-import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
+import { formatHospitalLocation, getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import {
   calculateBookingCharges,
   getTransactionSettingBySlug,
@@ -32,17 +33,41 @@ import {
   notifyAdminEvent,
 } from "@/lib/realtime/pusher";
 
-// GET /api/health-package-booking -> Active health packages list
+// GET /api/health-package-booking -> Active health packages list with hospital location & branches
 export async function GET(req: NextRequest) {
   await connectDB();
   const hospitalId = req.nextUrl.searchParams.get("hospital_id");
   const filter: Record<string, unknown> = { status: true };
   if (hospitalId) filter.hospital_id = hospitalId;
-  const packages = await HealthPackage.find(filter)
-    .populate("hospital_id", "hospital_name")
-    .sort({ createdAt: -1 })
-    .lean();
-  return apiSuccess("Health packages loaded", { packages });
+  const [packages, branches] = await Promise.all([
+    HealthPackage.find(filter)
+      .populate("hospital_id", "hospital_name address")
+      .sort({ createdAt: -1 })
+      .lean(),
+    Branch.find({ status: true }).select("hospital_id name").lean(),
+  ]);
+  const branchesByHospital = new Map<string, string[]>();
+  for (const br of branches) {
+    const hid = br.hospital_id?.toString() || "";
+    if (!hid) continue;
+    const arr = branchesByHospital.get(hid) || [];
+    arr.push(br.name);
+    branchesByHospital.set(hid, arr);
+  }
+  const enriched = packages.map((p) => {
+    const hosp = p.hospital_id as {
+      _id?: { toString: () => string };
+      hospital_name?: string;
+      address?: { address?: string; city?: string; state?: string; country?: string };
+    } | null;
+    const hid = hosp?._id?.toString() || "";
+    return {
+      ...p,
+      hospital_location: formatHospitalLocation(hosp?.address),
+      branch_names: hid ? branchesByHospital.get(hid) || [] : [],
+    };
+  });
+  return apiSuccess("Health packages loaded", { packages: enriched });
 }
 
 // POST /api/health-package-booking -> Create BookingTempData for Health Package Preview

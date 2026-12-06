@@ -60,7 +60,11 @@ export default async function FindDoctorPage({
   let doctorsData: DoctorCardItem[] = [];
 
   if (catalog.hasAnyDb) {
-    const rawHospitals = catalog.hospitals as Array<{ _id: string; hospital_name: string }>;
+    const rawHospitals = catalog.hospitals as Array<{
+      _id: string;
+      hospital_name: string;
+      location?: string;
+    }>;
     const rawBranches = catalog.branches as Array<{
       _id: string;
       name: string;
@@ -77,6 +81,7 @@ export default async function FindDoctorPage({
     hospitalsData = rawHospitals.map((h) => ({
       _id: String(h._id),
       hospital_name: h.hospital_name,
+      location: h.location || "",
       branches: rawBranches
         .filter((b) => String(b.hospital_id) === String(h._id))
         .map((b) => ({
@@ -117,6 +122,7 @@ export default async function FindDoctorPage({
         fees: d.fees,
         imageUrl: d.imageUrl,
         hospitalName: d.hospitalName || undefined,
+        hospitalLocation: (d as { hospitalLocation?: string }).hospitalLocation || undefined,
         branchName: d.branchName || undefined,
       }));
   } else {

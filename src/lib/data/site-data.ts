@@ -300,17 +300,27 @@ export const getAppSettings = cache(async () => {
 
 // --- Cached Public Catalog Helpers (invalidated via tag "catalog-data") ---
 
+export function formatHospitalLocation(
+  addr?: { address?: string; city?: string; state?: string; country?: string } | null
+): string {
+  if (!addr || typeof addr !== "object") return "";
+  return [addr.address, addr.city, addr.state, addr.country]
+    .map((s) => String(s || "").trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
 const getCachedDoctorCatalog = unstable_cache(
   async () => {
     await connectDB();
     const [hospitals, branches, doctors] = await Promise.all([
-      Hospital.find({ status: true, deleted_at: null }).select("hospital_name").lean(),
+      Hospital.find({ status: true, deleted_at: null }).select("hospital_name address").lean(),
       Branch.find({ status: true })
         .populate({ path: "department_ids", match: { status: true }, select: "name" })
         .lean(),
       Doctor.find({ status: 1 })
-        .select("hospital_id branch_id department_id slug name title qualification specialty fees image")
-        .populate("hospital_id", "hospital_name")
+        .select("hospital_id branch_id department_id slug name title qualification specialty fees image address")
+        .populate("hospital_id", "hospital_name address")
         .populate("branch_id", "name")
         .sort({ createdAt: -1 })
         .lean(),
@@ -324,26 +334,40 @@ const getCachedDoctorCatalog = unstable_cache(
 
     return toPlain({
       hasAnyDb,
-      hospitals,
-      branches,
-      doctors: doctors.map((d) => ({
-        _id: d._id.toString(),
-        slug: d.slug,
-        name: d.name,
-        title: d.title,
-        qualification: d.qualification,
-        specialty: d.specialty,
-        fees: Number(d.fees || 0),
-        hospital_id: (d.hospital_id as { _id?: unknown } | null)?._id?.toString() || "",
-        branch_id: (d.branch_id as { _id?: unknown } | null)?._id?.toString() || "",
-        department_id: d.department_id?.toString() || "",
-        hospitalName: (d.hospital_id as { hospital_name?: string } | null)?.hospital_name || "",
-        branchName: (d.branch_id as { name?: string } | null)?.name || "",
-        imageUrl: getPublicAssetUrl(d.image, "doctor"),
+      hospitals: hospitals.map((h) => ({
+        _id: h._id.toString(),
+        hospital_name: h.hospital_name,
+        location: formatHospitalLocation(
+          h.address as { address?: string; city?: string; state?: string; country?: string } | null
+        ),
       })),
+      branches,
+      doctors: doctors.map((d) => {
+        const hosp = d.hospital_id as {
+          _id?: unknown;
+          hospital_name?: string;
+          address?: { address?: string; city?: string; state?: string; country?: string };
+        } | null;
+        return {
+          _id: d._id.toString(),
+          slug: d.slug,
+          name: d.name,
+          title: d.title,
+          qualification: d.qualification,
+          specialty: d.specialty,
+          fees: Number(d.fees || 0),
+          hospital_id: hosp?._id?.toString() || "",
+          branch_id: (d.branch_id as { _id?: unknown } | null)?._id?.toString() || "",
+          department_id: d.department_id?.toString() || "",
+          hospitalName: hosp?.hospital_name || "",
+          hospitalLocation: formatHospitalLocation(hosp?.address) || String(d.address || ""),
+          branchName: (d.branch_id as { name?: string } | null)?.name || "",
+          imageUrl: getPublicAssetUrl(d.image, "doctor"),
+        };
+      }),
     });
   },
-  ["public-doctor-catalog-v1"],
+  ["public-doctor-catalog-v2"],
   { tags: ["catalog-data"], revalidate: 120 }
 );
 
@@ -429,19 +453,28 @@ export const getPublicBranchCatalog = cache(async () => {
 const getCachedInvestigationCatalog = unstable_cache(
   async () => {
     await connectDB();
-    const [activeHospitals, cats, docs] = await Promise.all([
+    const [activeHospitals, activeBranches, cats, docs] = await Promise.all([
       Hospital.find({ status: true, deleted_at: null })
-        .select("hospital_name")
+        .select("hospital_name address")
         .sort({ hospital_name: 1 })
         .lean(),
+      Branch.find({ status: true }).select("hospital_id name").lean(),
       InvestigationCategory.find({ status: true }).lean(),
       Investigation.find({ status: true })
-        .populate("hospital_id", "hospital_name")
+        .populate("hospital_id", "hospital_name address")
         .populate("category_ids", "numeric_id name")
         .sort({ createdAt: -1 })
         .lean(),
     ]);
     const activeHospitalIdSet = new Set(activeHospitals.map((h) => h._id.toString()));
+    const branchesByHospital = new Map<string, string[]>();
+    for (const br of activeBranches) {
+      const hid = br.hospital_id?.toString() || "";
+      if (!hid) continue;
+      const arr = branchesByHospital.get(hid) || [];
+      arr.push(br.name);
+      branchesByHospital.set(hid, arr);
+    }
     const homeCatId =
       cats.find((c) => c.numeric_id === GlobalConst.HOME_SERVICE_CATEGORY_ID)?._id?.toString() || "";
     const invCatId =
@@ -456,14 +489,21 @@ const getCachedInvestigationCatalog = unstable_cache(
         return Boolean(hid && activeHospitalIdSet.has(hid));
       })
       .map((d) => {
-        const hospObj = d.hospital_id as { _id?: unknown; hospital_name?: string } | null;
+        const hospObj = d.hospital_id as {
+          _id?: unknown;
+          hospital_name?: string;
+          address?: { address?: string; city?: string; state?: string; country?: string };
+        } | null;
+        const hid = hospObj?._id ? String(hospObj._id) : undefined;
         const catArr =
           (d.category_ids as Array<{ _id?: { toString: () => string }; numeric_id?: number }>) || [];
         return {
           _id: d._id.toString(),
           name: d.name,
-          hospitalId: hospObj?._id ? String(hospObj._id) : undefined,
+          hospitalId: hid,
           hospitalName: hospObj?.hospital_name,
+          hospitalLocation: formatHospitalLocation(hospObj?.address),
+          branchNames: hid ? branchesByHospital.get(hid) || [] : [],
           regular_price: Number(d.regular_price || 0),
           offer_price:
             d.offer_price != null && Number(d.offer_price) > 0 ? Number(d.offer_price) : null,
@@ -477,13 +517,17 @@ const getCachedInvestigationCatalog = unstable_cache(
       hospitalList: activeHospitals.map((h) => ({
         _id: h._id.toString(),
         hospital_name: h.hospital_name,
+        location: formatHospitalLocation(
+          h.address as { address?: string; city?: string; state?: string; country?: string } | null
+        ),
+        branchNames: branchesByHospital.get(h._id.toString()) || [],
       })),
       homeCatId,
       invCatId,
       items,
     });
   },
-  ["public-investigation-catalog-v1"],
+  ["public-investigation-catalog-v2"],
   { tags: ["catalog-data"], revalidate: 120 }
 );
 
@@ -493,13 +537,20 @@ export const getPublicInvestigationCatalog = cache(async () => {
   } catch {
     return {
       hasAnyDb: false,
-      hospitalList: [],
+      hospitalList: [] as Array<{
+        _id: string;
+        hospital_name: string;
+        location?: string;
+        branchNames?: string[];
+      }>,
       homeCatId: "",
       invCatId: "",
       items: DEFAULT_INVESTIGATIONS.map((d) => ({
         ...d,
         hospitalId: undefined,
         hospitalName: d.hospital_name,
+        hospitalLocation: "Lagos, Nigeria",
+        branchNames: [] as string[],
         categoryIds: [] as string[],
         isHomeService: true,
       })),
@@ -510,15 +561,24 @@ export const getPublicInvestigationCatalog = cache(async () => {
 const getCachedHealthPackageCatalog = unstable_cache(
   async () => {
     await connectDB();
-    const [activeHospitals, initialDocs] = await Promise.all([
-      Hospital.find({ status: true, deleted_at: null }).select("_id").lean(),
+    const [activeHospitals, activeBranches, initialDocs] = await Promise.all([
+      Hospital.find({ status: true, deleted_at: null }).select("_id hospital_name address").lean(),
+      Branch.find({ status: true }).select("hospital_id name").lean(),
       HealthPackage.find({ status: true })
-        .populate("hospital_id", "hospital_name")
+        .populate("hospital_id", "hospital_name address")
         .sort({ createdAt: -1 })
         .lean(),
     ]);
     const activeHospitalIds = activeHospitals.map((h) => h._id);
     const activeHospitalIdSet = new Set(activeHospitalIds.map((id) => id.toString()));
+    const branchesByHospital = new Map<string, string[]>();
+    for (const br of activeBranches) {
+      const hid = br.hospital_id?.toString() || "";
+      if (!hid) continue;
+      const arr = branchesByHospital.get(hid) || [];
+      arr.push(br.name);
+      branchesByHospital.set(hid, arr);
+    }
     let docs = initialDocs;
 
     if (
@@ -540,7 +600,7 @@ const getCachedHealthPackageCatalog = unstable_cache(
         }))
       ).catch(() => {});
       docs = await HealthPackage.find({ status: true })
-        .populate("hospital_id", "hospital_name")
+        .populate("hospital_id", "hospital_name address")
         .sort({ createdAt: -1 })
         .lean();
     }
@@ -554,7 +614,12 @@ const getCachedHealthPackageCatalog = unstable_cache(
         return hosp?._id ? activeHospitalIdSet.has(hosp._id.toString()) : false;
       })
       .map((d) => {
-        const hosp = d.hospital_id as { _id?: { toString: () => string }; hospital_name?: string } | null;
+        const hosp = d.hospital_id as {
+          _id?: { toString: () => string };
+          hospital_name?: string;
+          address?: { address?: string; city?: string; state?: string; country?: string };
+        } | null;
+        const hid = hosp?._id?.toString();
         return {
           _id: d._id.toString(),
           uuid: d.uuid,
@@ -562,7 +627,9 @@ const getCachedHealthPackageCatalog = unstable_cache(
           title: d.title,
           description: d.description || "",
           hospitalName: hosp?.hospital_name,
-          hospitalId: hosp?._id?.toString(),
+          hospitalLocation: formatHospitalLocation(hosp?.address),
+          branchNames: hid ? branchesByHospital.get(hid) || [] : [],
+          hospitalId: hid,
           regular_price: Number(d.regular_price || 0),
           offer_price:
             d.offer_price != null && Number(d.offer_price) > 0 ? Number(d.offer_price) : null,
@@ -571,7 +638,7 @@ const getCachedHealthPackageCatalog = unstable_cache(
 
     return toPlain({ hasAnyDb, items });
   },
-  ["public-health-package-catalog-v1"],
+  ["public-health-package-catalog-v2"],
   { tags: ["catalog-data"], revalidate: 120 }
 );
 

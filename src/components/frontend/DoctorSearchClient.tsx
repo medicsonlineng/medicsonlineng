@@ -10,6 +10,7 @@ import { useI18n } from "@/components/shared/I18nContext";
 export interface SearchHospital {
   _id: string;
   hospital_name: string;
+  location?: string;
   branches: Array<{
     _id: string;
     name: string;
@@ -27,6 +28,7 @@ export interface DoctorCardItem {
   fees: number;
   imageUrl: string;
   hospitalName?: string;
+  hospitalLocation?: string;
   branchName?: string;
 }
 
@@ -133,6 +135,7 @@ export default function DoctorSearchClient({
                       {hospitals.map((h) => (
                         <option key={h._id} value={h._id}>
                           {h.hospital_name}
+                          {h.location ? ` — ${h.location}` : ""}
                         </option>
                       ))}
                     </select>
@@ -223,10 +226,16 @@ export default function DoctorSearchClient({
                       <strong>{dr.qualification}</strong>
                       <p>{`{ ${dr.specialty} }`}</p>
                       {(dr.hospitalName || dr.fees > 0) && (
-                        <p className="small text-muted mb-2">
+                        <p className="small text-muted mb-1">
                           {dr.hospitalName ? `${dr.hospitalName}` : ""}
                           {dr.branchName ? ` · ${dr.branchName}` : ""}
                           {dr.fees > 0 ? ` · ${dr.fees.toFixed(2)} ${curCode}` : ""}
+                        </p>
+                      )}
+                      {dr.hospitalLocation && (
+                        <p className="small text-muted mb-2">
+                          <i className="las la-map-marker me-1" />
+                          {dr.hospitalLocation}
                         </p>
                       )}
                       <div className="booking-btn">

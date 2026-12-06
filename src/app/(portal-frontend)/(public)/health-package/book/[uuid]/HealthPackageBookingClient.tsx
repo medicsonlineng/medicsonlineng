@@ -15,6 +15,8 @@ interface PackageInfo {
   offer_price?: number | null;
   effectivePrice: number;
   hospitalName: string;
+  hospitalLocation?: string;
+  branchNames?: string[];
 }
 
 export default function HealthPackageBookingClient({
@@ -97,6 +99,16 @@ export default function HealthPackageBookingClient({
                       <li>
                         {t("Hospital Name")}: <span className="text--base">{pkg.hospitalName}</span>
                       </li>
+                      {pkg.branchNames && pkg.branchNames.length > 0 && (
+                        <li>
+                          {t("Branches")}: <span className="text--base">{pkg.branchNames.join(", ")}</span>
+                        </li>
+                      )}
+                      {pkg.hospitalLocation && (
+                        <li>
+                          {t("Location")}: <span className="text--base">{pkg.hospitalLocation}</span>
+                        </li>
+                      )}
                       <li>
                         {t("Package Price")}:{" "}
                         <span className="text--base fw-bold">

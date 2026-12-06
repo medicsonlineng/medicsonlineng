@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
 import { connectDB } from "@/lib/db/mongoose";
-import { HealthPackage, Hospital } from "@/lib/models";
+import { Branch, HealthPackage, Hospital } from "@/lib/models";
 import { getAuthenticatedUser } from "@/lib/auth/helpers";
 import { issueUserEmailVerification } from "@/lib/auth/email-verification";
-import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
+import { formatHospitalLocation, getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { calculateBookingCharges, getTransactionSettingBySlug } from "@/lib/payments";
 import HealthPackageBookingClient from "./HealthPackageBookingClient";
 
@@ -33,8 +33,9 @@ export default async function HealthPackageBookPage({
     redirect("/health-package");
   }
 
-  const [hospital, cur, trxSetting] = await Promise.all([
-    Hospital.findById(pkg.hospital_id).select("hospital_name").lean(),
+  const [hospital, branches, cur, trxSetting] = await Promise.all([
+    Hospital.findById(pkg.hospital_id).select("hospital_name address").lean(),
+    Branch.find({ hospital_id: pkg.hospital_id, status: true }).select("name").lean(),
     getDefaultCurrency(),
     getTransactionSettingBySlug("health-package"),
   ]);
@@ -63,6 +64,10 @@ export default async function HealthPackageBookPage({
             : null,
         effectivePrice,
         hospitalName: hospital.hospital_name,
+        hospitalLocation: formatHospitalLocation(
+          hospital.address as { address?: string; city?: string; state?: string; country?: string } | null
+        ),
+        branchNames: branches.map((b) => b.name),
       }}
       userDefaults={{
         name: `${user.firstname} ${user.lastname || ""}`.trim(),

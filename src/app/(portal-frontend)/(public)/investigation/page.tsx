@@ -25,6 +25,8 @@ export default async function InvestigationPage({
     name: string;
     hospitalId?: string;
     hospitalName?: string;
+    hospitalLocation?: string;
+    branchNames?: string[];
     regular_price: number;
     offer_price?: number | null;
     isHomeService?: boolean;
@@ -39,12 +41,22 @@ export default async function InvestigationPage({
         if (category === "investigation" && catalog.invCatId && !d.categoryIds.includes(catalog.invCatId)) {
           return false;
         }
-        if (q && !d.name.toLowerCase().includes(q)) return false;
+        if (
+          q &&
+          !d.name.toLowerCase().includes(q) &&
+          !(d.hospitalName || "").toLowerCase().includes(q) &&
+          !(d.hospitalLocation || "").toLowerCase().includes(q) &&
+          !(d.branchNames || []).some((b) => b.toLowerCase().includes(q))
+        ) {
+          return false;
+        }
         return true;
       })
     : DEFAULT_INVESTIGATIONS.filter((d) => !q || d.name.toLowerCase().includes(q)).map((d) => ({
         ...d,
         hospitalName: d.hospital_name,
+        hospitalLocation: "Lagos, Nigeria",
+        branchNames: [],
         isHomeService: true,
       }));
 
@@ -72,7 +84,10 @@ export default async function InvestigationPage({
                       <select name="hospital" defaultValue={hospital || ""} className="form--control">
                         <option value="">{t("All Hospitals")}</option>
                         {hospitalList.map((h) => (
-                          <option key={h._id} value={h._id}>{h.hospital_name}</option>
+                          <option key={h._id} value={h._id}>
+                            {h.hospital_name}
+                            {h.location ? ` — ${h.location}` : ""}
+                          </option>
                         ))}
                       </select>
                     </div>
@@ -143,9 +158,21 @@ export default async function InvestigationPage({
                         </span>
                       )}
                       {item.hospitalName && (
-                        <p className="small text-muted mt-2 mb-0">
+                        <p className="small text-muted mt-2 mb-1">
                           <i className="las la-hospital me-1" />
                           {item.hospitalName}
+                        </p>
+                      )}
+                      {item.branchNames && item.branchNames.length > 0 && (
+                        <p className="small text-muted mb-1">
+                          <i className="las la-code-branch me-1" />
+                          {item.branchNames.slice(0, 3).join(", ")}
+                        </p>
+                      )}
+                      {item.hospitalLocation && (
+                        <p className="small text-muted mb-0">
+                          <i className="las la-map-marker me-1" />
+                          {item.hospitalLocation}
                         </p>
                       )}
                     </div>
@@ -153,7 +180,11 @@ export default async function InvestigationPage({
                     {item.isHomeService && (
                       <div className="mt-3 pt-2 border-top">
                         <Link
-                          href={item.hospitalId ? `/home-service?hospital=${item.hospitalId}` : "/home-service"}
+                          href={
+                            item.hospitalId
+                              ? `/home-service?hospital=${item.hospitalId}&investigation=${item._id}`
+                              : "/home-service"
+                          }
                           className="btn--base w-100 text-center"
                           style={{ padding: "6px 10px", fontSize: "12px" }}
                         >

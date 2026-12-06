@@ -15,12 +15,19 @@ interface HomeServiceInvestigation {
 export default function HomeServiceFormClient({
   hospitals,
   initialHospitalId = "",
+  initialInvestigationId = "",
   userEmail,
   contactInfo,
   currencyCode,
 }: {
-  hospitals: Array<{ _id: string; hospital_name: string }>;
+  hospitals: Array<{
+    _id: string;
+    hospital_name: string;
+    location?: string;
+    branchNames?: string[];
+  }>;
   initialHospitalId?: string;
+  initialInvestigationId?: string;
   userEmail: string;
   contactInfo: { address: string; email: string; phone: string };
   currencyCode: string;
@@ -43,7 +50,7 @@ export default function HomeServiceFormClient({
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const handleHospitalChange = async (id: string) => {
+  const handleHospitalChange = async (id: string, preselectInvId?: string) => {
     setHospitalId(id);
     setSelectedIds([]);
     if (!id) {
@@ -59,7 +66,11 @@ export default function HomeServiceFormClient({
         setInvestigations([]);
         return;
       }
-      setInvestigations(json?.data?.investigations || []);
+      const invs: HomeServiceInvestigation[] = json?.data?.investigations || [];
+      setInvestigations(invs);
+      if (preselectInvId && invs.some((inv) => inv._id === preselectInvId)) {
+        setSelectedIds([preselectInvId]);
+      }
     } catch {
       toast.error(t("Network error while loading home services."));
       setInvestigations([]);
@@ -70,10 +81,12 @@ export default function HomeServiceFormClient({
 
   useEffect(() => {
     if (initialHospitalId && hospitals.some((h) => h._id === initialHospitalId)) {
-      void handleHospitalChange(initialHospitalId);
+      void handleHospitalChange(initialHospitalId, initialInvestigationId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialHospitalId]);
+  }, [initialHospitalId, initialInvestigationId]);
+
+  const selectedHospital = hospitals.find((h) => h._id === hospitalId);
 
   const toggleInv = (id: string) => {
     setSelectedIds((prev) =>
@@ -282,9 +295,26 @@ export default function HomeServiceFormClient({
                       {hospitals.map((h) => (
                         <option key={h._id} value={h._id}>
                           {h.hospital_name}
+                          {h.location ? ` — ${h.location}` : ""}
                         </option>
                       ))}
                     </select>
+                    {selectedHospital && (selectedHospital.location || (selectedHospital.branchNames && selectedHospital.branchNames.length > 0)) && (
+                      <div className="mt-2 small text-muted">
+                        {selectedHospital.location && (
+                          <div>
+                            <i className="las la-map-marker me-1 text--base" />
+                            {selectedHospital.location}
+                          </div>
+                        )}
+                        {selectedHospital.branchNames && selectedHospital.branchNames.length > 0 && (
+                          <div>
+                            <i className="las la-code-branch me-1 text--base" />
+                            {t("Branches")}: {selectedHospital.branchNames.join(", ")}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {hospitalId && (

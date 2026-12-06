@@ -74,7 +74,7 @@ import {
   getTransactionSettingBySlug,
   initiateOnlineBookingPayment,
 } from "@/lib/payments";
-import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
+import { formatHospitalLocation, getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { renderOtpEmailHtml, renderWelcomeEmailHtml, sendEmail } from "@/lib/mail/mailer";
 import { processDynamicFormSubmission } from "@/lib/validators/dynamic-fields";
 import { uploadFileToStorage } from "@/lib/storage/r2";
@@ -172,11 +172,27 @@ async function handleV1(
   }
   if (route === "settings/search/by/data" && method === "GET") {
     const [hospitals, branches, departments] = await Promise.all([
-      Hospital.find({ status: true, deleted_at: null }).select("hospital_name username").lean(),
+      Hospital.find({ status: true, deleted_at: null }).select("hospital_name username address").lean(),
       Branch.find({ status: true }).populate("department_ids", "name").lean(),
       Department.find({ status: true }).lean(),
     ]);
-    return apiSuccess("Filter metadata fetched.", { hospitals, branches, departments });
+    const locByHospital = new Map<string, string>();
+    const enrichedHospitals = hospitals.map((h) => {
+      const loc = formatHospitalLocation(
+        h.address as { address?: string; city?: string; state?: string; country?: string } | null
+      );
+      locByHospital.set(h._id.toString(), loc);
+      return { ...h, location: loc };
+    });
+    const enrichedBranches = branches.map((b) => ({
+      ...b,
+      hospital_location: locByHospital.get(b.hospital_id?.toString() || "") || "",
+    }));
+    return apiSuccess("Filter metadata fetched.", {
+      hospitals: enrichedHospitals,
+      branches: enrichedBranches,
+      departments,
+    });
   }
   if (route === "settings/search/doctor" && method === "POST") {
     const filter: Record<string, unknown> = { status: 1 };
@@ -226,11 +242,35 @@ async function handleV1(
     });
   }
   if (route === "frontend/investigation/list" && method === "GET") {
-    const investigations = await Investigation.find({ status: true })
-      .populate("hospital_id", "hospital_name")
-      .populate("category_ids", "name numeric_id")
-      .lean();
-    return apiSuccess("Investigations fetched.", { investigations });
+    const [investigations, branches] = await Promise.all([
+      Investigation.find({ status: true })
+        .populate("hospital_id", "hospital_name address")
+        .populate("category_ids", "name numeric_id")
+        .lean(),
+      Branch.find({ status: true }).select("hospital_id name").lean(),
+    ]);
+    const branchesByHospital = new Map<string, string[]>();
+    for (const br of branches) {
+      const hid = br.hospital_id?.toString() || "";
+      if (!hid) continue;
+      const arr = branchesByHospital.get(hid) || [];
+      arr.push(br.name);
+      branchesByHospital.set(hid, arr);
+    }
+    const enriched = investigations.map((inv) => {
+      const hosp = inv.hospital_id as {
+        _id?: { toString: () => string };
+        hospital_name?: string;
+        address?: { address?: string; city?: string; state?: string; country?: string };
+      } | null;
+      const hid = hosp?._id?.toString() || "";
+      return {
+        ...inv,
+        hospital_location: formatHospitalLocation(hosp?.address),
+        branch_names: hid ? branchesByHospital.get(hid) || [] : [],
+      };
+    });
+    return apiSuccess("Investigations fetched.", { investigations: enriched });
   }
 
   // =========================================================================
@@ -750,10 +790,34 @@ async function handleV1(
     if (route === "user/home" && method === "GET") {
       const [doctors, packages, branches] = await Promise.all([
         Doctor.find({ status: 1 }).limit(10).lean(),
-        HealthPackage.find({ status: true }).limit(10).lean(),
-        Branch.find({ status: true }).limit(10).lean(),
+        HealthPackage.find({ status: true })
+          .populate("hospital_id", "hospital_name address")
+          .limit(10)
+          .lean(),
+        Branch.find({ status: true }).limit(20).lean(),
       ]);
-      return apiSuccess("Home feed loaded.", { doctors, packages, branches });
+      const branchesByHospital = new Map<string, string[]>();
+      for (const br of branches) {
+        const hid = br.hospital_id?.toString() || "";
+        if (!hid) continue;
+        const arr = branchesByHospital.get(hid) || [];
+        arr.push(br.name);
+        branchesByHospital.set(hid, arr);
+      }
+      const enrichedPackages = packages.map((p) => {
+        const hosp = p.hospital_id as {
+          _id?: { toString: () => string };
+          hospital_name?: string;
+          address?: { address?: string; city?: string; state?: string; country?: string };
+        } | null;
+        const hid = hosp?._id?.toString() || "";
+        return {
+          ...p,
+          hospital_location: formatHospitalLocation(hosp?.address),
+          branch_names: hid ? branchesByHospital.get(hid) || [] : [],
+        };
+      });
+      return apiSuccess("Home feed loaded.", { doctors, packages: enrichedPackages, branches });
     }
     if (route === "user/notifications" && method === "GET") {
       const notifications = await UserNotification.find({ user_id: user._id })
@@ -884,13 +948,37 @@ async function handleV1(
       return apiSuccess("Online payment initialized.", res);
     }
     if (route === "user/home/service/list" && method === "GET") {
-      const homeCat = await InvestigationCategory.findOne({ numeric_id: GlobalConst.HOME_SERVICE_CATEGORY_ID });
+      const [homeCat, branches] = await Promise.all([
+        InvestigationCategory.findOne({ numeric_id: GlobalConst.HOME_SERVICE_CATEGORY_ID }),
+        Branch.find({ status: true }).select("hospital_id name").lean(),
+      ]);
+      const branchesByHospital = new Map<string, string[]>();
+      for (const br of branches) {
+        const hid = br.hospital_id?.toString() || "";
+        if (!hid) continue;
+        const arr = branchesByHospital.get(hid) || [];
+        arr.push(br.name);
+        branchesByHospital.set(hid, arr);
+      }
       const list = homeCat
         ? await Investigation.find({ status: true, category_ids: homeCat._id })
-          .populate("hospital_id", "hospital_name")
+          .populate("hospital_id", "hospital_name address")
           .lean()
         : [];
-      return apiSuccess("Home service list fetched.", { investigations: list });
+      const enriched = list.map((inv) => {
+        const hosp = inv.hospital_id as {
+          _id?: { toString: () => string };
+          hospital_name?: string;
+          address?: { address?: string; city?: string; state?: string; country?: string };
+        } | null;
+        const hid = hosp?._id?.toString() || "";
+        return {
+          ...inv,
+          hospital_location: formatHospitalLocation(hosp?.address),
+          branch_names: hid ? branchesByHospital.get(hid) || [] : [],
+        };
+      });
+      return apiSuccess("Home service list fetched.", { investigations: enriched });
     }
     if (route === "user/service/booking/checkout" && method === "POST") {
       const hospId = String(body.hospital_id || "");

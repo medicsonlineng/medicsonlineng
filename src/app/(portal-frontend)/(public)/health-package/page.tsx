@@ -24,6 +24,8 @@ export default async function HealthPackagePage({
     title: string;
     description?: string;
     hospitalName?: string;
+    hospitalLocation?: string;
+    branchNames?: string[];
     hospitalId?: string;
     regular_price: number;
     offer_price?: number | null;
@@ -34,7 +36,10 @@ export default async function HealthPackagePage({
       !q ||
       d.name.toLowerCase().includes(q) ||
       d.title.toLowerCase().includes(q) ||
-      (d.description || "").toLowerCase().includes(q)
+      (d.description || "").toLowerCase().includes(q) ||
+      (d.hospitalName || "").toLowerCase().includes(q) ||
+      (d.hospitalLocation || "").toLowerCase().includes(q) ||
+      (d.branchNames || []).some((b) => b.toLowerCase().includes(q))
   );
 
   return (
@@ -106,9 +111,21 @@ export default async function HealthPackagePage({
                         <p className="small text-muted mb-2">{pkg.description}</p>
                       )}
                       {pkg.hospitalName && (
-                        <p className="small text-muted mb-2">
+                        <p className="small text-muted mb-1">
                           <i className="las la-hospital me-1" />
                           {pkg.hospitalName}
+                        </p>
+                      )}
+                      {pkg.branchNames && pkg.branchNames.length > 0 && (
+                        <p className="small text-muted mb-1">
+                          <i className="las la-code-branch me-1" />
+                          {pkg.branchNames.slice(0, 3).join(", ")}
+                        </p>
+                      )}
+                      {pkg.hospitalLocation && (
+                        <p className="small text-muted mb-2">
+                          <i className="las la-map-marker me-1" />
+                          {pkg.hospitalLocation}
                         </p>
                       )}
                     </div>
