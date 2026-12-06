@@ -54,18 +54,23 @@ export function PortalLoginRegisterClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ credentials, password, redirect: redirectTo }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(json?.message?.error?.[0] || "Login failed.");
+        toast.error(json?.message?.error?.[0] || t("Login failed. Please try again."));
         return;
       }
       if (json?.data?.emailSent === false) {
-        toast.warning(json?.message?.success?.[0] || "Please verify your email address.");
+        toast.warning(json?.message?.success?.[0] || t("Please verify your email address."));
       } else {
-        toast.success(json?.message?.success?.[0] || "Login successful!");
+        toast.success(json?.message?.success?.[0] || t("Login successful!"));
       }
-      router.push(json?.data?.redirect || (portal === "hospital" ? "/hospitals/dashboard" : "/user/dashboard"));
+      const nextDest =
+        json?.data?.redirect ||
+        (portal === "hospital" ? "/hospitals/dashboard" : "/user/dashboard");
+      router.push(nextDest);
       router.refresh();
+    } catch {
+      toast.error(t("Network error. Please check your connection and try again."));
     } finally {
       setLoading(false);
     }
@@ -88,18 +93,23 @@ export function PortalLoginRegisterClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(json?.message?.error?.[0] || "Registration failed.");
+        toast.error(json?.message?.error?.[0] || t("Registration failed. Please try again."));
         return;
       }
       if (json?.data?.emailSent === false) {
-        toast.warning(json?.message?.success?.[0] || "Registration successful! Please click Resend Code.");
+        toast.warning(json?.message?.success?.[0] || t("Registration successful! Please click Resend Code."));
       } else {
-        toast.success(json?.message?.success?.[0] || "Registration successful!");
+        toast.success(json?.message?.success?.[0] || t("Registration successful!"));
       }
-      router.push(json?.data?.redirect || (portal === "hospital" ? "/hospitals/dashboard" : "/user/dashboard"));
+      const nextDest =
+        json?.data?.redirect ||
+        (portal === "hospital" ? "/hospitals/dashboard" : "/user/dashboard");
+      router.push(nextDest);
       router.refresh();
+    } catch {
+      toast.error(t("Network error. Please check your connection and try again."));
     } finally {
       setLoading(false);
     }
@@ -398,7 +408,7 @@ export function PortalForgotResetClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         toast.error(json?.message?.error?.[0] || t("Action failed."));
         if (json?.data?.expired) {
@@ -412,6 +422,8 @@ export function PortalForgotResetClient({
         router.push(json.data.redirect);
         router.refresh();
       }
+    } catch {
+      toast.error(t("Network error. Please check your connection and try again."));
     } finally {
       setLoading(false);
     }

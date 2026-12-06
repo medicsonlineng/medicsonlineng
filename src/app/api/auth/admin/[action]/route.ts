@@ -69,6 +69,18 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ action: string }> }
 ) {
+  try {
+    return await handleAdminAuthPost(req, context);
+  } catch (err: unknown) {
+    console.error("[auth-admin-post-error]", err);
+    return apiError("Something went wrong. Please try again.", null, 500);
+  }
+}
+
+async function handleAdminAuthPost(
+  req: NextRequest,
+  context: { params: Promise<{ action: string }> }
+) {
   const { action } = await context.params;
   await connectDB();
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -102,8 +114,8 @@ export async function POST(
       admin_id: admin._id,
       type: NotificationConst.SIDE_NAV,
       message: notifMsg,
-    });
-    await broadcastAdminNotification({ message: notifMsg });
+    }).catch(() => {});
+    await broadcastAdminNotification({ message: notifMsg }).catch(() => {});
 
     await setSessionCookie("admin", {
       id: admin._id.toString(),

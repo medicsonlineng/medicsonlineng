@@ -50,7 +50,7 @@ export default function AdminAuthClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         toast.error(json?.message?.error?.[0] || "Authentication failed.");
         return;
@@ -60,6 +60,8 @@ export default function AdminAuthClient({
         router.push(json.data.redirect);
         router.refresh();
       }
+    } catch {
+      toast.error("Network error. Please check your connection and try again.");
     } finally {
       setLoading(false);
     }

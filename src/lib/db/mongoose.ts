@@ -21,8 +21,15 @@ const cached: MongooseCache = global._mongooseCache || {
 global._mongooseCache = cached;
 
 export async function connectDB(): Promise<typeof mongoose> {
-  if (cached.conn) {
+  if (cached.conn && mongoose.connection.readyState === 1) {
     return cached.conn;
+  }
+  if (
+    mongoose.connection.readyState === 0 ||
+    mongoose.connection.readyState === 3
+  ) {
+    cached.conn = null;
+    cached.promise = null;
   }
   if (!cached.promise) {
     cached.promise = mongoose.connect(getMongoUri(), {
@@ -38,6 +45,7 @@ export async function connectDB(): Promise<typeof mongoose> {
     cached.conn = await cached.promise;
     return cached.conn;
   } catch (err) {
+    cached.conn = null;
     cached.promise = null;
     throw err;
   }

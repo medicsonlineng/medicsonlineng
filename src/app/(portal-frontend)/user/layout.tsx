@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { Types } from "mongoose";
+import { connectDB } from "@/lib/db/mongoose";
 import { getAuthenticatedUser } from "@/lib/auth/helpers";
 import { issueUserEmailVerification } from "@/lib/auth/email-verification";
 import { getSession } from "@/lib/auth/session";
@@ -18,8 +20,11 @@ const USER_NAV = [
   { href: "/user/security/google-2fa", label: "Google 2FA", icon: "las la-shield-alt" },
 ];
 
-function formatRelativeTime(dt: Date | string): string {
-  const secs = Math.max(1, Math.floor((Date.now() - new Date(dt).getTime()) / 1000));
+function formatRelativeTime(dt?: Date | string | null): string {
+  if (!dt) return "Just now";
+  const ts = new Date(dt).getTime();
+  if (Number.isNaN(ts)) return "Just now";
+  const secs = Math.max(1, Math.floor((Date.now() - ts) / 1000));
   if (secs < 60) return `${secs}s ago`;
   if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
   if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`;
@@ -32,8 +37,9 @@ export default async function UserPortalLayout({
   children: React.ReactNode;
 }) {
   const session = await getSession("user");
-  if (!session) redirect("/login");
+  if (!session || !Types.ObjectId.isValid(session.id)) redirect("/login");
 
+  await connectDB();
   const [user, settings, notifs] = await Promise.all([
     getAuthenticatedUser(undefined, { allowUnverified2FA: true }),
     getBasicSettings(),

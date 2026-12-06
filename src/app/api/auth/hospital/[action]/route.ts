@@ -88,6 +88,7 @@ export async function GET(
     if (!hospital.email_verified) {
       return apiError("Please verify your hospital email address first.", { code: "EMAIL_UNVERIFIED" }, 403);
     }
+    await connectDB();
     const setupKyc = await SetupKyc.findOne({ slug: "hospital" }).lean();
     return apiSuccess("KYC info loaded", {
       kyc_verified: hospital.kyc_verified,
@@ -99,6 +100,22 @@ export async function GET(
 }
 
 export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ action: string }> }
+) {
+  try {
+    return await handleHospitalAuthPost(req, context);
+  } catch (err: unknown) {
+    const code = (err as { code?: number })?.code;
+    if (code === 11000) {
+      return apiError("A hospital account with these details already exists.", null, 422);
+    }
+    console.error("[auth-hospital-post-error]", err);
+    return apiError("Something went wrong. Please try again.", null, 500);
+  }
+}
+
+async function handleHospitalAuthPost(
   req: NextRequest,
   context: { params: Promise<{ action: string }> }
 ) {
@@ -255,21 +272,20 @@ export async function POST(
         : GlobalConst.VERIFIED,
     });
 
-    // Create default HospitalWallet(s) and HospitalOfflineWallet
+    // Create default HospitalWallet(s) and HospitalOfflineWallet idempotently
     const activeCurrencies = await Currency.find({ status: true }).lean();
     for (const cur of activeCurrencies) {
-      await HospitalWallet.create({
-        hospital_id: hospital._id,
-        currency_id: cur._id,
-        balance: 0,
-        status: true,
-      });
+      await HospitalWallet.updateOne(
+        { hospital_id: hospital._id, currency_id: cur._id },
+        { $setOnInsert: { hospital_id: hospital._id, currency_id: cur._id, balance: 0, status: true } },
+        { upsert: true }
+      );
     }
-    await HospitalOfflineWallet.create({
-      hospital_id: hospital._id,
-      balance: 0,
-      status: true,
-    });
+    await HospitalOfflineWallet.updateOne(
+      { hospital_id: hospital._id },
+      { $setOnInsert: { hospital_id: hospital._id, balance: 0, status: true } },
+      { upsert: true }
+    );
     revalidateTag("catalog-data");
 
     await recordLoginLog("hospital", hospital._id.toString(), req);
@@ -281,8 +297,8 @@ export async function POST(
     await AdminNotification.create({
       type: NotificationConst.SIDE_NAV,
       message: notifMsg,
-    });
-    await broadcastAdminNotification({ message: notifMsg });
+    }).catch(() => {});
+    await broadcastAdminNotification({ message: notifMsg }).catch(() => {});
 
     await setSessionCookie("hospital", {
       id: hospital._id.toString(),

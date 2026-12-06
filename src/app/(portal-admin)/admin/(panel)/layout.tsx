@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Types } from "mongoose";
 import { connectDB } from "@/lib/db/mongoose";
 import {
   AdminNotification,
@@ -22,7 +23,7 @@ export default async function AdminPanelLayout({
   children: React.ReactNode;
 }) {
   const session = await getSession("admin");
-  if (!session) redirect("/admin/login");
+  if (!session || !Types.ObjectId.isValid(session.id)) redirect("/admin/login");
 
   await connectDB();
   const [admin, settings, pendingTickets, notifications, dbLangs] = await Promise.all([

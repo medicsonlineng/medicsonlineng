@@ -83,6 +83,22 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ action: string }> }
 ) {
+  try {
+    return await handleUserAuthPost(req, context);
+  } catch (err: unknown) {
+    const code = (err as { code?: number })?.code;
+    if (code === 11000) {
+      return apiError("An account with these details already exists.", null, 422);
+    }
+    console.error("[auth-user-post-error]", err);
+    return apiError("Something went wrong. Please try again.", null, 500);
+  }
+}
+
+async function handleUserAuthPost(
+  req: NextRequest,
+  context: { params: Promise<{ action: string }> }
+) {
   const { action } = await context.params;
   await connectDB();
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -202,8 +218,8 @@ export async function POST(
     await AdminNotification.create({
       type: NotificationConst.SIDE_NAV,
       message: notifMsg,
-    });
-    await broadcastAdminNotification({ message: notifMsg });
+    }).catch(() => {});
+    await broadcastAdminNotification({ message: notifMsg }).catch(() => {});
 
     await setSessionCookie("user", {
       id: user._id.toString(),

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { Types } from "mongoose";
+import { connectDB } from "@/lib/db/mongoose";
 import { getAuthenticatedHospital } from "@/lib/auth/helpers";
 import { issueHospitalEmailVerification } from "@/lib/auth/email-verification";
 import { getSession } from "@/lib/auth/session";
@@ -37,8 +39,11 @@ const HOSPITAL_NAV = [
   { href: "/hospitals/security/google-2fa", label: "2FA", icon: "las la-shield-alt" },
 ];
 
-function formatRelativeTime(dt: Date | string): string {
-  const secs = Math.max(1, Math.floor((Date.now() - new Date(dt).getTime()) / 1000));
+function formatRelativeTime(dt?: Date | string | null): string {
+  if (!dt) return "Just now";
+  const ts = new Date(dt).getTime();
+  if (Number.isNaN(ts)) return "Just now";
+  const secs = Math.max(1, Math.floor((Date.now() - ts) / 1000));
   if (secs < 60) return `${secs}s ago`;
   if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
   if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`;
@@ -51,8 +56,9 @@ export default async function HospitalPortalLayout({
   children: React.ReactNode;
 }) {
   const session = await getSession("hospital");
-  if (!session) redirect("/hospitals/login");
+  if (!session || !Types.ObjectId.isValid(session.id)) redirect("/hospitals/login");
 
+  await connectDB();
   const [hospital, settings, defCur, recentBookings, recentServices] = await Promise.all([
     getAuthenticatedHospital(undefined, { allowUnverified2FA: true }),
     getBasicSettings(),

@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import { cache } from "react";
+import { Types } from "mongoose";
 import * as OTPAuth from "otpauth";
 import QRCode from "qrcode";
 import { UAParser } from "ua-parser-js";
@@ -212,7 +213,7 @@ export async function recordLoginLog(
 const getCachedSsrUser = cache(
   async (allowUnverified2FA: boolean): Promise<IUser | null> => {
     const session = await getSession("user");
-    if (!session) return null;
+    if (!session || !Types.ObjectId.isValid(session.id)) return null;
     await connectDB();
     const user = await User.findById(session.id);
     if (!user || !user.status || user.deleted_at) return null;
@@ -226,7 +227,7 @@ const getCachedSsrUser = cache(
 const getCachedSsrHospital = cache(
   async (allowUnverified2FA: boolean): Promise<IHospital | null> => {
     const session = await getSession("hospital");
-    if (!session) return null;
+    if (!session || !Types.ObjectId.isValid(session.id)) return null;
     await connectDB();
     const hospital = await Hospital.findById(session.id);
     if (!hospital || !hospital.status || hospital.deleted_at) return null;
@@ -244,7 +245,7 @@ const getCachedSsrHospital = cache(
 const getCachedSsrAdmin = cache(
   async (allowUnverified2FA: boolean): Promise<IAdmin | null> => {
     const session = await getSession("admin");
-    if (!session) return null;
+    if (!session || !Types.ObjectId.isValid(session.id)) return null;
     await connectDB();
     const admin = await Admin.findById(session.id);
     if (!admin || !admin.status) return null;
@@ -268,7 +269,7 @@ export async function getAuthenticatedUser(
     session = await verifyApiBearerToken(req, "user");
     isBearer = Boolean(session);
   }
-  if (!session) return null;
+  if (!session || !Types.ObjectId.isValid(session.id)) return null;
   await connectDB();
   const user = await User.findById(session.id);
   if (!user || !user.status || user.deleted_at) return null;
@@ -296,7 +297,7 @@ export async function getAuthenticatedHospital(
     session = await verifyApiBearerToken(req, "hospital");
     isBearer = Boolean(session);
   }
-  if (!session) return null;
+  if (!session || !Types.ObjectId.isValid(session.id)) return null;
   await connectDB();
   const hospital = await Hospital.findById(session.id);
   if (!hospital || !hospital.status || hospital.deleted_at) return null;
@@ -319,7 +320,7 @@ export async function getAuthenticatedAdmin(
     return getCachedSsrAdmin(Boolean(options?.allowUnverified2FA));
   }
   const session = await getSessionFromRequest(req, "admin");
-  if (!session) return null;
+  if (!session || !Types.ObjectId.isValid(session.id)) return null;
   await connectDB();
   const admin = await Admin.findById(session.id);
   if (!admin || !admin.status) return null;
