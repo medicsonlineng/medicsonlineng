@@ -13,11 +13,10 @@ import {
   Department,
   Doctor,
   DoctorBooking,
-  DoctorReview,
   DoctorSchedule,
-  FamilyMember,
   HealthPackage,
   Hospital,
+  HospitalAuthorization,
   HospitalOfflineWallet,
   HospitalPasswordReset,
   HospitalWallet,
@@ -32,11 +31,9 @@ import {
   Transaction,
   Translation,
   User,
-  UserAddress,
+  UserAuthorization,
   UserNotification,
   UserPasswordReset,
-  UserSupportChat,
-  UserSupportTicket,
   BookingTempData,
 } from "@/lib/models";
 import {
@@ -67,35 +64,20 @@ import {
   verifyHospitalEmailOtp,
   verifyUserEmailOtp,
 } from "@/lib/auth/email-verification";
-import { GlobalConst, PaymentGatewayConst, SupportTicketConst } from "@/lib/constants";
+import { GlobalConst, PaymentGatewayConst } from "@/lib/constants";
 import {
   calculateBookingCharges,
   calculateDoctorBookingCharges,
   calculateMoneyOutCharges,
   finalizeOnlineDoctorBooking,
-  getHospitalCashCommissionSummary,
   getTransactionDoctorSetting,
   getTransactionSettingBySlug,
-  initiateCommissionSettlementPayment,
   initiateOnlineBookingPayment,
-  isSupportedOnlineCheckoutGateway,
-  settleCashCommissionFromWallet,
 } from "@/lib/payments";
-import {
-  evaluateCouponCode,
-  recomputeDoctorRating,
-  recordCouponRedemption,
-} from "@/lib/booking/engagement";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { renderOtpEmailHtml, renderWelcomeEmailHtml, sendEmail } from "@/lib/mail/mailer";
 import { processDynamicFormSubmission } from "@/lib/validators/dynamic-fields";
-import { getPublicAssetUrl, uploadFileToStorage } from "@/lib/storage/r2";
-import {
-  broadcastHospitalNotification,
-  broadcastSupportMessage,
-  broadcastUserNotification,
-  notifyAdminEvent,
-} from "@/lib/realtime/pusher";
+import { uploadFileToStorage } from "@/lib/storage/r2";
 
 async function getHospitalDefaultWalletV1(hospitalId: unknown) {
   const defCur = await getDefaultCurrency();
@@ -249,104 +231,6 @@ async function handleV1(
       .populate("category_ids", "name numeric_id")
       .lean();
     return apiSuccess("Investigations fetched.", { investigations });
-  }
-  if (route === "frontend/hospitals" && method === "GET") {
-    const [hospitals, branchCounts, doctorCounts, packageCounts] = await Promise.all([
-      Hospital.find({ status: true, deleted_at: null })
-        .select("hospital_name username email mobile full_mobile image address kyc_verified")
-        .sort({ createdAt: -1 })
-        .lean(),
-      Branch.aggregate([{ $match: { status: true } }, { $group: { _id: "$hospital_id", count: { $sum: 1 } } }]),
-      Doctor.aggregate([{ $match: { status: 1 } }, { $group: { _id: "$hospital_id", count: { $sum: 1 } } }]),
-      HealthPackage.aggregate([{ $match: { status: true } }, { $group: { _id: "$hospital_id", count: { $sum: 1 } } }]),
-    ]);
-    const bMap = new Map(branchCounts.map((x) => [String(x._id), x.count]));
-    const dMap = new Map(doctorCounts.map((x) => [String(x._id), x.count]));
-    const pMap = new Map(packageCounts.map((x) => [String(x._id), x.count]));
-    const enriched = hospitals.map((h) => ({
-      ...h,
-      image_url: getPublicAssetUrl(h.image, "hospital-profile"),
-      branch_count: bMap.get(h._id.toString()) || 0,
-      doctor_count: dMap.get(h._id.toString()) || 0,
-      package_count: pMap.get(h._id.toString()) || 0,
-    }));
-    return apiSuccess("Hospitals fetched.", { hospitals: enriched });
-  }
-  if (route.startsWith("frontend/hospitals/") && method === "GET") {
-    const key = route.slice("frontend/hospitals/".length);
-    const hospital = await Hospital.findOne({
-      $or: [{ username: key }, ...(key.length === 24 ? [{ _id: key }] : [])],
-      status: true,
-      deleted_at: null,
-    })
-      .select("hospital_name username email mobile full_mobile image address kyc_verified")
-      .lean();
-    if (!hospital) return apiError("Hospital not found.", null, 404);
-    const [branches, departments, doctors, investigations, packages] = await Promise.all([
-      Branch.find({ hospital_id: hospital._id, status: true }).populate("department_ids", "name").lean(),
-      Department.find({ hospital_id: hospital._id, status: true }).lean(),
-      Doctor.find({ hospital_id: hospital._id, status: 1 })
-        .populate("branch_id", "name")
-        .populate("department_id", "name")
-        .lean(),
-      Investigation.find({ hospital_id: hospital._id, status: true }).populate("category_ids", "name numeric_id").lean(),
-      HealthPackage.find({ hospital_id: hospital._id, status: true }).lean(),
-    ]);
-    return apiSuccess("Hospital details fetched.", {
-      hospital: { ...hospital, image_url: getPublicAssetUrl(hospital.image, "hospital-profile") },
-      branches,
-      departments,
-      doctors: doctors.map((d) => ({ ...d, image_url: getPublicAssetUrl(d.image, "doctor") })),
-      investigations,
-      packages,
-    });
-  }
-  if (route === "frontend/branches" && method === "GET") {
-    const branches = await Branch.find({ status: true })
-      .populate("hospital_id", "hospital_name username address")
-      .populate("department_ids", "name")
-      .sort({ createdAt: -1 })
-      .lean();
-    return apiSuccess("Branches fetched.", { branches });
-  }
-  if (route === "frontend/health-packages" && method === "GET") {
-    const hospitalId = req.nextUrl.searchParams.get("hospital_id");
-    const filter: Record<string, unknown> = { status: true };
-    if (hospitalId) filter.hospital_id = hospitalId;
-    const packages = await HealthPackage.find(filter)
-      .populate("hospital_id", "hospital_name username")
-      .sort({ createdAt: -1 })
-      .lean();
-    return apiSuccess("Health packages fetched.", { packages });
-  }
-  if (route.startsWith("frontend/doctors/") && method === "GET") {
-    const slugKey = route.slice("frontend/doctors/".length);
-    const doctor = await Doctor.findOne({ slug: slugKey, status: 1 })
-      .populate("hospital_id", "hospital_name username address")
-      .populate("branch_id", "name")
-      .populate("department_id", "name")
-      .lean();
-    if (!doctor) return apiError("Doctor not found.", null, 404);
-    const [schedules, reviews] = await Promise.all([
-      DoctorSchedule.find({ doctor_id: doctor._id, status: true }).lean(),
-      DoctorReview.find({ doctor_id: doctor._id, status: true })
-        .populate("user_id", "firstname lastname image")
-        .sort({ createdAt: -1 })
-        .limit(30)
-        .lean(),
-    ]);
-    return apiSuccess("Doctor details fetched.", {
-      doctor: { ...doctor, image_url: getPublicAssetUrl(doctor.image, "doctor") },
-      schedules,
-      reviews: reviews.map((r) => {
-        const u = r.user_id as { firstname?: string; lastname?: string; image?: string } | null;
-        return {
-          ...r,
-          reviewer_name: u ? `${u.firstname || ""} ${u.lastname || ""}`.trim() : "Patient",
-          reviewer_avatar: getPublicAssetUrl(u?.image, "user-profile"),
-        };
-      }),
-    });
   }
 
   // =========================================================================
@@ -702,18 +586,6 @@ async function handleV1(
     const user = await getAuthenticatedUser(req);
     if (!user) return apiError("Unauthenticated.", null, 401);
 
-    const allowUnverifiedUserV1 =
-      route.startsWith("authorize/mail/") ||
-      route === "user/logout" ||
-      route === "user/profile/info";
-    if (!user.email_verified && !allowUnverifiedUserV1) {
-      return apiError(
-        "Please verify your email address to continue.",
-        { code: "EMAIL_UNVERIFIED" },
-        403
-      );
-    }
-
     if (route === "authorize/mail/verify/code" && method === "POST") {
       const result = await verifyUserEmailOtp({
         user,
@@ -890,18 +762,11 @@ async function handleV1(
       return apiSuccess("Notifications loaded.", { notifications });
     }
     if (route === "user/doctor/booking" && method === "GET") {
-      const raw = await DoctorBooking.find({ user_id: user._id })
-        .populate("doctor_id", "name slug image specialty fees avg_rating contact address")
-        .populate("hospital_id", "hospital_name")
+      const bookings = await DoctorBooking.find({ user_id: user._id })
+        .populate("doctor_id", "name image specialty fees")
         .populate("schedule_id", "from_time to_time day")
         .sort({ createdAt: -1 })
         .lean();
-      const bookings = raw.map((b) => ({
-        ...b,
-        prescription_url: b.prescription?.file
-          ? `/api/files/signed?key=${encodeURIComponent(b.prescription.file)}`
-          : null,
-      }));
       return apiSuccess("Doctor bookings fetched.", { bookings });
     }
     if (route === "user/service/booking" && method === "GET") {
@@ -910,19 +775,6 @@ async function handleV1(
         .sort({ createdAt: -1 })
         .lean();
       return apiSuccess("Service bookings fetched.", { bookings });
-    }
-    if (route === "user/coupons/apply" && method === "POST") {
-      const scope = (
-        body.scope === "home-service" || body.scope === "health-package" ? body.scope : "doctor"
-      ) as "doctor" | "home-service" | "health-package";
-      const result = await evaluateCouponCode({
-        rawCode: body.code,
-        subtotal: Number(body.subtotal || 0),
-        totalCharge: Number(body.total_charge || 0),
-        scope,
-      });
-      if (!result.valid) return apiError(result.error || "Invalid coupon.", null, 400);
-      return apiSuccess("Coupon applied!", result);
     }
     if (route === "user/doctor/booking/checkout" && method === "POST") {
       // Fixed legacy API bug: check < schedule.max_client instead of > 0!
@@ -938,21 +790,6 @@ async function handleV1(
       if (count >= schedule.max_client) return apiError("Booking limit is over!", null, 400);
       const setting = await getTransactionDoctorSetting();
       const charges = calculateDoctorBookingCharges(doctor.fees, setting);
-      let couponCode: string | null = null;
-      let discountAmount = 0;
-      let payablePrice = charges.payablePrice;
-      if (body.coupon_code) {
-        const evalRes = await evaluateCouponCode({
-          rawCode: body.coupon_code,
-          subtotal: charges.price,
-          totalCharge: charges.totalCharge,
-          scope: "doctor",
-        });
-        if (!evalRes.valid) return apiError(evalRes.error || "Invalid coupon.", null, 422);
-        couponCode = evalRes.code || null;
-        discountAmount = evalRes.discountAmount;
-        payablePrice = evalRes.finalPayable;
-      }
       const tempUuid = uuidv4();
       const bookingSlug = slugify(String(body.name || user.firstname), { lower: true, strict: true });
       await BookingTempData.create({
@@ -961,21 +798,9 @@ async function handleV1(
         schedule_id: schedule._id,
         slug: bookingSlug,
         uuid: tempUuid,
-        data: {
-          ...body,
-          price: charges.price,
-          total_charge: charges.totalCharge,
-          coupon_code: couponCode,
-          discount_amount: discountAmount,
-          payable_price: payablePrice,
-          uuid: tempUuid,
-        },
+        data: { ...body, price: charges.price, total_charge: charges.totalCharge, payable_price: charges.payablePrice, uuid: tempUuid },
       });
-      return apiSuccess("Checkout created.", {
-        uuid: tempUuid,
-        slug: bookingSlug,
-        charges: { ...charges, coupon_code: couponCode, discount_amount: discountAmount, payablePrice },
-      });
+      return apiSuccess("Checkout created.", { uuid: tempUuid, slug: bookingSlug, charges });
     }
     if (route.startsWith("user/cash/payment/submit/") && method === "POST") {
       const idOrSlug = route.split("/").pop() || "";
@@ -1014,8 +839,6 @@ async function handleV1(
               uuid: uuidv4(),
               price: Number(d.price || 0),
               total_charge: Number(d.total_charge || 0),
-              coupon_code: d.coupon_code ? String(d.coupon_code) : null,
-              discount_amount: Number(d.discount_amount || 0),
               payable_price: Number(d.payable_price || 0),
               type: GlobalConst.CASH_PAYMENT,
               remark: GlobalConst.CASH_PAYMENT,
@@ -1029,7 +852,6 @@ async function handleV1(
       }).catch((err: unknown) => {
         throw err;
       });
-      await recordCouponRedemption(d.coupon_code ? String(d.coupon_code) : null);
       await UserNotification.create({
         user_id: user._id,
         message: {
@@ -1090,21 +912,6 @@ async function handleV1(
       );
       const setting = await getTransactionSettingBySlug("home-service");
       const charges = calculateBookingCharges(total, setting);
-      let couponCode: string | null = null;
-      let discountAmount = 0;
-      let payablePrice = charges.payablePrice;
-      if (body.coupon_code) {
-        const evalRes = await evaluateCouponCode({
-          rawCode: body.coupon_code,
-          subtotal: charges.price,
-          totalCharge: charges.totalCharge,
-          scope: "home-service",
-        });
-        if (!evalRes.valid) return apiError(evalRes.error || "Invalid coupon.", null, 422);
-        couponCode = evalRes.code || null;
-        discountAmount = evalRes.discountAmount;
-        payablePrice = evalRes.finalPayable;
-      }
       const tempUuid = uuidv4();
       const slug = slugify(String(body.name || user.firstname), { lower: true, strict: true }) || tempUuid;
       await BookingTempData.create({
@@ -1113,22 +920,18 @@ async function handleV1(
         uuid: tempUuid,
         data: {
           ...body,
-          booking_kind: "home-service",
-          booking_type: "home-service",
           hospital_id: hospId,
           investigation_ids: invIds,
           total_price: charges.price,
           price: charges.price,
           total_charge: charges.totalCharge,
-          coupon_code: couponCode,
-          discount_amount: discountAmount,
-          payable_price: payablePrice,
+          payable_price: charges.payablePrice,
         },
       });
       return apiSuccess("Service checkout initialized.", {
         uuid: tempUuid,
         total_price: charges.price,
-        charges: { ...charges, coupon_code: couponCode, discount_amount: discountAmount, payablePrice },
+        charges,
         investigations: invDocs,
       });
     }
@@ -1136,26 +939,10 @@ async function handleV1(
       const uuid = route.split("/").pop() || "";
       const temp = await BookingTempData.findOne({ user_id: user._id, uuid });
       if (!temp) return apiError("Service checkout session not found.", null, 404);
-      const paymentType = String(body.payment_type || body.payment_method || "cash").toLowerCase();
-      if (paymentType === "online" || body.gateway_currency) {
-        const gwAlias = String(body.gateway_currency || "");
-        if (!gwAlias) return apiError("Please select a payment gateway currency.", null, 422);
-        const res = await initiateOnlineBookingPayment({
-          bookingTempUuid: temp.uuid,
-          gatewayCurrencyAlias: gwAlias,
-          userId: user._id.toString(),
-          userEmail: user.email,
-          userName: `${user.firstname} ${user.lastname || ""}`.trim(),
-          source: "APP",
-          appOrigin: req.nextUrl.origin,
-        });
-        return apiSuccess("Online home service payment initialized.", res);
-      }
       const d = temp.data as Record<string, unknown>;
       const basePrice = Number(d.price ?? d.total_price ?? 0);
       const totalCharge = Number(d.total_charge || 0);
-      const discountAmount = Number(d.discount_amount || 0);
-      const payablePrice = Number(d.payable_price ?? Math.max(0, basePrice + totalCharge - discountAmount));
+      const payablePrice = Number(d.payable_price ?? basePrice + totalCharge);
       const created = await ServiceBooking.create({
         booking_type: "home-service",
         hospital_id: String(d.hospital_id),
@@ -1163,122 +950,20 @@ async function handleV1(
         booking_data: { data: d },
         trx_id: generateTrxId("SB", 8),
         date: String(d.date || ""),
+        time: String(d.time || ""),
+        shift: String(d.shift || "morning"),
         payment_method: GlobalConst.CASH_PAYMENT,
         slug: temp.slug,
         uuid: uuidv4(),
         type: GlobalConst.CASH_PAYMENT,
         price: basePrice,
         total_charge: totalCharge,
-        coupon_code: d.coupon_code ? String(d.coupon_code) : null,
-        discount_amount: discountAmount,
         payable_price: payablePrice,
         remark: GlobalConst.CASH_PAYMENT,
         status: PaymentGatewayConst.STATUS_PENDING,
       });
-      await recordCouponRedemption(d.coupon_code ? String(d.coupon_code) : null);
       await BookingTempData.deleteOne({ _id: temp._id });
       return apiSuccess("Home service booking confirmed!", { booking: created });
-    }
-    if (route === "user/health-package/checkout" && method === "POST") {
-      const pkg = await HealthPackage.findOne({
-        ...(body.package_uuid ? { uuid: String(body.package_uuid) } : { _id: String(body.package_id || "") }),
-        status: true,
-      }).lean();
-      if (!pkg) return apiError("Health package not found.", null, 404);
-      const price =
-        pkg.offer_price != null && Number(pkg.offer_price) > 0
-          ? Number(pkg.offer_price)
-          : Number(pkg.regular_price || 0);
-      const setting = await getTransactionSettingBySlug("health-package");
-      const charges = calculateBookingCharges(price, setting);
-      let couponCode: string | null = null;
-      let discountAmount = 0;
-      let payablePrice = charges.payablePrice;
-      if (body.coupon_code) {
-        const evalRes = await evaluateCouponCode({
-          rawCode: body.coupon_code,
-          subtotal: charges.price,
-          totalCharge: charges.totalCharge,
-          scope: "health-package",
-        });
-        if (!evalRes.valid) return apiError(evalRes.error || "Invalid coupon.", null, 422);
-        couponCode = evalRes.code || null;
-        discountAmount = evalRes.discountAmount;
-        payablePrice = evalRes.finalPayable;
-      }
-      const tempUuid = uuidv4();
-      const slug = slugify(String(body.name || user.firstname), { lower: true, strict: true }) || tempUuid;
-      await BookingTempData.create({
-        user_id: user._id,
-        slug,
-        uuid: tempUuid,
-        data: {
-          ...body,
-          booking_kind: "health-package",
-          booking_type: "health-package",
-          health_package_id: pkg._id.toString(),
-          package_name: pkg.name,
-          hospital_id: pkg.hospital_id.toString(),
-          price: charges.price,
-          total_charge: charges.totalCharge,
-          coupon_code: couponCode,
-          discount_amount: discountAmount,
-          payable_price: payablePrice,
-        },
-      });
-      return apiSuccess("Health package checkout initialized.", {
-        uuid: tempUuid,
-        package: pkg,
-        charges: { ...charges, coupon_code: couponCode, discount_amount: discountAmount, payablePrice },
-      });
-    }
-    if (route.startsWith("user/health-package/confirm/") && method === "POST") {
-      const uuid = route.split("/").pop() || "";
-      const temp = await BookingTempData.findOne({ user_id: user._id, uuid });
-      if (!temp) return apiError("Package checkout session not found.", null, 404);
-      const paymentType = String(body.payment_type || body.payment_method || "cash").toLowerCase();
-      if (paymentType === "online" || body.gateway_currency) {
-        const gwAlias = String(body.gateway_currency || "");
-        if (!gwAlias) return apiError("Please select a payment gateway currency.", null, 422);
-        const res = await initiateOnlineBookingPayment({
-          bookingTempUuid: temp.uuid,
-          gatewayCurrencyAlias: gwAlias,
-          userId: user._id.toString(),
-          userEmail: user.email,
-          userName: `${user.firstname} ${user.lastname || ""}`.trim(),
-          source: "APP",
-          appOrigin: req.nextUrl.origin,
-        });
-        return apiSuccess("Online health package payment initialized.", res);
-      }
-      const d = temp.data as Record<string, unknown>;
-      const basePrice = Number(d.price || 0);
-      const totalCharge = Number(d.total_charge || 0);
-      const discountAmount = Number(d.discount_amount || 0);
-      const payablePrice = Number(d.payable_price ?? Math.max(0, basePrice + totalCharge - discountAmount));
-      const created = await ServiceBooking.create({
-        booking_type: "health-package",
-        health_package_id: d.health_package_id ? String(d.health_package_id) : null,
-        hospital_id: String(d.hospital_id),
-        user_id: user._id,
-        booking_data: { data: d },
-        trx_id: generateTrxId("HP", 8),
-        date: String(d.date || ""),
-        payment_method: GlobalConst.CASH_PAYMENT,
-        slug: temp.slug,
-        uuid: uuidv4(),
-        type: GlobalConst.CASH_PAYMENT,
-        price: basePrice,
-        total_charge: totalCharge,
-        coupon_code: d.coupon_code ? String(d.coupon_code) : null,
-        discount_amount: discountAmount,
-        payable_price: payablePrice,
-        remark: GlobalConst.CASH_PAYMENT,
-        status: PaymentGatewayConst.STATUS_PENDING,
-      });
-      await recordCouponRedemption(d.coupon_code ? String(d.coupon_code) : null);
-      await BookingTempData.deleteOne({ _id: temp._id });
-      return apiSuccess("Health package booking confirmed!", { booking: created });
     }
     if (route === "user/payment-gateway/additional-fields" && method === "GET") {
       const [gateways, currencies] = await Promise.all([
@@ -1306,299 +991,22 @@ async function handleV1(
     }
     if (route.startsWith("user/transaction/booking/details/") && method === "GET") {
       const key = route.split("/").pop() || "";
-      const docBooking = await DoctorBooking.findOne({
-        user_id: user._id,
-        $or: [{ slug: key }, { uuid: key }, { trx_id: key }],
-      })
-        .populate("doctor_id", "name slug specialty fees contact address image")
-        .populate("hospital_id", "hospital_name")
-        .populate("schedule_id", "from_time to_time day")
-        .lean();
-      if (docBooking) {
-        return apiSuccess("Booking details fetched.", {
-          booking: {
-            ...docBooking,
-            prescription_url: docBooking.prescription?.file
-              ? `/api/files/signed?key=${encodeURIComponent(docBooking.prescription.file)}`
-              : null,
-          },
-        });
-      }
-      const svcBooking = await ServiceBooking.findOne({
-        user_id: user._id,
-        $or: [{ slug: key }, { uuid: key }, { trx_id: key }],
-      })
-        .populate("hospital_id", "hospital_name")
-        .lean();
-      if (!svcBooking) return apiError("Booking not found.", null, 404);
-      return apiSuccess("Booking details fetched.", { booking: svcBooking });
+      const booking =
+        (await DoctorBooking.findOne({ user_id: user._id, $or: [{ slug: key }, { uuid: key }, { trx_id: key }] })
+          .populate("doctor_id", "name specialty fees")
+          .populate("schedule_id", "from_time to_time day")
+          .lean()) ||
+        (await ServiceBooking.findOne({ user_id: user._id, $or: [{ slug: key }, { uuid: key }, { trx_id: key }] })
+          .populate("hospital_id", "hospital_name")
+          .lean());
+      if (!booking) return apiError("Booking not found.", null, 404);
+      return apiSuccess("Booking details fetched.", { booking });
     }
     if (route === "user/transaction/log" && method === "GET") {
       const bookings = await DoctorBooking.find({ user_id: user._id })
         .sort({ createdAt: -1 })
         .lean();
       return apiSuccess("Transaction log fetched.", { transactions: bookings });
-    }
-    if (route.startsWith("user/bookings/") && route.endsWith("/cancel") && method === "POST") {
-      const parts = route.split("/");
-      const uuid = parts[2] || "";
-      const reason = String(body.reason || "Canceled by patient").trim().slice(0, 300);
-      const docBooking = await DoctorBooking.findOne({ user_id: user._id, uuid });
-      if (docBooking) {
-        if (docBooking.status !== PaymentGatewayConst.STATUS_PENDING) {
-          return apiError("Only pending bookings can be canceled.", null, 400);
-        }
-        docBooking.status = PaymentGatewayConst.STATUS_REJECTED;
-        docBooking.reject_reason = reason;
-        docBooking.canceled_by = "patient";
-        docBooking.canceled_at = new Date();
-        await docBooking.save();
-        if (docBooking.hospital_id) {
-          await broadcastHospitalNotification(docBooking.hospital_id.toString(), {
-            title: `Booking Canceled (#${docBooking.trx_id})`,
-            subtitle: reason,
-            href: "/hospitals/booking-request",
-          }).catch(() => {});
-        }
-        return apiSuccess("Booking canceled successfully.", { booking: docBooking });
-      }
-      const svcBooking = await ServiceBooking.findOne({ user_id: user._id, uuid });
-      if (!svcBooking) return apiError("Booking not found.", null, 404);
-      if (svcBooking.status !== PaymentGatewayConst.STATUS_PENDING) {
-        return apiError("Only pending bookings can be canceled.", null, 400);
-      }
-      svcBooking.status = PaymentGatewayConst.STATUS_REJECTED;
-      svcBooking.reject_reason = reason;
-      svcBooking.canceled_by = "patient";
-      svcBooking.canceled_at = new Date();
-      await svcBooking.save();
-      if (svcBooking.hospital_id) {
-        await broadcastHospitalNotification(svcBooking.hospital_id.toString(), {
-          title: `Service Booking Canceled (#${svcBooking.trx_id})`,
-          subtitle: reason,
-          href: "/hospitals/home-service-request",
-        }).catch(() => {});
-      }
-      return apiSuccess("Service booking canceled successfully.", { booking: svcBooking });
-    }
-    if (route === "user/reviews" && method === "GET") {
-      const reviews = await DoctorReview.find({ user_id: user._id })
-        .populate("doctor_id", "name slug specialty image")
-        .sort({ createdAt: -1 })
-        .lean();
-      return apiSuccess("Reviews fetched.", { reviews });
-    }
-    if (route === "user/reviews" && method === "POST") {
-      const bookingId = String(body.booking_id || "");
-      const rating = Math.round(Number(body.rating || 0));
-      const comment = String(body.comment || "").trim().slice(0, 1500);
-      const recommend = body.recommend !== false;
-      if (rating < 1 || rating > 5) return apiError("Rating must be between 1 and 5.", null, 422);
-      const booking = bookingId
-        ? await DoctorBooking.findOne({ user_id: user._id, $or: [{ _id: bookingId.length === 24 ? bookingId : undefined }, { uuid: bookingId }] })
-        : null;
-      const doctorId = booking ? booking.doctor_id : body.doctor_id ? String(body.doctor_id) : null;
-      if (!doctorId) return apiError("Doctor or booking reference is required.", null, 422);
-      if (booking && booking.status !== PaymentGatewayConst.STATUS_SUCCESS) {
-        return apiError("You can only review completed appointments.", null, 400);
-      }
-      const doctor = await Doctor.findById(doctorId);
-      if (!doctor) return apiError("Doctor not found.", null, 404);
-      if (booking && (await DoctorReview.exists({ user_id: user._id, booking_id: booking._id }))) {
-        return apiError("You have already submitted a review for this appointment.", null, 400);
-      }
-      const review = await DoctorReview.create({
-        user_id: user._id,
-        doctor_id: doctor._id,
-        hospital_id: doctor.hospital_id,
-        booking_id: booking?._id || null,
-        rating,
-        comment,
-        recommend,
-        status: true,
-      });
-      if (booking) {
-        booking.reviewed = true;
-        await booking.save();
-      }
-      const stats = await recomputeDoctorRating(doctor._id);
-      return apiSuccess("Thank you! Your review has been submitted.", { review, ...stats });
-    }
-    if (route === "user/addresses" && method === "GET") {
-      const addresses = await UserAddress.find({ user_id: user._id })
-        .sort({ is_default: -1, createdAt: -1 })
-        .lean();
-      return apiSuccess("Addresses fetched.", { addresses });
-    }
-    if (route === "user/addresses" && method === "POST") {
-      const op = String(body.op || "create");
-      if (op === "delete") {
-        await UserAddress.deleteOne({ _id: String(body.id || ""), user_id: user._id });
-        return apiSuccess("Address deleted.");
-      }
-      if (op === "set-default") {
-        await UserAddress.updateMany({ user_id: user._id }, { $set: { is_default: false } });
-        await UserAddress.updateOne({ _id: String(body.id || ""), user_id: user._id }, { $set: { is_default: true } });
-        return apiSuccess("Default address updated.");
-      }
-      const payload = {
-        label: String(body.label || "Home").trim(),
-        name: String(body.name || `${user.firstname} ${user.lastname || ""}`.trim()).trim(),
-        phone: String(body.phone || user.full_mobile || user.mobile || "").trim(),
-        address1: String(body.address1 || "").trim(),
-        address2: String(body.address2 || "").trim(),
-        area: String(body.area || "").trim(),
-        lga: String(body.lga || "").trim(),
-        landmark: String(body.landmark || "").trim(),
-        city: String(body.city || "Lagos").trim(),
-        state: String(body.state || "Lagos").trim(),
-        postal_code: String(body.postal_code || "").trim(),
-        is_default: Boolean(body.is_default),
-      };
-      if (!payload.address1 || !payload.phone) {
-        return apiError("Address line 1 and phone number are required.", null, 422);
-      }
-      if (payload.is_default) {
-        await UserAddress.updateMany({ user_id: user._id }, { $set: { is_default: false } });
-      }
-      if (op === "update" && body.id) {
-        const updated = await UserAddress.findOneAndUpdate(
-          { _id: String(body.id), user_id: user._id },
-          { $set: payload },
-          { new: true }
-        );
-        if (!updated) return apiError("Address not found.", null, 404);
-        return apiSuccess("Address updated.", { address: updated });
-      }
-      const count = await UserAddress.countDocuments({ user_id: user._id });
-      const created = await UserAddress.create({
-        user_id: user._id,
-        ...payload,
-        is_default: count === 0 ? true : payload.is_default,
-      });
-      return apiSuccess("Address added.", { address: created });
-    }
-    if (route === "user/family-members" && method === "GET") {
-      const members = await FamilyMember.find({ user_id: user._id }).sort({ createdAt: -1 }).lean();
-      return apiSuccess("Family members fetched.", { members });
-    }
-    if (route === "user/family-members" && method === "POST") {
-      const op = String(body.op || "create");
-      if (op === "delete") {
-        await FamilyMember.deleteOne({ _id: String(body.id || ""), user_id: user._id });
-        return apiSuccess("Family member removed.");
-      }
-      const payload = {
-        name: String(body.name || "").trim(),
-        relationship: String(body.relationship || "Family").trim(),
-        gender: String(body.gender || "male").trim().toLowerCase(),
-        age: Number(body.age || 0),
-        age_type: String(body.age_type || "Year").trim(),
-        phone: String(body.phone || "").trim(),
-        blood_group: String(body.blood_group || "").trim(),
-        notes: String(body.notes || "").trim().slice(0, 500),
-      };
-      if (!payload.name || payload.age < 0 || payload.age > 150) {
-        return apiError("Valid member name and age are required.", null, 422);
-      }
-      if (op === "update" && body.id) {
-        const updated = await FamilyMember.findOneAndUpdate(
-          { _id: String(body.id), user_id: user._id },
-          { $set: payload },
-          { new: true }
-        );
-        if (!updated) return apiError("Family member not found.", null, 404);
-        return apiSuccess("Family member updated.", { member: updated });
-      }
-      const created = await FamilyMember.create({ user_id: user._id, ...payload });
-      return apiSuccess("Family member added.", { member: created });
-    }
-    if (route === "user/support-tickets" && method === "GET") {
-      const token = req.nextUrl.searchParams.get("token");
-      if (token) {
-        const ticket = await UserSupportTicket.findOne({ token, user_id: user._id }).lean();
-        if (!ticket) return apiError("Ticket not found.", null, 404);
-        const chats = await UserSupportChat.find({ user_support_ticket_id: ticket._id })
-          .sort({ createdAt: 1 })
-          .lean();
-        return apiSuccess("Ticket conversation loaded.", { ticket, chats });
-      }
-      const tickets = await UserSupportTicket.find({ user_id: user._id })
-        .sort({ updatedAt: -1 })
-        .lean();
-      return apiSuccess("Support tickets fetched.", { tickets });
-    }
-    if (route === "user/support-tickets" && method === "POST") {
-      let subject = String(body.subject || "").trim();
-      let desc = String(body.desc || body.message || "").trim();
-      const attachments = [];
-      const token = generateTrxId("ST", 8);
-      if (ct.includes("multipart/form-data")) {
-        const fd = await req.formData();
-        subject = String(fd.get("subject") || "").trim();
-        desc = String(fd.get("desc") || fd.get("message") || "").trim();
-        for (const f of fd.getAll("attachments")) {
-          if (f instanceof File && f.size > 0) {
-            const up = await uploadFileToStorage({
-              buffer: Buffer.from(await f.arrayBuffer()),
-              originalName: f.name,
-              mimeType: f.type,
-              category: "support-attachment",
-              subFolder: token,
-            });
-            attachments.push({
-              key: up.key,
-              attachment: up.filename,
-              original_name: up.originalName,
-              mime_type: up.contentType,
-              extension: up.extension,
-              size: up.size,
-            });
-          }
-        }
-      }
-      if (!subject || !desc) return apiError("Subject and message are required.", null, 422);
-      const ticket = await UserSupportTicket.create({
-        user_id: user._id,
-        token,
-        name: `${user.firstname} ${user.lastname || ""}`.trim(),
-        email: user.email,
-        subject,
-        desc,
-        status: SupportTicketConst.PENDING,
-        attachments,
-      });
-      await notifyAdminEvent({
-        type: "SUPPORT_TICKET",
-        kind: "ticket",
-        title: `New User Support Ticket (#${token})`,
-        subtitle: subject,
-        href: `/admin/support-ticket/${token}`,
-      }).catch(() => {});
-      return apiSuccess("Support ticket created.", { ticket });
-    }
-    if (route === "user/support-tickets/reply" && method === "POST") {
-      const token = String(body.token || "");
-      const message = String(body.message || "").trim();
-      if (!token || !message) return apiError("Token and message are required.", null, 422);
-      const ticket = await UserSupportTicket.findOne({ token, user_id: user._id });
-      if (!ticket) return apiError("Ticket not found.", null, 404);
-      if (ticket.status === SupportTicketConst.SOLVED) {
-        return apiError("This support ticket is already solved.", null, 400);
-      }
-      const chat = await UserSupportChat.create({
-        user_support_ticket_id: ticket._id,
-        sender: user._id,
-        sender_type: "USER",
-        message,
-        seen: false,
-      });
-      await broadcastSupportMessage(ticket.token, {
-        chat,
-        sender_type: "USER",
-        sender_image: getPublicAssetUrl(user.image, "user-profile"),
-      }).catch(() => {});
-      return apiSuccess("Message sent.", { chat });
     }
   }
 
@@ -1608,18 +1016,6 @@ async function handleV1(
   if (route.startsWith("hospitals/")) {
     const hospital = await getAuthenticatedHospital(req);
     if (!hospital) return apiError("Hospital authentication required.", null, 401);
-
-    const allowUnverifiedHospV1 =
-      route.startsWith("hospitals/email/") ||
-      route === "hospitals/logout" ||
-      route === "hospitals/profile";
-    if (!hospital.email_verified && !allowUnverifiedHospV1) {
-      return apiError(
-        "Please verify your hospital email address to continue.",
-        { code: "EMAIL_UNVERIFIED" },
-        403
-      );
-    }
 
     if (route === "hospitals/logout" && method === "POST") {
       return apiSuccess("Hospital logged out successfully.");
@@ -1877,110 +1273,50 @@ async function handleV1(
       // Fixed legacy bug: actually enforce Hospital KYC on API doctor creation!
       const kycErr = await requireHospitalKyc(hospital);
       if (kycErr) return kycErr;
-      let fields: Record<string, unknown> = body;
+      const fd = await req.formData();
       let imageKey = null;
-      if (ct.includes("multipart/form-data")) {
-        const fd = await req.formData();
-        const file = fd.get("image");
-        if (file instanceof File && file.size > 0) {
-          const up = await uploadFileToStorage({
-            buffer: Buffer.from(await file.arrayBuffer()),
-            originalName: file.name,
-            mimeType: file.type,
-            category: "doctor",
-          });
-          imageKey = up.key;
-        }
-        fields = {
-          branch_id: fd.get("branch_id"),
-          department_id: fd.get("department_id"),
-          name: fd.get("name"),
-          title: fd.get("title"),
-          qualification: fd.get("qualification"),
-          specialty: fd.get("specialty"),
-          designation: fd.get("designation"),
-          contact: fd.get("contact"),
-          address: fd.get("address"),
-          bio: fd.get("bio"),
-          off_days: fd.get("off_days"),
-          fees: fd.get("fees"),
-          schedules: fd.get("schedules"),
-        };
+      const file = fd.get("image");
+      if (file instanceof File && file.size > 0) {
+        const up = await uploadFileToStorage({
+          buffer: Buffer.from(await file.arrayBuffer()),
+          originalName: file.name,
+          mimeType: file.type,
+          category: "doctor",
+        });
+        imageKey = up.key;
       }
       const dr = await Doctor.create({
         hospital_id: hospital._id,
-        branch_id: String(fields.branch_id),
-        department_id: String(fields.department_id),
-        name: String(fields.name),
-        title: String(fields.title || ""),
-        qualification: String(fields.qualification || ""),
-        specialty: String(fields.specialty || ""),
-        designation: String(fields.designation || ""),
-        contact: String(fields.contact || ""),
-        address: String(fields.address || ""),
-        bio: String(fields.bio || ""),
-        off_days: String(fields.off_days || ""),
-        fees: Number(fields.fees || 0),
+        branch_id: String(fd.get("branch_id")),
+        department_id: String(fd.get("department_id")),
+        name: String(fd.get("name")),
+        title: String(fd.get("title") || ""),
+        qualification: String(fd.get("qualification") || ""),
+        specialty: String(fd.get("specialty") || ""),
+        designation: String(fd.get("designation") || ""),
+        contact: String(fd.get("contact") || ""),
+        fees: Number(fd.get("fees") || 0),
         image: imageKey,
         slug: uuidv4(),
         status: 1,
       });
-      const rawSchedules =
-        typeof fields.schedules === "string"
-          ? (() => { try { return JSON.parse(fields.schedules as string); } catch { return []; } })()
-          : Array.isArray(fields.schedules)
-          ? fields.schedules
-          : [];
-      if (Array.isArray(rawSchedules) && rawSchedules.length > 0) {
-        const rows = rawSchedules
-          .filter((s: Record<string, unknown>) => s && s.from_time && s.to_time)
-          .map((s: Record<string, unknown>) => ({
-            doctor_id: dr._id,
-            day: Number(s.day ?? 0),
-            from_time: String(s.from_time),
-            to_time: String(s.to_time),
-            max_client: Math.max(1, Number(s.max_client || 10)),
-            status: true,
-          }));
-        if (rows.length > 0) await DoctorSchedule.insertMany(rows);
-      }
       return apiSuccess("Doctor created.", { doctor: dr });
     }
     if (route === "hospitals/doctor/update" && method === "POST") {
       const kycErr = await requireHospitalKyc(hospital);
       if (kycErr) return kycErr;
-      const update: Record<string, unknown> = {
-        name: body.name,
-        title: body.title,
-        qualification: body.qualification,
-        specialty: body.specialty,
-        fees: Number(body.fees || 0),
-      };
-      if (body.designation !== undefined) update.designation = String(body.designation);
-      if (body.contact !== undefined) update.contact = String(body.contact);
-      if (body.address !== undefined) update.address = String(body.address);
-      if (body.bio !== undefined) update.bio = String(body.bio);
-      if (body.off_days !== undefined) update.off_days = String(body.off_days);
       const dr = await Doctor.findOneAndUpdate(
         { hospital_id: hospital._id, $or: [{ slug: String(body.slug || "") }, { _id: body.id }] },
-        update,
+        {
+          name: body.name,
+          title: body.title,
+          qualification: body.qualification,
+          specialty: body.specialty,
+          fees: Number(body.fees || 0),
+        },
         { new: true }
       );
       if (!dr) return apiError("Doctor not found.", null, 404);
-      if (Array.isArray(body.schedules)) {
-        await DoctorSchedule.deleteMany({ doctor_id: dr._id });
-        const rows = (body.schedules as Array<Record<string, unknown>>)
-          .filter((s) => s && s.from_time && s.to_time)
-          .map((s) => ({
-            doctor_id: dr._id,
-            day: Number(s.day ?? 0),
-            from_time: String(s.from_time),
-            to_time: String(s.to_time),
-            max_client: Math.max(1, Number(s.max_client || 10)),
-            status: true,
-          }));
-        if (rows.length > 0) await DoctorSchedule.insertMany(rows);
-      }
       return apiSuccess("Doctor updated.", { doctor: dr });
     }
     if (route === "hospitals/doctor/status/update" && method === "POST") {
@@ -2146,52 +1482,17 @@ async function handleV1(
       return apiSuccess("Service request updated.", { booking: updated });
     }
     if (route === "hospitals/booking/request/update" && method === "POST") {
-      let uuid = String(body.uuid || "");
-      let nextStatus = Number(body.status);
-      let rejectReason = body.reject_reason ? String(body.reject_reason) : undefined;
-      let prescriptionNote = body.prescription_note ? String(body.prescription_note).trim() : "";
-      let prescriptionFile: File | null = null;
-      if (ct.includes("multipart/form-data")) {
-        const fd = await req.formData();
-        uuid = String(fd.get("uuid") || "");
-        nextStatus = Number(fd.get("status") || 0);
-        rejectReason = fd.get("reject_reason") ? String(fd.get("reject_reason")) : undefined;
-        prescriptionNote = String(fd.get("prescription_note") || "").trim();
-        const f = fd.get("prescription");
-        if (f instanceof File && f.size > 0) prescriptionFile = f;
-      }
+      const nextStatus = Number(body.status);
+      // Fixed: accept status 4 (Canceled/Rejected) cleanly on Hospital API!
       if (![1, 2, 4].includes(nextStatus)) return apiError("Invalid status.", null, 422);
-      let uploadedKey: string | null = null;
-      let uploadedOrigName: string | null = null;
-      if (prescriptionFile) {
-        const up = await uploadFileToStorage({
-          buffer: Buffer.from(await prescriptionFile.arrayBuffer()),
-          originalName: prescriptionFile.name,
-          mimeType: prescriptionFile.type,
-          category: "prescription",
-          subFolder: hospital._id.toString(),
-        });
-        uploadedKey = up.key;
-        uploadedOrigName = up.originalName;
-      }
       const updated = await withTransaction(async (session) => {
         const b = await DoctorBooking.findOne({
-          uuid,
+          uuid: String(body.uuid || ""),
           hospital_id: hospital._id,
         }).session(session || null);
         if (!b) throw new Error("Booking not found.");
         const prev = b.status;
         b.status = nextStatus;
-        if (rejectReason) b.reject_reason = rejectReason;
-        if (uploadedKey || prescriptionNote) {
-          b.prescription = {
-            file: uploadedKey || b.prescription?.file || null,
-            original_name: uploadedOrigName || b.prescription?.original_name || null,
-            notes: prescriptionNote || b.prescription?.notes || null,
-            uploaded_by: hospital.hospital_name,
-            uploaded_at: new Date(),
-          };
-        }
         await b.save({ session });
         if (prev === 2 && nextStatus === 1 && b.payment_method === GlobalConst.CASH_PAYMENT) {
           await HospitalOfflineWallet.findOneAndUpdate(
@@ -2202,140 +1503,7 @@ async function handleV1(
         }
         return b;
       });
-      if (updated.user_id && (uploadedKey || prescriptionNote)) {
-        await broadcastUserNotification(updated.user_id.toString(), {
-          title: `Prescription Uploaded (#${updated.trx_id})`,
-          subtitle: `${hospital.hospital_name} shared a prescription/note.`,
-          href: "/user/my-booking",
-        }).catch(() => {});
-      }
       return apiSuccess("Booking updated.", { booking: updated });
-    }
-    if (route === "hospitals/cash-settlement" && method === "GET") {
-      const [{ wallet, defCur }, summary, gateways, gwCurrencies] = await Promise.all([
-        getHospitalDefaultWalletV1(hospital._id),
-        getHospitalCashCommissionSummary(hospital._id.toString()),
-        PaymentGateway.find({
-          type: PaymentGatewayConst.AUTOMATIC,
-          slug: PaymentGatewayConst.PAYMENTMETHOD,
-          status: true,
-        }).lean(),
-        PaymentGatewayCurrency.find().lean(),
-      ]);
-      const supportedGateways = gateways
-        .filter((g) => isSupportedOnlineCheckoutGateway(g.alias))
-        .map((gw) => ({
-          _id: gw._id,
-          name: gw.name,
-          alias: gw.alias,
-          currencies: gwCurrencies.filter((c) => c.payment_gateway_id.toString() === gw._id.toString()),
-        }));
-      return apiSuccess("Cash commission settlement loaded.", {
-        ...summary,
-        currency: defCur,
-        online_wallet_balance: Number(wallet?.balance || 0),
-        gateways: supportedGateways,
-      });
-    }
-    if (route === "hospitals/cash-settlement" && method === "POST") {
-      const kycErr = await requireHospitalKyc(hospital);
-      if (kycErr) return kycErr;
-      const mode = String(body.mode || "wallet");
-      const summary = await getHospitalCashCommissionSummary(hospital._id);
-      const amount =
-        body.amount != null && Number(body.amount) > 0
-          ? Number(body.amount)
-          : summary.availableToSettle;
-      if (mode === "online") {
-        const gwAlias = String(body.gateway_currency || "");
-        if (!gwAlias) return apiError("Please select a payment gateway currency.", null, 422);
-        const res = await initiateCommissionSettlementPayment({
-          hospitalId: hospital._id.toString(),
-          hospitalEmail: hospital.email,
-          hospitalName: hospital.hospital_name,
-          gatewayCurrencyAlias: gwAlias,
-          amount,
-          source: "APP",
-          appOrigin: req.nextUrl.origin,
-        });
-        return apiSuccess("Commission settlement checkout initialized.", res);
-      }
-      const res = await settleCashCommissionFromWallet({
-        hospitalId: hospital._id.toString(),
-        amount,
-        initiatedBy: "hospital",
-      });
-      return apiSuccess("Cash commission settled from online wallet!", res);
-    }
-    if (route === "hospitals/reviews" && method === "GET") {
-      const reviews = await DoctorReview.find({ hospital_id: hospital._id, status: true })
-        .populate("doctor_id", "name slug specialty avg_rating review_count")
-        .populate("user_id", "firstname lastname image")
-        .sort({ createdAt: -1 })
-        .lean();
-      return apiSuccess("Hospital doctor reviews fetched.", { reviews });
-    }
-    if (route === "hospitals/support-tickets" && method === "GET") {
-      const token = req.nextUrl.searchParams.get("token");
-      if (token) {
-        const ticket = await UserSupportTicket.findOne({ token, hospital_id: hospital._id }).lean();
-        if (!ticket) return apiError("Ticket not found.", null, 404);
-        const chats = await UserSupportChat.find({ user_support_ticket_id: ticket._id })
-          .sort({ createdAt: 1 })
-          .lean();
-        return apiSuccess("Ticket conversation loaded.", { ticket, chats });
-      }
-      const tickets = await UserSupportTicket.find({ hospital_id: hospital._id })
-        .sort({ updatedAt: -1 })
-        .lean();
-      return apiSuccess("Hospital support tickets fetched.", { tickets });
-    }
-    if (route === "hospitals/support-tickets" && method === "POST") {
-      const subject = String(body.subject || "").trim();
-      const desc = String(body.desc || body.message || "").trim();
-      if (!subject || !desc) return apiError("Subject and message are required.", null, 422);
-      const token = generateTrxId("ST", 8);
-      const ticket = await UserSupportTicket.create({
-        hospital_id: hospital._id,
-        token,
-        name: hospital.hospital_name,
-        email: hospital.email,
-        subject,
-        desc,
-        status: SupportTicketConst.PENDING,
-        attachments: [],
-      });
-      await notifyAdminEvent({
-        type: "SUPPORT_TICKET",
-        kind: "ticket",
-        title: `New Hospital Support Ticket (#${token})`,
-        subtitle: subject,
-        href: `/admin/support-ticket/${token}`,
-      }).catch(() => {});
-      return apiSuccess("Support ticket created.", { ticket });
-    }
-    if (route === "hospitals/support-tickets/reply" && method === "POST") {
-      const token = String(body.token || "");
-      const message = String(body.message || "").trim();
-      if (!token || !message) return apiError("Token and message are required.", null, 422);
-      const ticket = await UserSupportTicket.findOne({ token, hospital_id: hospital._id });
-      if (!ticket) return apiError("Ticket not found.", null, 404);
-      if (ticket.status === SupportTicketConst.SOLVED) {
-        return apiError("This support ticket is already solved.", null, 400);
-      }
-      const chat = await UserSupportChat.create({
-        user_support_ticket_id: ticket._id,
-        sender: hospital._id,
-        sender_type: "HOSPITAL",
-        message,
-        seen: false,
-      });
-      await broadcastSupportMessage(ticket.token, {
-        chat,
-        sender_type: "HOSPITAL",
-        sender_image: getPublicAssetUrl(hospital.image, "hospital-profile"),
-      }).catch(() => {});
-      return apiSuccess("Message sent.", { chat });
     }
     if (route === "hospitals/withdraw/wallet-gateways" && method === "GET") {
       const [{ wallet, defCur }, gateways, currencies] = await Promise.all([

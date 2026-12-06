@@ -309,7 +309,7 @@ const getCachedDoctorCatalog = unstable_cache(
         .populate({ path: "department_ids", match: { status: true }, select: "name" })
         .lean(),
       Doctor.find({ status: 1 })
-        .select("hospital_id branch_id department_id slug name title qualification specialty fees image avg_rating review_count")
+        .select("hospital_id branch_id department_id slug name title qualification specialty fees image")
         .populate("hospital_id", "hospital_name")
         .populate("branch_id", "name")
         .sort({ createdAt: -1 })
@@ -334,8 +334,6 @@ const getCachedDoctorCatalog = unstable_cache(
         qualification: d.qualification,
         specialty: d.specialty,
         fees: Number(d.fees || 0),
-        avg_rating: Number(d.avg_rating || 0),
-        review_count: Number(d.review_count || 0),
         hospital_id: (d.hospital_id as { _id?: unknown } | null)?._id?.toString() || "",
         branch_id: (d.branch_id as { _id?: unknown } | null)?._id?.toString() || "",
         department_id: d.department_id?.toString() || "",
@@ -345,7 +343,7 @@ const getCachedDoctorCatalog = unstable_cache(
       })),
     });
   },
-  ["public-doctor-catalog-v2"],
+  ["public-doctor-catalog-v1"],
   { tags: ["catalog-data"], revalidate: 120 }
 );
 
@@ -359,8 +357,6 @@ export const getPublicDoctorCatalog = cache(async () => {
       branches: [],
       doctors: DEFAULT_DOCTORS.map((d) => ({
         ...d,
-        avg_rating: 0,
-        review_count: 0,
         hospitalName: "Delta Medical",
         branchName: "Dhanmondi",
         imageUrl: getPublicAssetUrl(d.image, "doctor"),

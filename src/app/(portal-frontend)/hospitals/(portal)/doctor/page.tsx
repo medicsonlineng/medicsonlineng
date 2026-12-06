@@ -32,7 +32,6 @@ interface DoctorRow {
   floor_number: number;
   room_number: number;
   address: string;
-  bio?: string;
   fees: number;
   status: number;
   branch_id?: { _id: string; name: string };
@@ -82,7 +81,6 @@ export default function HospitalDoctorPage() {
   const [floorNumber, setFloorNumber] = useState(1);
   const [roomNumber, setRoomNumber] = useState(101);
   const [address, setAddress] = useState("");
-  const [bio, setBio] = useState("");
   const [fees, setFees] = useState(100);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string>("/backend/images/default/profile-default.webp");
@@ -148,7 +146,6 @@ export default function HospitalDoctorPage() {
     setFloorNumber(1);
     setRoomNumber(101);
     setAddress("");
-    setBio("");
     setFees(100);
     setImageFile(null);
     setImagePreview("/backend/images/default/profile-default.webp");
@@ -181,7 +178,6 @@ export default function HospitalDoctorPage() {
     setFloorNumber(d.floor_number || 1);
     setRoomNumber(d.room_number || 101);
     setAddress(d.address || "");
-    setBio(d.bio || "");
     setFees(Number(d.fees || 0));
     setImageFile(null);
     setImagePreview(d.image_url || "/backend/images/default/profile-default.webp");
@@ -261,7 +257,6 @@ export default function HospitalDoctorPage() {
       fd.append("title", title);
       fd.append("qualification", qualification);
       fd.append("specialty", specialty);
-      fd.append("bio", bio);
       fd.append("language", selectedLangs.length > 0 ? selectedLangs.join(", ") : "English");
       fd.append("designation", designation);
       fd.append("contact", contact);
@@ -547,19 +542,6 @@ export default function HospitalDoctorPage() {
                       </label>
                     ))}
                   </div>
-                </div>
-                <div className="col-xl-12 mb-3">
-                  <label className="form-label fw-semibold">
-                    {t("About Doctor / Biography")} <span className="text-muted small">({t("Optional")})</span>
-                  </label>
-                  <textarea
-                    className="form--control"
-                    rows={3}
-                    maxLength={2000}
-                    placeholder={t("Brief clinical background, experience, and areas of focus...")}
-                    value={bio}
-                    onChange={(e) => setBio(e.target.value)}
-                  />
                 </div>
               </div>
 

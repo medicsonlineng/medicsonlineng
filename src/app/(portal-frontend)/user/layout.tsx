@@ -15,8 +15,6 @@ const USER_NAV = [
   { href: "/user/my-booking", label: "Doctor Bookings", icon: "las la-user-clock" },
   { href: "/user/find-doctor", label: "Find Doctor", icon: "las la-user-md" },
   { href: "/user/service-booking", label: "Service Bookings", icon: "las la-briefcase-medical" },
-  { href: "/user/family-members", label: "Family Members", icon: "las la-users" },
-  { href: "/user/addresses", label: "My Addresses", icon: "las la-map-marked-alt" },
   { href: "/user/security/google-2fa", label: "Google 2FA", icon: "las la-shield-alt" },
 ];
 

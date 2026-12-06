@@ -6,4 +6,3 @@ export * from "./booking.model";
 export * from "./payment.model";
 export * from "./support.model";
 export * from "./cms.model";
-export * from "./engagement.model";

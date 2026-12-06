@@ -31,7 +31,6 @@ const HOSPITAL_NAV = [
   { href: "/hospitals/department", label: "Hospital Department", icon: "las la-building" },
   { href: "/hospitals/branch", label: "Hospital Branch", icon: "las la-code-branch" },
   { href: "/hospitals/doctor", label: "Manage Doctor", icon: "las la-user-md" },
-  { href: "/hospitals/reviews", label: "Patient Reviews", icon: "las la-star" },
   { href: "/hospitals/investigation", label: "Investigation", icon: "las la-vials" },
   { href: "/hospitals/health-package", label: "Health Package", icon: "las la-notes-medical" },
   { href: "/hospitals/authorize/kyc", label: "KYC Verification", icon: "las la-id-card" },

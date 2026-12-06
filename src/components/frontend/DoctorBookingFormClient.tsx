@@ -5,8 +5,6 @@ import { useRouter } from "next/navigation";
 import flatpickr from "flatpickr";
 import { toast } from "sonner";
 import { useI18n } from "@/components/shared/I18nContext";
-import PromoCouponField, { type AppliedCouponInfo } from "@/components/frontend/PromoCouponField";
-import { FamilyMemberQuickPicker, type QuickFamilyMember } from "@/components/frontend/QuickFillPickers";
 
 interface ScheduleItem {
   _id: string;
@@ -36,8 +34,6 @@ interface BookingFormProps {
   schedules: ScheduleItem[];
   existingBookings?: ExistingBookingItem[];
   userEmail: string;
-  userDefaults?: { name: string; phone?: string };
-  familyMembers?: QuickFamilyMember[];
   currencyCode: string;
 }
 
@@ -46,8 +42,6 @@ export default function DoctorBookingFormClient({
   schedules,
   existingBookings = [],
   userEmail,
-  userDefaults,
-  familyMembers = [],
   currencyCode,
 }: BookingFormProps) {
   const router = useRouter();
@@ -65,7 +59,6 @@ export default function DoctorBookingFormClient({
   const [availableSlots, setAvailableSlots] = useState<number | null>(null);
   const [visitType, setVisitType] = useState("New");
   const [message, setMessage] = useState("");
-  const [appliedCoupon, setAppliedCoupon] = useState<AppliedCouponInfo | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const selectScheduleSlot = async (matched: ScheduleItem, dateStr: string) => {
@@ -155,7 +148,6 @@ export default function DoctorBookingFormClient({
           date,
           visit_type: visitType,
           message,
-          coupon_code: appliedCoupon?.code || "",
         }),
       });
       const json = await res.json();
@@ -219,17 +211,6 @@ export default function DoctorBookingFormClient({
                     </h4>
                   </div>
                   <div className="shedule-area">
-                    <FamilyMemberQuickPicker
-                      members={familyMembers}
-                      selfProfile={userDefaults}
-                      onSelect={(m) => {
-                        setName(m.name);
-                        if (m.gender) setGender(m.gender);
-                        if (m.age) setAge(m.age);
-                        if (m.age_type) setAgeType(m.age_type);
-                        if (m.phone) setNumber(m.phone);
-                      }}
-                    />
                     <div className="row mb-10-none">
                       <div className="col-lg-6 col-md-6 mb-10">
                         <label>{t("Enter Name")}</label>
@@ -378,17 +359,6 @@ export default function DoctorBookingFormClient({
                           value={message}
                           onChange={(e) => setMessage(e.target.value)}
                           placeholder={t("Write Here...")}
-                        />
-                      </div>
-
-                      <div className="col-xl-12 col-lg-12 mb-10">
-                        <PromoCouponField
-                          scope="doctor"
-                          subtotal={doctor.fees}
-                          currencyCode={currencyCode}
-                          applied={appliedCoupon}
-                          onApply={setAppliedCoupon}
-                          onClear={() => setAppliedCoupon(null)}
                         />
                       </div>
                     </div>

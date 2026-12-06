@@ -16,14 +16,12 @@ import {
   BlogCategory,
   Branch,
   ContactRequest,
-  Coupon,
   CryptoAsset,
   CryptoTransaction,
   Currency,
   Department,
   Doctor,
   DoctorBooking,
-  DoctorReview,
   Extension,
   Hospital,
   HospitalLoginLog,
@@ -93,7 +91,6 @@ import {
   sendChunkedBeamsPush,
 } from "@/lib/realtime/pusher";
 import { getPublicAssetUrl, uploadFileToStorage } from "@/lib/storage/r2";
-import { recomputeDoctorRating } from "@/lib/booking/engagement";
 import {
   getPredefinedKeys,
   getTranslationsMap,
@@ -1237,21 +1234,6 @@ async function handleAdminGet(
       tickets,
       counts: { pending: pendingCount, active: activeCount, solved: solvedCount, all: allCount },
     });
-  }
-
-  if (resource === "coupons") {
-    const coupons = await Coupon.find().sort({ createdAt: -1 }).lean();
-    return apiSuccess("Coupons loaded", { coupons });
-  }
-
-  if (resource === "reviews") {
-    const reviews = await DoctorReview.find()
-      .populate("doctor_id", "name slug specialty avg_rating review_count")
-      .populate("hospital_id", "hospital_name")
-      .populate("user_id", "firstname lastname email")
-      .sort({ createdAt: -1 })
-      .lean();
-    return apiSuccess("Doctor reviews loaded", { reviews });
   }
 
   if (resource === "server-info") {
@@ -3500,104 +3482,6 @@ async function handleAdminPost(
       status: true,
     });
     return apiSuccess("Crypto wallet asset saved!");
-  }
-
-  if (resource === "coupons") {
-    const op = String(body.op || "create");
-    const id = String(body.id || "");
-    if (op === "status") {
-      const c = await Coupon.findById(id);
-      if (!c) return apiError("Coupon not found.", null, 404);
-      c.status = !c.status;
-      await c.save();
-      return apiSuccess("Coupon status updated.", { coupon: c });
-    }
-    if (op === "delete") {
-      const del = await Coupon.findByIdAndDelete(id);
-      if (!del) return apiError("Coupon not found.", null, 404);
-      return apiSuccess("Coupon deleted.");
-    }
-
-    const code = String(body.code || "").trim().toUpperCase().replace(/\s+/g, "");
-    const title = String(body.title || code).trim();
-    const type = body.type === "fixed" ? "fixed" : "percent";
-    const value = Number(body.value || 0);
-    const minAmount = Math.max(0, Number(body.min_amount || 0));
-    const maxDiscount =
-      body.max_discount !== "" && body.max_discount != null ? Number(body.max_discount) : null;
-    const maxUses = body.max_uses !== "" && body.max_uses != null ? Number(body.max_uses) : null;
-    const rawScope = String(body.applies_to || "all");
-    const appliesTo =
-      rawScope === "doctor" || rawScope === "home-service" || rawScope === "health-package"
-        ? rawScope
-        : "all";
-    const expiresAt = body.expires_at ? new Date(String(body.expires_at)) : null;
-
-    if (!code || code.length < 3 || !Number.isFinite(value) || value <= 0) {
-      return apiError("Valid promo code (min 3 chars) and positive discount value are required.", null, 422);
-    }
-    if (type === "percent" && value > 100) {
-      return apiError("Percentage discount cannot exceed 100%.", null, 422);
-    }
-
-    if (op === "update" && id) {
-      const dup = await Coupon.findOne({ code, _id: { $ne: id } });
-      if (dup) return apiError("Another coupon with this code already exists.", null, 422);
-      const updated = await Coupon.findByIdAndUpdate(
-        id,
-        {
-          code,
-          title,
-          type,
-          value,
-          min_amount: minAmount,
-          max_discount: maxDiscount,
-          max_uses: maxUses,
-          applies_to: appliesTo,
-          expires_at: expiresAt && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null,
-        },
-        { new: true }
-      );
-      if (!updated) return apiError("Coupon not found.", null, 404);
-      return apiSuccess("Coupon updated!", { coupon: updated });
-    }
-
-    const dup = await Coupon.findOne({ code });
-    if (dup) return apiError("A coupon with this code already exists.", null, 422);
-    const created = await Coupon.create({
-      code,
-      title,
-      type,
-      value,
-      min_amount: minAmount,
-      max_discount: maxDiscount,
-      max_uses: maxUses,
-      applies_to: appliesTo,
-      expires_at: expiresAt && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null,
-      status: true,
-    });
-    return apiSuccess("Promo coupon created!", { coupon: created });
-  }
-
-  if (resource === "reviews") {
-    const op = String(body.op || "status");
-    const id = String(body.id || "");
-    const review = await DoctorReview.findById(id);
-    if (!review) return apiError("Review not found.", null, 404);
-
-    if (op === "delete") {
-      const doctorId = review.doctor_id;
-      await DoctorReview.deleteOne({ _id: review._id });
-      await recomputeDoctorRating(doctorId);
-      revalidateTag("catalog-data");
-      return apiSuccess("Review deleted and doctor rating updated.");
-    }
-
-    review.status = !review.status;
-    await review.save();
-    await recomputeDoctorRating(review.doctor_id);
-    revalidateTag("catalog-data");
-    return apiSuccess(review.status ? "Review published." : "Review hidden.", { review });
   }
 
   return apiError("Unsupported admin POST resource.", null, 404);

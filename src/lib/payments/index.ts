@@ -31,7 +31,6 @@ import {
   broadcastUserNotification,
   notifyAdminEvent,
 } from "@/lib/realtime/pusher";
-import { recordCouponRedemption } from "@/lib/booking/engagement";
 
 export interface BookingChargeSetting {
   slug?: string;
@@ -761,8 +760,6 @@ export async function initiateOnlineBookingPayment(params: {
     price,
     total_charge: totalCharge,
     payable_price: payablePrice,
-    coupon_code: bData.coupon_code ? String(bData.coupon_code) : null,
-    discount_amount: Number(bData.discount_amount || 0),
     gateway_payable_price: gatewayPayable,
     source: params.source || "WEB",
   };
@@ -869,8 +866,6 @@ export async function finalizeOnlineBooking(params: {
             price: Number(td.price || 0),
             total_charge: Number(td.total_charge || 0),
             payable_price: Number(td.payable_price || td.price || 0),
-            coupon_code: td.coupon_code ? String(td.coupon_code) : bData.coupon_code ? String(bData.coupon_code) : null,
-            discount_amount: Number(td.discount_amount || bData.discount_amount || 0),
             gateway_payable_price: Number(td.gateway_payable_price || 0),
             payment_currency: String(td.gateway_currency_code || "NGN"),
             message: String(bData.message || ""),
@@ -911,9 +906,6 @@ export async function finalizeOnlineBooking(params: {
 
     const titleLabel =
       bookingKind === "health-package" ? "Health Package Order" : "Home Service Booking";
-    if (createdService.coupon_code) {
-      await recordCouponRedemption(createdService.coupon_code);
-    }
     const subjectLabel =
       bookingKind === "health-package"
         ? String(bData.package_name || hospitalName)
@@ -1013,8 +1005,6 @@ export async function finalizeOnlineBooking(params: {
           total_charge: Number(td.total_charge || 0),
           price: Number(td.price || 0),
           payable_price: Number(td.payable_price || 0),
-          coupon_code: td.coupon_code ? String(td.coupon_code) : bData.coupon_code ? String(bData.coupon_code) : null,
-          discount_amount: Number(td.discount_amount || bData.discount_amount || 0),
           gateway_payable_price: Number(td.gateway_payable_price || 0),
           message: String(bData.message || ""),
           type: GlobalConst.ONLINE_PAYMENT,
@@ -1053,10 +1043,6 @@ export async function finalizeOnlineBooking(params: {
     await BookingTempData.deleteOne({ _id: bookingTemp._id }).session(session || null);
     return booking;
   });
-
-  if (createdBooking.coupon_code) {
-    await recordCouponRedemption(createdBooking.coupon_code);
-  }
 
   await Promise.all([
     UserNotification.create({
@@ -1350,7 +1336,6 @@ export async function initiateCommissionSettlementPayment(params: {
   amount: number;
   gatewayCurrencyAlias: string;
   appOrigin?: string;
-  source?: "WEB" | "APP";
 }): Promise<InitiateOnlinePaymentResult> {
   await connectDB();
   await normalizeGatewayRatesForBaseCurrency();
@@ -1406,7 +1391,7 @@ export async function initiateCommissionSettlementPayment(params: {
     itemTitle: `Cash Commission Settlement - ${params.hospitalName}`,
     customerEmail: params.hospitalEmail,
     customerName: params.hospitalName,
-    source: params.source || "WEB",
+    source: "WEB",
     unsupportedMessage: `Payment gateway '${gateway.alias}' is not supported for online commission settlement.`,
   });
 

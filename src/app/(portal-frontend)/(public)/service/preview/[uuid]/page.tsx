@@ -54,8 +54,6 @@ export default async function HomeServicePreviewPage({
   const invs = (d.investigations as Array<{ name: string }>) || [];
   const price = Number(d.price || 0);
   const charge = Number(d.total_charge || 0);
-  const discount = Number(d.discount_amount || 0);
-  const couponCode = d.coupon_code ? String(d.coupon_code) : "";
   const payable = Number(d.payable_price || price + charge);
 
   const formattedGateways = gateways.map((gw) => ({
@@ -93,9 +91,6 @@ export default async function HomeServicePreviewPage({
         [t("Services"), invs.map((i) => i.name).join(", ")],
         [t("Service Fees"), `${price.toFixed(2)} ${cur.code}`],
         ...(charge > 0 ? ([[t("Fees & Charges"), `${charge.toFixed(2)} ${cur.code}`]] as Array<[string, string]>) : []),
-        ...(discount > 0
-          ? ([[`${t("Promo Discount")}${couponCode ? ` (${couponCode})` : ""}`, `-${discount.toFixed(2)} ${cur.code}`]] as Array<[string, string]>)
-          : []),
         [t("Payable Amount"), `${payable.toFixed(2)} ${cur.code}`],
       ]}
     />

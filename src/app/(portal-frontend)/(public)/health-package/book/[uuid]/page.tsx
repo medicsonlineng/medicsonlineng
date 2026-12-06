@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { connectDB } from "@/lib/db/mongoose";
-import { FamilyMember, HealthPackage, Hospital, UserAddress } from "@/lib/models";
-import { formatUserAddressLine } from "@/lib/booking/engagement";
+import { HealthPackage, Hospital } from "@/lib/models";
 import { getAuthenticatedUser } from "@/lib/auth/helpers";
 import { issueUserEmailVerification } from "@/lib/auth/email-verification";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
@@ -34,12 +33,10 @@ export default async function HealthPackageBookPage({
     redirect("/health-package");
   }
 
-  const [hospital, cur, trxSetting, familyMembers, savedAddresses] = await Promise.all([
+  const [hospital, cur, trxSetting] = await Promise.all([
     Hospital.findById(pkg.hospital_id).select("hospital_name").lean(),
     getDefaultCurrency(),
     getTransactionSettingBySlug("health-package"),
-    FamilyMember.find({ user_id: user._id }).sort({ createdAt: -1 }).lean(),
-    UserAddress.find({ user_id: user._id }).sort({ is_default: -1, createdAt: -1 }).lean(),
   ]);
   if (!hospital) {
     redirect("/health-package");
@@ -72,23 +69,6 @@ export default async function HealthPackageBookPage({
         email: user.email,
         mobile: user.full_mobile || user.mobile || "",
       }}
-      familyMembers={familyMembers.map((m) => ({
-        _id: m._id.toString(),
-        name: m.name,
-        relationship: m.relationship,
-        gender: m.gender,
-        age: String(m.age ?? ""),
-        age_type: m.age_type,
-        phone: m.phone || "",
-      }))}
-      savedAddresses={savedAddresses.map((a) => ({
-        _id: a._id.toString(),
-        label: a.label,
-        recipient_name: a.name,
-        phone: a.phone,
-        formatted: formatUserAddressLine(a),
-        is_default: a.is_default,
-      }))}
       charges={{
         totalCharge: charges.totalCharge,
         payablePrice: charges.payablePrice,

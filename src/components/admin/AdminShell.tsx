@@ -44,8 +44,6 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     items: [
       { href: "/admin/currency", label: "Setup Currency", icon: "las la-coins" },
       { href: "/admin/trx-settings", label: "Fees & Charges", icon: "las la-wallet" },
-      { href: "/admin/coupons", label: "Promo Coupons", icon: "las la-ticket-alt" },
-      { href: "/admin/reviews", label: "Doctor Reviews", icon: "las la-star" },
     ],
   },
   {

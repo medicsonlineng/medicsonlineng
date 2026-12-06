@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { connectDB } from "@/lib/db/mongoose";
-import { Doctor, DoctorBooking, DoctorSchedule, FamilyMember, Hospital } from "@/lib/models";
+import { Doctor, DoctorBooking, DoctorSchedule, Hospital } from "@/lib/models";
 import { getAuthenticatedUser } from "@/lib/auth/helpers";
 import { issueUserEmailVerification } from "@/lib/auth/email-verification";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
@@ -56,7 +56,7 @@ export default async function DoctorBookingPage({
   if (!hospital) notFound();
 
   const todayStr = new Date().toISOString().slice(0, 10);
-  const [schedules, activeBookings, currency, familyMembers] = await Promise.all([
+  const [schedules, activeBookings, currency] = await Promise.all([
     DoctorSchedule.find({ doctor_id: doctor._id, status: true }).lean(),
     DoctorBooking.find({
       doctor_id: doctor._id,
@@ -66,7 +66,6 @@ export default async function DoctorBookingPage({
       .select("date schedule_id")
       .lean(),
     getDefaultCurrency(),
-    FamilyMember.find({ user_id: user._id }).sort({ createdAt: -1 }).lean(),
   ]);
 
   const offDays = parseOffDays(doctor.off_days);
@@ -96,19 +95,6 @@ export default async function DoctorBookingPage({
         schedule_id: b.schedule_id.toString(),
       }))}
       userEmail={user.email}
-      userDefaults={{
-        name: `${user.firstname} ${user.lastname || ""}`.trim(),
-        phone: user.full_mobile || user.mobile || "",
-      }}
-      familyMembers={familyMembers.map((m) => ({
-        _id: m._id.toString(),
-        name: m.name,
-        relationship: m.relationship,
-        gender: m.gender,
-        age: String(m.age ?? ""),
-        age_type: m.age_type,
-        phone: m.phone || "",
-      }))}
       currencyCode={currency.code}
     />
   );

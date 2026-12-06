@@ -2,11 +2,8 @@ import { NextRequest } from "next/server";
 import { connectDB } from "@/lib/db/mongoose";
 import {
   DoctorBooking,
-  DoctorReview,
-  FamilyMember,
   ServiceBooking,
   User,
-  UserAddress,
   UserNotification,
   UserSupportChat,
   UserSupportTicket,
@@ -25,12 +22,7 @@ import { clearSessionCookie } from "@/lib/auth/session";
 import { GlobalConst, PaymentGatewayConst, SupportTicketConst } from "@/lib/constants";
 import { getBasicSettings, getDefaultCurrency } from "@/lib/data/site-data";
 import { getPublicAssetUrl, uploadFileToStorage } from "@/lib/storage/r2";
-import {
-  broadcastHospitalNotification,
-  broadcastSupportMessage,
-  notifyAdminEvent,
-} from "@/lib/realtime/pusher";
-import { recomputeDoctorRating } from "@/lib/booking/engagement";
+import { broadcastSupportMessage, notifyAdminEvent } from "@/lib/realtime/pusher";
 
 export async function GET(
   req: NextRequest,
@@ -133,7 +125,7 @@ export async function GET(
     }
     const [rawBookings, defCur] = await Promise.all([
       DoctorBooking.find(filter)
-        .populate("doctor_id", "name slug image specialty fees contact address avg_rating review_count")
+        .populate("doctor_id", "name image specialty fees contact address")
         .populate("schedule_id", "from_time to_time day")
         .populate("hospital_id", "hospital_name")
         .sort({ createdAt: -1 })
@@ -193,29 +185,6 @@ export async function GET(
       .sort({ updatedAt: -1 })
       .lean();
     return apiSuccess("Support tickets loaded", { tickets });
-  }
-
-  if (resource === "reviews") {
-    const reviews = await DoctorReview.find({ user_id: user._id })
-      .populate("doctor_id", "name slug specialty image")
-      .populate("hospital_id", "hospital_name")
-      .sort({ createdAt: -1 })
-      .lean();
-    return apiSuccess("Reviews loaded", { reviews });
-  }
-
-  if (resource === "addresses") {
-    const addresses = await UserAddress.find({ user_id: user._id })
-      .sort({ is_default: -1, createdAt: -1 })
-      .lean();
-    return apiSuccess("Saved addresses loaded", { addresses });
-  }
-
-  if (resource === "family-members") {
-    const members = await FamilyMember.find({ user_id: user._id })
-      .sort({ createdAt: -1 })
-      .lean();
-    return apiSuccess("Family members loaded", { members });
   }
 
   return apiError("Unsupported user resource.", null, 404);
@@ -448,236 +417,6 @@ export async function POST(
       href: `/admin/support-ticket/${ticket.token}`,
     });
     return apiSuccess("Message sent.", { chat });
-  }
-
-  if (resource === "cancel-booking") {
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const uuid = String(body.uuid || "").trim();
-    const kind = String(body.kind || "doctor");
-    const reason = String(body.reason || "").trim();
-    if (!uuid) return apiError("Booking identifier is required.", null, 422);
-
-    if (kind === "service" || kind === "home-service" || kind === "health-package") {
-      const booking = await ServiceBooking.findOne({ uuid, user_id: user._id });
-      if (!booking) return apiError("Service booking not found.", null, 404);
-      if (booking.status !== PaymentGatewayConst.STATUS_PENDING) {
-        return apiError("Only pending bookings can be canceled.", null, 400);
-      }
-      booking.status = PaymentGatewayConst.STATUS_REJECTED;
-      booking.canceled_by = "patient";
-      booking.canceled_at = new Date();
-      if (reason) booking.message = `${booking.message ? `${booking.message}\n` : ""}Canceled by patient: ${reason}`;
-      await booking.save();
-
-      if (booking.hospital_id) {
-        await broadcastHospitalNotification(booking.hospital_id.toString(), {
-          title: `Service Booking Canceled (${booking.trx_id})`,
-          subtitle: `${user.firstname} canceled ${booking.booking_type || "service"} for ${booking.date}`,
-          href: "/hospitals/home-service-request",
-        }).catch(() => {});
-      }
-
-      return apiSuccess("Service booking canceled successfully.", { booking });
-    }
-
-    const booking = await DoctorBooking.findOne({ uuid, user_id: user._id });
-    if (!booking) return apiError("Appointment not found.", null, 404);
-    if (booking.status !== PaymentGatewayConst.STATUS_PENDING) {
-      return apiError("Only pending appointments can be canceled.", null, 400);
-    }
-    booking.status = PaymentGatewayConst.STATUS_REJECTED;
-    booking.canceled_by = "patient";
-    booking.canceled_at = new Date();
-    if (reason) booking.message = `${booking.message ? `${booking.message}\n` : ""}Canceled by patient: ${reason}`;
-    await booking.save();
-
-    if (booking.hospital_id) {
-      await broadcastHospitalNotification(booking.hospital_id.toString(), {
-        title: `Appointment Canceled (${booking.trx_id})`,
-        subtitle: `${user.firstname} canceled appointment on ${booking.date}`,
-        href: "/hospitals/booking-request",
-      }).catch(() => {});
-    }
-
-    return apiSuccess("Appointment canceled successfully.", { booking });
-  }
-
-  if (resource === "reviews") {
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const bookingUuid = String(body.booking_uuid || "").trim();
-    const rating = Number(body.rating || 0);
-    const comment = String(body.comment || "").trim().slice(0, 1000);
-    const recommend = body.recommend !== false;
-
-    if (!bookingUuid || !Number.isInteger(rating) || rating < 1 || rating > 5) {
-      return apiError("Please select a valid booking and star rating (1 to 5).", null, 422);
-    }
-
-    const booking = await DoctorBooking.findOne({ uuid: bookingUuid, user_id: user._id });
-    if (!booking) return apiError("Appointment not found.", null, 404);
-    if (booking.status !== PaymentGatewayConst.STATUS_SUCCESS) {
-      return apiError("You can only review completed appointments.", null, 400);
-    }
-    const existing = await DoctorReview.findOne({ booking_id: booking._id });
-    if (existing) return apiError("You have already reviewed this appointment.", null, 409);
-
-    const review = await DoctorReview.create({
-      doctor_id: booking.doctor_id,
-      hospital_id: booking.hospital_id,
-      user_id: user._id,
-      booking_id: booking._id,
-      rating,
-      comment,
-      recommend,
-      status: true,
-    });
-    booking.reviewed = true;
-    await booking.save();
-
-    const stats = await recomputeDoctorRating(booking.doctor_id);
-    return apiSuccess("Thank you for your review!", { review, doctor_stats: stats });
-  }
-
-  if (resource === "addresses") {
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const op = String(body.op || "create");
-    const id = String(body.id || "");
-
-    if (op === "delete") {
-      const deleted = await UserAddress.findOneAndDelete({ _id: id, user_id: user._id });
-      if (!deleted) return apiError("Address not found.", null, 404);
-      if (deleted.is_default) {
-        const next = await UserAddress.findOne({ user_id: user._id }).sort({ createdAt: -1 });
-        if (next) {
-          next.is_default = true;
-          await next.save();
-        }
-      }
-      return apiSuccess("Address deleted.");
-    }
-
-    if (op === "set-default") {
-      const target = await UserAddress.findOne({ _id: id, user_id: user._id });
-      if (!target) return apiError("Address not found.", null, 404);
-      await UserAddress.updateMany({ user_id: user._id }, { $set: { is_default: false } });
-      target.is_default = true;
-      await target.save();
-      return apiSuccess("Default address updated.", { address: target });
-    }
-
-    const label = String(body.label || "Home").trim().slice(0, 40);
-    const recipientName = String(body.name || body.recipient_name || `${user.firstname} ${user.lastname || ""}`).trim().slice(0, 100);
-    const phone = String(body.phone || user.full_mobile || user.mobile || "").trim().slice(0, 30);
-    const address1 = String(body.address1 || body.address_line1 || "").trim().slice(0, 200);
-    const address2 = String(body.address2 || body.address_line2 || "").trim().slice(0, 200);
-    const area = String(body.area || "").trim().slice(0, 100);
-    const lga = String(body.lga || "").trim().slice(0, 100);
-    const landmark = String(body.landmark || "").trim().slice(0, 150);
-    const city = String(body.city || "Lagos").trim().slice(0, 80);
-    const state = String(body.state || "Lagos").trim().slice(0, 80);
-    const postalCode = String(body.postal_code || "").trim().slice(0, 20);
-    const wantDefault = Boolean(body.is_default);
-
-    if (!address1 || !city || !state) {
-      return apiError("Street address, city, and state are required.", null, 422);
-    }
-    if (!phone) {
-      return apiError("Phone number is required for the address.", null, 422);
-    }
-
-    const existingCount = await UserAddress.countDocuments({ user_id: user._id });
-    const makeDefault = wantDefault || existingCount === 0;
-    if (makeDefault) {
-      await UserAddress.updateMany({ user_id: user._id }, { $set: { is_default: false } });
-    }
-
-    if (op === "update" && id) {
-      const updated = await UserAddress.findOneAndUpdate(
-        { _id: id, user_id: user._id },
-        {
-          label,
-          name: recipientName,
-          phone,
-          address1,
-          address2,
-          area,
-          lga,
-          landmark,
-          city,
-          state,
-          postal_code: postalCode,
-          ...(wantDefault ? { is_default: true } : {}),
-        },
-        { new: true }
-      );
-      if (!updated) return apiError("Address not found.", null, 404);
-      return apiSuccess("Address updated!", { address: updated });
-    }
-
-    const created = await UserAddress.create({
-      user_id: user._id,
-      label,
-      name: recipientName,
-      phone,
-      address1,
-      address2,
-      area,
-      lga,
-      landmark,
-      city,
-      state,
-      postal_code: postalCode,
-      is_default: makeDefault,
-    });
-    return apiSuccess("Address saved!", { address: created });
-  }
-
-  if (resource === "family-members") {
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const op = String(body.op || "create");
-    const id = String(body.id || "");
-
-    if (op === "delete") {
-      const deleted = await FamilyMember.findOneAndDelete({ _id: id, user_id: user._id });
-      if (!deleted) return apiError("Family member not found.", null, 404);
-      return apiSuccess("Family member removed.");
-    }
-
-    const name = String(body.name || "").trim().slice(0, 100);
-    const relationship = String(body.relationship || "Relative").trim().slice(0, 40);
-    const gender = String(body.gender || "Male").trim().slice(0, 20);
-    const age = Number(body.age);
-    const ageType = String(body.age_type || "Year").trim().slice(0, 10);
-    const phone = String(body.phone || "").trim().slice(0, 30);
-    const bloodGroup = String(body.blood_group || "").trim().slice(0, 10);
-    const notes = String(body.notes || "").trim().slice(0, 300);
-
-    if (!name || !Number.isFinite(age) || age < 0 || age > 150) {
-      return apiError("Member name and valid age are required.", null, 422);
-    }
-
-    if (op === "update" && id) {
-      const updated = await FamilyMember.findOneAndUpdate(
-        { _id: id, user_id: user._id },
-        { name, relationship, gender, age, age_type: ageType, phone, blood_group: bloodGroup, notes },
-        { new: true }
-      );
-      if (!updated) return apiError("Family member not found.", null, 404);
-      return apiSuccess("Family member updated!", { member: updated });
-    }
-
-    const created = await FamilyMember.create({
-      user_id: user._id,
-      name,
-      relationship,
-      gender,
-      age,
-      age_type: ageType,
-      phone,
-      blood_group: bloodGroup,
-      notes,
-    });
-    return apiSuccess("Family member added!", { member: created });
   }
 
   return apiError("Unsupported user action.", null, 404);

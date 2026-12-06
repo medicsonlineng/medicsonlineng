@@ -45,8 +45,6 @@ export interface IDoctorBooking extends Document {
   uuid: string;
   total_charge: number;
   price: number;
-  coupon_code?: string | null;
-  discount_amount?: number;
   payable_price: number;
   gateway_payable_price?: number | null;
   message?: string | null;
@@ -56,9 +54,6 @@ export interface IDoctorBooking extends Document {
   details?: Record<string, unknown> | null;
   status: number; // 1=Success, 2=Pending, 3=Hold, 4=Rejected/Canceled, 5=Waiting
   reject_reason?: string | null;
-  canceled_by?: "patient" | "hospital" | "admin" | null;
-  canceled_at?: Date | null;
-  reviewed?: boolean;
   callback_ref?: string | null;
   prescription?: {
     file?: string | null;
@@ -101,8 +96,6 @@ const DoctorBookingSchema = new Schema<IDoctorBooking>(
     uuid: { type: String, required: true, unique: true },
     total_charge: { type: Number, default: 0 },
     price: { type: Number, default: 0 },
-    coupon_code: { type: String, default: null },
-    discount_amount: { type: Number, default: 0 },
     payable_price: { type: Number, default: 0 },
     gateway_payable_price: { type: Number, default: null },
     message: { type: String, default: null },
@@ -112,9 +105,6 @@ const DoctorBookingSchema = new Schema<IDoctorBooking>(
     details: { type: Schema.Types.Mixed, default: null },
     status: { type: Number, default: 2, index: true },
     reject_reason: { type: String, default: null },
-    canceled_by: { type: String, enum: ["patient", "hospital", "admin", null], default: null },
-    canceled_at: { type: Date, default: null },
-    reviewed: { type: Boolean, default: false },
     callback_ref: { type: String, default: null, index: true },
     prescription: { type: Schema.Types.Mixed, default: null },
     device: { type: Schema.Types.Mixed, default: null },
@@ -146,8 +136,6 @@ export interface IServiceBooking extends Document {
   uuid: string;
   price: number;
   total_charge?: number | null;
-  coupon_code?: string | null;
-  discount_amount?: number;
   payable_price?: number | null;
   gateway_payable_price?: number | null;
   payment_currency?: string | null;
@@ -156,8 +144,6 @@ export interface IServiceBooking extends Document {
   remark?: string | null;
   details?: Record<string, unknown> | null;
   reject_reason?: string | null;
-  canceled_by?: "patient" | "hospital" | "admin" | null;
-  canceled_at?: Date | null;
   callback_ref?: string | null;
   device?: {
     ip?: string;
@@ -204,8 +190,6 @@ const ServiceBookingSchema = new Schema<IServiceBooking>(
     uuid: { type: String, required: true, unique: true },
     price: { type: Number, default: 0 },
     total_charge: { type: Number, default: 0 },
-    coupon_code: { type: String, default: null },
-    discount_amount: { type: Number, default: 0 },
     payable_price: { type: Number, default: 0 },
     gateway_payable_price: { type: Number, default: null },
     payment_currency: { type: String, default: null },
@@ -214,8 +198,6 @@ const ServiceBookingSchema = new Schema<IServiceBooking>(
     remark: { type: String, default: "cash" },
     details: { type: Schema.Types.Mixed, default: null },
     reject_reason: { type: String, default: null },
-    canceled_by: { type: String, enum: ["patient", "hospital", "admin", null], default: null },
-    canceled_at: { type: Date, default: null },
     callback_ref: { type: String, default: null, index: true },
     device: { type: Schema.Types.Mixed, default: null },
     status: { type: Number, default: 2, index: true },
