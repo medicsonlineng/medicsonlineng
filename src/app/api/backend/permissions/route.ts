@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/rbac";
 import { Role, Permission, RoleHasPermission, createWithAutoId } from "@/models";
 
 export async function GET() {
   const session = await getSessionUser();
-  if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!session || (!session.roles.includes("admin") && !hasPermission(session, "view_permission"))) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
 
   await connectDB();
   const [roles, permissions, mappings] = await Promise.all([
@@ -59,6 +62,22 @@ export async function POST(request: NextRequest) {
     if (!name) return NextResponse.json({ status: false, message: "Permission name required." }, { status: 422 });
     const perm = await createWithAutoId(Permission, "permissions", { name, title, guard_name: "web", is_fixed: 0 });
     return NextResponse.json({ status: true, data: perm, message: "Permission created." });
+  }
+
+  if (action === "reset_permission") {
+    const targetRoleId = Number(body.role_id || 0);
+    if (!targetRoleId) {
+      return NextResponse.json({ status: false, message: "role_id required." }, { status: 422 });
+    }
+    const targetRole = await Role.findOne({ id: targetRoleId }).lean<{ id: number; name: string }>();
+    if (!targetRole) {
+      return NextResponse.json({ status: false, message: "Role not found." }, { status: 404 });
+    }
+    if (targetRole.name === "admin") {
+      return NextResponse.json({ status: false, message: "Super Admin permissions cannot be cleared." }, { status: 422 });
+    }
+    await RoleHasPermission.deleteMany({ role_id: targetRoleId });
+    return NextResponse.json({ status: true, message: "Role permissions reset successfully." });
   }
 
   // Save role_has_permissions for a single role or all roles

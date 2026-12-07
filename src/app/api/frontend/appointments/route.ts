@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { calculateCancellationCharge } from "@/lib/pricing";
-import { creditWallet, initiatePaymentGateway } from "@/lib/payments";
+import {
+  initiatePaymentGateway,
+  previewAppointmentCancellation,
+  processAppointmentCancellation,
+} from "@/lib/payments";
 import { dispatchNotification } from "@/lib/notifications";
 import {
   Appointment,
@@ -49,6 +52,12 @@ export async function GET(request: NextRequest) {
       DoctorRating.findOne({ doctor_id: appt.doctor_id, user_id: user.id }).lean<Record<string, unknown>>(),
       getModelMediaList("Appointment", id, "file_url"),
     ]);
+
+    const previewCancel = request.nextUrl.searchParams.get("preview_cancel") === "1";
+    if (previewCancel) {
+      const cancelPreview = await previewAppointmentCancellation(appt, tx);
+      return NextResponse.json({ status: true, cancel_preview: cancelPreview });
+    }
 
     let encounterDetails = null;
     let bedAllocations: Array<Record<string, unknown>> = [];
@@ -168,10 +177,14 @@ export async function GET(request: NextRequest) {
         ? Number(a.total_amount || 0)
         : Number(a.advance_paid_amount || 0);
     const cancelCharge = Number(a.cancellation_charge_amount || 0);
-    const refundAmount =
-      a.status === "cancelled" && String(tx?.transaction_type || "cash") !== "cash" && paidAmount > 0
-        ? Math.round((paidAmount - cancelCharge) * 100) / 100
-        : null;
+    let refundAmount: number | null = null;
+    if (a.status === "cancelled") {
+      if (paidAmount > 0 && paidAmount >= cancelCharge) {
+        refundAmount = Math.round((paidAmount - cancelCharge) * 100) / 100;
+      } else if (cancelCharge > paidAmount) {
+        refundAmount = -Math.round((cancelCharge - paidAmount) * 100) / 100;
+      }
+    }
     return {
       ...a,
       transaction: tx,
@@ -195,77 +208,28 @@ export async function POST(request: NextRequest) {
   const body = await request.json();
   const action = String(body.action || "");
 
-  // Cancel Appointment + Cancellation Charge + Auto Wallet Refund
+  // Cancel Appointment + Exact PHP Cancellation Charge + Wallet Refund / Deduction
   if (action === "cancel") {
     const appointmentId = Number(body.appointment_id || 0);
     const reason = String(body.reason || "Cancelled by patient");
     const appt = await Appointment.findOne({ id: appointmentId, user_id: user.id }).lean<Record<string, unknown>>();
     if (!appt) return NextResponse.json({ status: false, message: "Appointment not found" }, { status: 404 });
 
-    const tx = await AppointmentTransaction.findOne({ appointment_id: appointmentId }).lean<Record<string, unknown>>();
-    const paidAmount =
-      Number(tx?.payment_status) === 1
-        ? Number(appt.total_amount || 0)
-        : Number(appt.advance_paid_amount || 0);
-
-    const calc = await calculateCancellationCharge(paidAmount, String(appt.start_date_time || new Date().toISOString()));
-
-    await Appointment.updateOne(
-      { id: appointmentId },
-      {
-        $set: {
-          status: "cancelled",
-          cancellation_charge: calc.chargeValue,
-          cancellation_type: calc.chargeType,
-          cancellation_charge_amount: calc.chargeAmount,
-          reason,
-          updated_at: new Date(),
-        },
-      }
-    );
-
-    if (calc.refundAmount > 0) {
-      await creditWallet({
-        userId: user.id,
-        amount: calc.refundAmount,
-        activityType: "wallet_refund",
-        activityMessage: `Refund for cancelled Appointment #${appointmentId}`,
-        appointmentId,
-      });
-      await dispatchNotification({
-        type: "wallet_refund",
-        recipientUserIds: [user.id],
-        variables: {
-          user_id: user.id,
-          user_name: user.full_name,
-          refund_amount: calc.refundAmount,
-          appointment_id: appointmentId,
-        },
-      });
-    }
-
-    await dispatchNotification({
-      type: "cancel_appointment",
-      variables: {
-        id: appointmentId,
-        appointment_id: appointmentId,
-        user_id: user.id,
-        user_name: user.full_name,
-        doctor_id: Number(appt.doctor_id || 0),
-        clinic_id: Number(appt.clinic_id || 0),
-        appointment_date: String(appt.appointment_date || ""),
-        appointment_time: String(appt.appointment_time || ""),
-      },
+    const resCancel = await processAppointmentCancellation({
+      appointmentId,
+      reason,
+      actorId: user.id,
+      actorName: user.full_name,
     });
-
+    if (!resCancel.ok) {
+      return NextResponse.json({ status: false, message: resCancel.message }, { status: resCancel.statusCode || 422 });
+    }
     return NextResponse.json({
       status: true,
-      refund_amount: calc.refundAmount,
-      cancellation_charge_amount: calc.chargeAmount,
-      message:
-        calc.refundAmount > 0
-          ? `Appointment cancelled. ₦${calc.refundAmount.toLocaleString("en-NG", { minimumFractionDigits: 2 })} refunded to your wallet.`
-          : "Appointment cancelled successfully.",
+      refund_amount: resCancel.refundAmount,
+      wallet_deduct: resCancel.walletDeduct,
+      cancellation_charge_amount: resCancel.cancellationChargeAmount,
+      message: resCancel.message,
     });
   }
 

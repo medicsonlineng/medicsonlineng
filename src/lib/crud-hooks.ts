@@ -1,0 +1,575 @@
+import type { AuthSessionUser } from "@/lib/auth";
+import type { TenantScope } from "@/lib/rbac";
+import { syncMediaFromUrl } from "@/lib/media";
+import { dispatchNotification } from "@/lib/notifications";
+import {
+  Clinic,
+  ClinicServiceMapping,
+  ClinicSession,
+  Commission,
+  Doctor,
+  DoctorClinicMapping,
+  DoctorServiceMapping,
+  DoctorSession,
+  EmployeeCommission,
+  Manufacturer,
+  Medicine,
+  MedicineCategory,
+  MedicineForm,
+  MedicineHistory,
+  Receptionist,
+  Role,
+  ModelHasRole,
+  StockLog,
+  SupplierType,
+  User,
+  UserProfile,
+  Wallet,
+  createWithAutoId,
+} from "@/models";
+
+const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+function escapeRx(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function slugify(text: string): string {
+  return String(text || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || `item-${Date.now()}`;
+}
+
+export async function ensureDefaultClinicSessions(clinicId: number, actorId: number): Promise<void> {
+  const count = await ClinicSession.countDocuments({ clinic_id: clinicId, deleted_at: null });
+  if (count > 0) return;
+  for (const day of DAYS_OF_WEEK) {
+    await createWithAutoId(ClinicSession, "clinic_session", {
+      clinic_id: clinicId,
+      day,
+      start_time: "09:00:00",
+      end_time: "18:00:00",
+      is_holiday: day === "Sunday" ? 1 : 0,
+      breaks: "[]",
+      created_by: actorId,
+    });
+  }
+}
+
+export async function ensureDefaultDoctorSessions(
+  doctorId: number,
+  clinicId: number,
+  actorId: number
+): Promise<void> {
+  const count = await DoctorSession.countDocuments({
+    doctor_id: doctorId,
+    clinic_id: clinicId,
+    deleted_at: null,
+  });
+  if (count > 0) return;
+  for (const day of DAYS_OF_WEEK) {
+    await createWithAutoId(DoctorSession, "doctor_session", {
+      doctor_id: doctorId,
+      clinic_id: clinicId,
+      day,
+      start_time: "09:00:00",
+      end_time: "18:00:00",
+      is_holiday: day === "Sunday" ? 1 : 0,
+      breaks: "[]",
+      created_by: actorId,
+    });
+  }
+}
+
+async function syncEntityMedia(resource: string, id: number, body: Record<string, unknown>): Promise<void> {
+  const url = String(body.file_url || body.image_url || body.profile_image || "").trim();
+  if (!url) return;
+  const mapping: Record<string, { modelType: string; collectionName: string }> = {
+    clinics: { modelType: "Clinic", collectionName: "file_url" },
+    categories: { modelType: "ClinicsCategory", collectionName: "file_url" },
+    services: { modelType: "ClinicsService", collectionName: "file_url" },
+    blogs: { modelType: "Blog", collectionName: "blog_attachment" },
+    doctors: { modelType: "User", collectionName: "profile_image" },
+    receptionists: { modelType: "User", collectionName: "profile_image" },
+    customers: { modelType: "User", collectionName: "profile_image" },
+    multivendors: { modelType: "User", collectionName: "profile_image" },
+    pharma: { modelType: "User", collectionName: "profile_image" },
+  };
+  const spec = mapping[resource];
+  if (spec) {
+    await syncMediaFromUrl({ url, modelType: spec.modelType, modelId: id, collectionName: spec.collectionName });
+  }
+}
+
+async function upsertEmployeeCommission(
+  employeeId: number,
+  explicitCommissionId: number | undefined,
+  actorId: number,
+  preferredTypes: string[]
+): Promise<void> {
+  let cid = Number(explicitCommissionId || 0);
+  if (!cid) {
+    const fallback = await Commission.findOne({
+      deleted_at: null,
+      ...(preferredTypes.length ? { type: { $in: preferredTypes } } : {}),
+    })
+      .sort({ id: 1 })
+      .lean<{ id: number }>();
+    cid = Number(fallback?.id || 0);
+  }
+  if (!cid) return;
+  const existing = await EmployeeCommission.findOne({ employee_id: employeeId, deleted_at: null }).lean<{
+    id: number;
+  }>();
+  if (existing) {
+    await EmployeeCommission.updateOne(
+      { id: existing.id },
+      { $set: { commission_id: cid, updated_by: actorId, updated_at: new Date() } }
+    );
+  } else {
+    await createWithAutoId(EmployeeCommission, "employee_commissions", {
+      employee_id: employeeId,
+      commission_id: cid,
+      created_by: actorId,
+    });
+  }
+}
+
+export async function resolvePharmaIdForWrite(
+  body: Record<string, unknown>,
+  user: AuthSessionUser,
+  scope: TenantScope
+): Promise<number> {
+  if (body.pharma_id && Number(body.pharma_id) > 0) return Number(body.pharma_id);
+  if (scope.isPharma) return user.id;
+  if (scope.isVendor && scope.pharmaIds.length > 0) return scope.pharmaIds[0];
+  const anyPharma = await User.findOne({ user_type: "pharma", deleted_at: null })
+    .sort({ id: 1 })
+    .lean<{ id: number }>();
+  return Number(anyPharma?.id || user.id);
+}
+
+export async function validateBeforeCrudWrite(
+  resource: string,
+  body: Record<string, unknown>,
+  isUserType?: string,
+  editingId?: number
+): Promise<string | null> {
+  // Unique taxonomy name checks matching PHP FormRequests
+  const taxonomyModels: Record<string, { model: typeof MedicineCategory; label: string }> = {
+    "medicine-categories": { model: MedicineCategory, label: "Medicine category" },
+    "medicine-forms": { model: MedicineForm, label: "Medicine form" },
+    "supplier-types": { model: SupplierType, label: "Supplier type" },
+    manufacturers: { model: Manufacturer, label: "Manufacturer" },
+  };
+  if (taxonomyModels[resource]) {
+    const name = String(body.name || "").trim();
+    if (!name) return `${taxonomyModels[resource].label} name is required.`;
+    const dup = await taxonomyModels[resource].model.findOne({
+      name: new RegExp(`^${escapeRx(name)}$`, "i"),
+      ...(editingId ? { id: { $ne: editingId } } : {}),
+    });
+    if (dup) return `${taxonomyModels[resource].label} "${name}" already exists.`;
+  }
+
+  // Unique email & mobile validation on User records
+  if (isUserType) {
+    const email = String(body.email || "").trim().toLowerCase();
+    const mobile = String(body.mobile || "").trim();
+    if (email) {
+      const emailDup = await User.findOne({
+        email: new RegExp(`^${escapeRx(email)}$`, "i"),
+        deleted_at: null,
+        ...(editingId ? { id: { $ne: editingId } } : {}),
+      }).lean();
+      if (emailDup) return `Email "${email}" is already in use.`;
+    }
+    if (mobile) {
+      const mobileDup = await User.findOne({
+        mobile: new RegExp(`^${escapeRx(mobile)}$`, "i"),
+        deleted_at: null,
+        ...(editingId ? { id: { $ne: editingId } } : {}),
+      }).lean();
+      if (mobileDup) return `Mobile number "${mobile}" is already in use.`;
+    }
+  }
+
+  if (resource === "clinics") {
+    if (body.latitude !== undefined && body.latitude !== null && String(body.latitude).trim() !== "") {
+      const lat = Number(body.latitude);
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+        return "Latitude must be a valid coordinate between -90 and 90.";
+      }
+    }
+    if (body.longitude !== undefined && body.longitude !== null && String(body.longitude).trim() !== "") {
+      const lng = Number(body.longitude);
+      if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+        return "Longitude must be a valid coordinate between -180 and 180.";
+      }
+    }
+  }
+
+  return null;
+}
+
+async function applyPurchaseOrderStockDelivery(
+  orderDoc: Record<string, unknown>,
+  actorId: number
+): Promise<void> {
+  const medId = Number(orderDoc.medicine_id || 0);
+  const qty = Number(orderDoc.quantity || 0);
+  if (!medId || qty <= 0) return;
+
+  const med = await Medicine.findOne({ id: medId }).lean<Record<string, unknown>>();
+  if (!med) return;
+  const newQty = Number(med.quntity || 0) + qty;
+  const purchasePrice = Number(med.purchase_price || 0);
+  const newStockValue = String(Math.round(newQty * purchasePrice * 100) / 100);
+
+  await Medicine.updateOne(
+    { id: medId },
+    { $set: { quntity: newQty, stock_value: newStockValue, updated_at: new Date(), updated_by: actorId } }
+  );
+  await createWithAutoId(MedicineHistory, "medicine_history", {
+    medicine_id: medId,
+    batch_no: String(med.batch_no || ""),
+    quntity: String(qty),
+    start_serial_no: String(med.start_serial_no || ""),
+    end_serial_no: String(med.end_serial_no || ""),
+    stock_value: String(Math.round(qty * purchasePrice * 100) / 100),
+  });
+  await createWithAutoId(StockLog, "stock_logs", {
+    type: "purchase_order",
+    quantity: qty,
+    product_id: medId,
+    note: `Purchase Order #${orderDoc.id} delivered & paid`,
+    created_by: actorId,
+  });
+}
+
+export async function applyPostCreateHooks(opts: {
+  resource: string;
+  isUserType?: string;
+  created: Record<string, unknown>;
+  body: Record<string, unknown>;
+  user: AuthSessionUser;
+  scope: TenantScope;
+}): Promise<void> {
+  const { resource, isUserType, created, body, user, scope } = opts;
+  const newId = Number(created.id);
+
+  await syncEntityMedia(resource, newId, body);
+
+  if (resource === "clinics") {
+    await ensureDefaultClinicSessions(newId, user.id);
+    if (created.vendor_id) {
+      await User.updateOne(
+        { id: Number(created.vendor_id), clinic_id: null },
+        { $set: { clinic_id: newId, updated_at: new Date() } }
+      );
+    }
+    return;
+  }
+
+  if (resource === "services") {
+    if (body.clinic_id) {
+      const cid = Number(body.clinic_id);
+      await createWithAutoId(ClinicServiceMapping, "clinic_service_mapping", {
+        service_id: newId,
+        clinic_id: cid,
+        created_by: user.id,
+      });
+      if (body.doctor_id) {
+        await createWithAutoId(DoctorServiceMapping, "doctor_service_mappings", {
+          service_id: newId,
+          doctor_id: Number(body.doctor_id),
+          clinic_id: cid,
+          charges: Number(body.charges || 0),
+          status: 1,
+          created_by: user.id,
+        });
+      }
+    }
+    return;
+  }
+
+  if (resource === "medicines") {
+    const qty = Number(created.quntity || body.quntity || 0);
+    const stockVal = Number(created.stock_value || qty * Number(created.purchase_price || 0));
+    await createWithAutoId(MedicineHistory, "medicine_history", {
+      medicine_id: newId,
+      batch_no: String(created.batch_no || ""),
+      quntity: String(qty),
+      start_serial_no: String(created.start_serial_no || ""),
+      end_serial_no: String(created.end_serial_no || ""),
+      stock_value: String(Math.round(stockVal * 100) / 100),
+    });
+    if (qty > 0) {
+      await createWithAutoId(StockLog, "stock_logs", {
+        type: "medicine_opening",
+        quantity: qty,
+        product_id: newId,
+        created_by: user.id,
+      });
+    }
+    await dispatchNotification({
+      type: "add_medicine",
+      recipientUserIds: [user.id, Number(created.pharma_id || 0)].filter(Boolean),
+      variables: { id: newId, name: String(created.name || "") },
+    });
+    return;
+  }
+
+  if (resource === "order-medicines") {
+    if (
+      String(created.order_status) === "delivered" &&
+      String(created.payment_status) === "paid"
+    ) {
+      await applyPurchaseOrderStockDelivery(created, user.id);
+    }
+    return;
+  }
+
+  if (isUserType) {
+    const roleDoc = await Role.findOne({ name: isUserType }).lean<{ id: number }>();
+    if (roleDoc) {
+      await ModelHasRole.create({
+        role_id: Number(roleDoc.id),
+        model_type: "App\\Models\\User",
+        model_id: newId,
+      });
+    }
+
+    if (isUserType === "doctor") {
+      await createWithAutoId(UserProfile, "user_profiles", {
+        user_id: newId,
+        address: String(body.address || ""),
+        country: body.country ? String(body.country) : null,
+        state: body.state ? String(body.state) : null,
+        city: body.city ? String(body.city) : null,
+        date_of_birth: body.date_of_birth ? String(body.date_of_birth) : null,
+      });
+      const cid = Number(body.clinic_id || 0);
+      const clinicDoc = cid ? await Clinic.findOne({ id: cid }).lean<{ vendor_id?: number }>() : null;
+      const resolvedVendor = scope.isVendor
+        ? user.id
+        : Number(body.vendor_id || clinicDoc?.vendor_id || 1);
+      await createWithAutoId(Doctor, "doctors", {
+        doctor_id: newId,
+        vendor_id: resolvedVendor,
+        experience: String(body.experience || ""),
+        Signature: String(body.Signature || ""),
+        Description: String(body.description || ""),
+        status: Number(body.status ?? 1),
+        created_by: user.id,
+      });
+      if (cid) {
+        await createWithAutoId(DoctorClinicMapping, "doctor_clinic_mapping", {
+          doctor_id: newId,
+          clinic_id: cid,
+          created_by: user.id,
+        });
+        await ensureDefaultDoctorSessions(newId, cid, user.id);
+      }
+      await upsertEmployeeCommission(
+        newId,
+        body.commission_id ? Number(body.commission_id) : undefined,
+        user.id,
+        ["doctor", "admin_fees", "service"]
+      );
+    } else if (isUserType === "receptionist") {
+      const cid = Number(body.clinic_id || 1);
+      const clinicDoc = await Clinic.findOne({ id: cid }).lean<{ vendor_id?: number }>();
+      await createWithAutoId(Receptionist, "receptionist", {
+        receptionist_id: newId,
+        clinic_id: cid,
+        vendor_id: scope.isVendor ? user.id : Number(clinicDoc?.vendor_id || body.vendor_id || 1),
+        created_by: user.id,
+      });
+    } else if (isUserType === "pharma") {
+      const cid = Number(body.clinic_id || 0);
+      const clinicDoc = cid ? await Clinic.findOne({ id: cid }).lean<{ vendor_id?: number }>() : null;
+      await User.updateOne(
+        { id: newId },
+        {
+          $set: {
+            clinic_id: cid || null,
+            vendor_id: scope.isVendor ? user.id : Number(clinicDoc?.vendor_id || user.id),
+            date_of_birth: body.date_of_birth ? String(body.date_of_birth) : null,
+          },
+        }
+      );
+      await upsertEmployeeCommission(
+        newId,
+        body.commission_id ? Number(body.commission_id) : undefined,
+        user.id,
+        ["pharma", "medicine", "service"]
+      );
+      await dispatchNotification({
+        type: "add_pharma",
+        recipientUserIds: [newId, user.id],
+        variables: {
+          id: newId,
+          name: `${body.first_name || ""} ${body.last_name || ""}`.trim(),
+        },
+      });
+    } else if (isUserType === "vendor") {
+      if (body.clinic_id) {
+        await Clinic.updateOne(
+          { id: Number(body.clinic_id) },
+          { $set: { vendor_id: newId, updated_at: new Date() } }
+        );
+      }
+      await upsertEmployeeCommission(
+        newId,
+        body.commission_id ? Number(body.commission_id) : undefined,
+        user.id,
+        ["vendor", "admin_fees", "service"]
+      );
+    } else if (isUserType === "user") {
+      await createWithAutoId(Wallet, "wallets", {
+        title: `${body.first_name || ""} ${body.last_name || ""}`.trim(),
+        user_id: newId,
+        amount: 0,
+        status: 1,
+      });
+    }
+  }
+}
+
+export async function applyPostUpdateHooks(opts: {
+  resource: string;
+  isUserType?: string;
+  id: number;
+  prevDoc: Record<string, unknown>;
+  body: Record<string, unknown>;
+  user: AuthSessionUser;
+  scope: TenantScope;
+}): Promise<void> {
+  const { resource, isUserType, id, prevDoc, body, user, scope } = opts;
+
+  await syncEntityMedia(resource, id, body);
+
+  if (resource === "clinics") {
+    await ensureDefaultClinicSessions(id, user.id);
+    return;
+  }
+
+  if (resource === "services" && body.clinic_id) {
+    const cid = Number(body.clinic_id);
+    const existingMap = await ClinicServiceMapping.findOne({ service_id: id, clinic_id: cid, deleted_at: null });
+    if (!existingMap) {
+      await createWithAutoId(ClinicServiceMapping, "clinic_service_mapping", {
+        service_id: id,
+        clinic_id: cid,
+        created_by: user.id,
+      });
+    }
+    if (body.doctor_id) {
+      const did = Number(body.doctor_id);
+      const docMap = await DoctorServiceMapping.findOne({ service_id: id, clinic_id: cid, doctor_id: did, deleted_at: null });
+      if (!docMap) {
+        await createWithAutoId(DoctorServiceMapping, "doctor_service_mappings", {
+          service_id: id,
+          clinic_id: cid,
+          doctor_id: did,
+          charges: Number(body.charges || prevDoc.charges || 0),
+          status: 1,
+          created_by: user.id,
+        });
+      }
+    }
+    return;
+  }
+
+  if (resource === "medicines") {
+    const updated = await Medicine.findOne({ id }).lean<Record<string, unknown>>();
+    if (updated) {
+      const qty = Number(updated.quntity || 0);
+      const val = String(Math.round(qty * Number(updated.purchase_price || 0) * 100) / 100);
+      await Medicine.updateOne({ id }, { $set: { stock_value: val } });
+    }
+    return;
+  }
+
+  if (resource === "order-medicines") {
+    const wasDeliveredAndPaid =
+      String(prevDoc.order_status) === "delivered" && String(prevDoc.payment_status) === "paid";
+    const updated = await Medicine.db.collection("purchased_orders").findOne({ id });
+    const nowDeliveredAndPaid =
+      updated &&
+      String(updated.order_status) === "delivered" &&
+      String(updated.payment_status) === "paid";
+    if (!wasDeliveredAndPaid && nowDeliveredAndPaid) {
+      await applyPurchaseOrderStockDelivery(updated as Record<string, unknown>, user.id);
+    }
+    return;
+  }
+
+  if (isUserType === "doctor") {
+    const docFields: Record<string, unknown> = { updated_by: user.id, updated_at: new Date() };
+    if (body.experience !== undefined) docFields.experience = String(body.experience || "");
+    if (body.Signature !== undefined) docFields.Signature = String(body.Signature || "");
+    if (body.description !== undefined) docFields.Description = String(body.description || "");
+    await Doctor.updateOne({ doctor_id: id }, { $set: docFields });
+
+    if (body.clinic_id) {
+      const cid = Number(body.clinic_id);
+      const mapped = await DoctorClinicMapping.findOne({ doctor_id: id, deleted_at: null }).lean<{ id: number; clinic_id: number }>();
+      if (mapped) {
+        if (Number(mapped.clinic_id) !== cid) {
+          await DoctorClinicMapping.updateOne({ id: mapped.id }, { $set: { clinic_id: cid, updated_at: new Date() } });
+        }
+      } else {
+        await createWithAutoId(DoctorClinicMapping, "doctor_clinic_mapping", {
+          doctor_id: id,
+          clinic_id: cid,
+          created_by: user.id,
+        });
+      }
+      await ensureDefaultDoctorSessions(id, cid, user.id);
+    }
+    if (body.commission_id) {
+      await upsertEmployeeCommission(id, Number(body.commission_id), user.id, ["doctor"]);
+    }
+  } else if (isUserType === "receptionist" && body.clinic_id) {
+    const cid = Number(body.clinic_id);
+    const clinicDoc = await Clinic.findOne({ id: cid }).lean<{ vendor_id?: number }>();
+    const vendorId = scope.isVendor ? user.id : Number(clinicDoc?.vendor_id || 1);
+    const existingRec = await Receptionist.findOne({ receptionist_id: id, deleted_at: null }).lean<{ id: number }>();
+    if (existingRec) {
+      await Receptionist.updateOne(
+        { id: existingRec.id },
+        { $set: { clinic_id: cid, vendor_id: vendorId, updated_at: new Date() } }
+      );
+    } else {
+      await createWithAutoId(Receptionist, "receptionist", {
+        receptionist_id: id,
+        clinic_id: cid,
+        vendor_id: vendorId,
+        created_by: user.id,
+      });
+    }
+  } else if (isUserType === "pharma") {
+    if (body.clinic_id) {
+      const cid = Number(body.clinic_id);
+      const clinicDoc = await Clinic.findOne({ id: cid }).lean<{ vendor_id?: number }>();
+      await User.updateOne(
+        { id },
+        { $set: { clinic_id: cid, vendor_id: scope.isVendor ? user.id : Number(clinicDoc?.vendor_id || user.id) } }
+      );
+    }
+    if (body.commission_id) {
+      await upsertEmployeeCommission(id, Number(body.commission_id), user.id, ["pharma", "medicine"]);
+    }
+  } else if (isUserType === "vendor") {
+    if (body.clinic_id) {
+      await Clinic.updateOne({ id: Number(body.clinic_id) }, { $set: { vendor_id: id, updated_at: new Date() } });
+    }
+    if (body.commission_id) {
+      await upsertEmployeeCommission(id, Number(body.commission_id), user.id, ["vendor"]);
+    }
+  }
+}

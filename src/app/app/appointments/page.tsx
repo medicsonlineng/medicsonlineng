@@ -21,9 +21,12 @@ interface AppointmentRow {
   service_name: string;
   is_video_consult: number;
   payment_status: number;
+  advance_paid_amount?: number;
+  cancellation_charge_amount?: number;
   transaction_type: string;
   encounter_id: number | null;
   start_video_link: string | null;
+  join_video_link: string | null;
 }
 
 const STATUS_BADGE: Record<string, string> = {
@@ -93,7 +96,7 @@ export default function AppointmentsPage() {
       toast.success(
         status === "check_in" && d.encounter_id
           ? `Checked in! Encounter #${d.encounter_id} ready.`
-          : "Appointment status updated."
+          : d.message || "Appointment status updated."
       );
       loadData();
     } else {
@@ -296,21 +299,92 @@ export default function AppointmentsPage() {
                       </select>
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        onClick={() => handlePaymentToggle(r)}
-                        className={`badge border-0 px-2 py-1 ${
-                          r.payment_status === 1
-                            ? "bg-success-subtle text-success"
-                            : "bg-warning-subtle text-warning"
-                        }`}
-                        title="Click to toggle payment status"
-                      >
-                        {r.payment_status === 1 ? "Paid" : "Pending"} ({r.transaction_type})
-                      </button>
+                      {(() => {
+                        const advancePaid = Number(r.advance_paid_amount || 0);
+                        const isCancelled = r.status === "cancelled";
+                        if (isCancelled && r.payment_status === 1) {
+                          return (
+                            <span className="badge bg-success-subtle text-success px-2 py-1">
+                              Refunded ({r.transaction_type})
+                            </span>
+                          );
+                        }
+                        if (isCancelled && advancePaid > 0) {
+                          return (
+                            <span className="badge bg-success-subtle text-success px-2 py-1">
+                              Advance Refunded ({r.transaction_type})
+                            </span>
+                          );
+                        }
+                        if (!isCancelled && r.payment_status !== 1 && advancePaid > 0) {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => handlePaymentToggle(r)}
+                              className="badge border-0 px-2 py-1 bg-info-subtle text-info"
+                              title="Click to toggle full payment status"
+                            >
+                              Advance Paid ({r.transaction_type})
+                            </button>
+                          );
+                        }
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => handlePaymentToggle(r)}
+                            disabled={isCancelled}
+                            className={`badge border-0 px-2 py-1 ${
+                              r.payment_status === 1
+                                ? "bg-success-subtle text-success"
+                                : "bg-warning-subtle text-warning"
+                            }`}
+                            title={isCancelled ? "Cancelled appointment" : "Click to toggle payment status"}
+                          >
+                            {r.payment_status === 1 ? "Paid" : "Pending"} ({r.transaction_type})
+                          </button>
+                        );
+                      })()}
+                      {Number(r.cancellation_charge_amount || 0) > 0 && (
+                        <div className="text-muted mt-1" style={{ fontSize: 10 }}>
+                          Fee: {currency}{Number(r.cancellation_charge_amount).toFixed(2)}
+                        </div>
+                      )}
                     </td>
                     <td className="text-end">
                       <div className="d-inline-flex gap-1">
+                        {(r.start_video_link || r.join_video_link) ? (
+                          <a
+                            href={String(r.start_video_link || r.join_video_link)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn btn-sm btn-success"
+                            title="Start Video Meeting"
+                          >
+                            <i className="ph ph-video-camera" />
+                          </a>
+                        ) : r.is_video_consult === 1 && !["cancelled", "checkout"].includes(r.status) ? (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await fetch("/api/backend/telemed/google", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ action: "generate_meeting", appointment_id: r.id }),
+                              });
+                              const j = await res.json();
+                              if (j.status) {
+                                toast.success(j.message);
+                                loadData();
+                              } else {
+                                toast.error(j.message || "Unable to generate video link.");
+                              }
+                            }}
+                            className="btn btn-sm btn-outline-success"
+                            title="Generate Video Consultation Link"
+                          >
+                            <i className="ph ph-video-camera-plus" />
+                          </button>
+                        ) : null}
                         {r.encounter_id && (
                           <Link
                             href={`/app/encounter/encounter-detail-page/${r.encounter_id}`}

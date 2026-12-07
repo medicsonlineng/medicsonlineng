@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { EnrichedClinic, EnrichedDoctor, EnrichedService } from "@/lib/frontend-data";
+import { sortClinicsByDistance } from "@/lib/location";
 import { useApp } from "@/components/providers/AppProvider";
 
 interface PricingState {
@@ -71,6 +72,39 @@ export function BookingWizardClient({
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [pricing, setPricing] = useState<PricingState | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locatingClinic, setLocatingClinic] = useState(false);
+
+  const orderedClinics: Array<EnrichedClinic & { distance_km?: number }> = userCoords
+    ? sortClinicsByDistance(clinics, userCoords.lat, userCoords.lng)
+    : clinics;
+
+  const handleSortNearest = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      toast.error("Geolocation is unavailable in this browser.");
+      return;
+    }
+    setLocatingClinic(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setUserCoords(coords);
+        const sorted = sortClinicsByDistance(clinics, coords.lat, coords.lng);
+        if (sorted[0]) setSelectedClinic(sorted[0]);
+        setLocatingClinic(false);
+        toast.success(
+          sorted[0]?.distance_km !== undefined
+            ? `Closest hospital selected: ${sorted[0].name} (${sorted[0].distance_km.toFixed(1)} km away)`
+            : "Hospitals sorted nearest to you!"
+        );
+      },
+      () => {
+        setLocatingClinic(false);
+        toast.info("Location access declined.");
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
 
   const clinicMatchedDoctors = selectedClinic
     ? doctors.filter((d) => d.clinic_ids.length === 0 || d.clinic_ids.includes(selectedClinic.id))
@@ -317,9 +351,20 @@ export function BookingWizardClient({
             {/* Step 0: Choose Clinic */}
             {step === 0 && (
               <div>
-                <h5 className="fw-semibold mb-3">Select Clinic</h5>
+                <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                  <h5 className="fw-semibold mb-0">Select Clinic</h5>
+                  <button
+                    type="button"
+                    disabled={locatingClinic}
+                    onClick={handleSortNearest}
+                    className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
+                  >
+                    <i className="ph ph-navigation-arrow" />
+                    {locatingClinic ? "Finding Nearest..." : userCoords ? "Refresh Nearest Hospital" : "Use My Location (Nearest)"}
+                  </button>
+                </div>
                 <div className="row row-cols-1 row-cols-md-2 g-3">
-                  {clinics.map((c) => {
+                  {orderedClinics.map((c) => {
                     const active = selectedClinic?.id === c.id;
                     return (
                       <div key={c.id} className="col">
@@ -343,7 +388,14 @@ export function BookingWizardClient({
                                 <i className="ph ph-map-pin-line me-1" />
                                 {[c.address, c.city_name].filter(Boolean).join(", ")}
                               </p>
-                              <span className="badge bg-success-subtle text-success">Open</span>
+                              <div className="d-flex flex-wrap gap-1 align-items-center">
+                                <span className="badge bg-success-subtle text-success">Open</span>
+                                {typeof c.distance_km === "number" && (
+                                  <span className="badge bg-primary-subtle text-primary">
+                                    {c.distance_km.toFixed(1)} km away
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
                         </div>

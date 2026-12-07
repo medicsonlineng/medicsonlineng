@@ -25,6 +25,16 @@ export default function DoctorsAdminPage() {
     if (d.status) { toast.success(d.message); reload(); }
   };
 
+  const toggleBan = async (row: Record<string, unknown>, reload: () => void) => {
+    const res = await fetch("/api/backend/crud/doctors", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ _action: "toggle_ban", id: row.id, is_banned: Number(row.is_banned) === 1 ? 0 : 1 }),
+    });
+    const d = await res.json();
+    if (d.status) { toast.success(d.message); reload(); } else toast.error(d.message);
+  };
+
   return (
     <KiviCrudModule
       resource="doctors"
@@ -33,6 +43,7 @@ export default function DoctorsAdminPage() {
       columns={[
         { key: "id", label: "ID" },
         { key: "first_name", label: "Doctor", render: (r) => <strong>Dr. {String(r.first_name || "")} {String(r.last_name || "")}</strong> },
+        { key: "clinic_name", label: "Primary Clinic" },
         { key: "email", label: "Email" },
         { key: "mobile", label: "Mobile" },
         { key: "gender", label: "Gender", type: "badge" },
@@ -45,14 +56,21 @@ export default function DoctorsAdminPage() {
         { name: "email", label: "Email", type: "email", required: true, col: "col-md-6" },
         { name: "mobile", label: "Mobile", required: true, col: "col-md-6" },
         { name: "password", label: "Password (blank = unchanged)", type: "password", col: "col-md-6" },
+        { name: "date_of_birth", label: "Date of Birth", type: "date", col: "col-md-6" },
         { name: "gender", label: "Gender", type: "select", defaultValue: "male", options: [{ value: "male", label: "Male" }, { value: "female", label: "Female" }, { value: "other", label: "Other" }], col: "col-md-6" },
-        { name: "clinic_id", label: "Assign Clinic", type: "select", optionsResource: "clinics", col: "col-md-6" },
+        { name: "clinic_id", label: "Assign Clinic", type: "select", optionsResource: "clinics", required: true, col: "col-md-6" },
+        { name: "commission_id", label: "Commission Plan", type: "select", optionsResource: "commissions", optionLabelKey: "title", col: "col-md-6" },
+        { name: "vendor_id", label: "Clinic Admin (Optional)", type: "select", optionsResource: "multivendors", col: "col-md-6" },
         { name: "experience", label: "Experience / Qualification", col: "col-md-6" },
+        { name: "Signature", label: "Signature / License Title", col: "col-md-6" },
+        { name: "file_url", label: "Profile Photo", type: "file", col: "col-md-12" },
+        { name: "address", label: "Address", type: "textarea" },
         { name: "description", label: "About Doctor", type: "textarea" },
         { name: "status", label: "Active", type: "checkbox", defaultValue: 1 },
       ]}
       extraActions={[
         { label: "Verify Doctor", icon: "ph ph-check-circle", className: "btn-outline-success", onClick: verifyUser },
+        { label: "Block / Unblock", icon: "ph ph-prohibit", className: "btn-outline-secondary", onClick: toggleBan },
         { label: "Change Password", icon: "ph ph-key", className: "btn-outline-warning", onClick: changePwd },
       ]}
     />

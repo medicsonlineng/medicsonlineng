@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { toast } from "sonner";
 
 export default function ClinicAppointmentDetailPage() {
   const params = useParams();
@@ -11,8 +12,9 @@ export default function ClinicAppointmentDetailPage() {
   const [data, setData] = useState<any>(null);
   const [currency, setCurrency] = useState("₦");
   const [loading, setLoading] = useState(true);
+  const [generatingLink, setGeneratingLink] = useState(false);
 
-  useEffect(() => {
+  const loadAppointment = useCallback(() => {
     if (!id) return;
     fetch(`/api/backend/appointments?id=${id}`)
       .then((r) => r.json())
@@ -24,6 +26,30 @@ export default function ClinicAppointmentDetailPage() {
       })
       .finally(() => setLoading(false));
   }, [id]);
+
+  useEffect(() => {
+    loadAppointment();
+  }, [loadAppointment]);
+
+  const handleGenerateMeeting = async () => {
+    setGeneratingLink(true);
+    try {
+      const res = await fetch("/api/backend/telemed/google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "generate_meeting", appointment_id: id }),
+      });
+      const j = await res.json();
+      if (j.status) {
+        toast.success(j.message);
+        loadAppointment();
+      } else {
+        toast.error(j.message || "Unable to generate video link.");
+      }
+    } finally {
+      setGeneratingLink(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -132,22 +158,50 @@ export default function ClinicAppointmentDetailPage() {
                 </div>
               </div>
 
-              {(data.start_video_link || data.join_video_link) && (
-                <div className="alert alert-info mt-3 mb-0 d-flex align-items-center justify-content-between">
+              {(data.start_video_link || data.join_video_link) ? (
+                <div className="alert alert-info mt-3 mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2">
                   <div>
                     <i className="ph ph-video-camera me-2" />
-                    <strong>Telemed Video Consultation Link</strong>
+                    <strong>
+                      Telemed Video Consultation ({data.meeting_type === "google_meet" ? "Google Meet" : "Zoom"})
+                    </strong>
                   </div>
-                  <a
-                    href={data.start_video_link || data.join_video_link}
-                    target="_blank"
-                    rel="noreferrer"
+                  <div className="d-flex gap-2">
+                    <button
+                      type="button"
+                      disabled={generatingLink}
+                      onClick={handleGenerateMeeting}
+                      className="btn btn-sm btn-outline-primary"
+                    >
+                      {generatingLink ? "Regenerating..." : "Regenerate Link"}
+                    </button>
+                    <a
+                      href={data.start_video_link || data.join_video_link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn btn-sm btn-primary"
+                    >
+                      Start / Launch Video Meeting
+                    </a>
+                  </div>
+                </div>
+              ) : data.service?.is_video_consult === 1 && !["cancelled", "checkout"].includes(data.status) ? (
+                <div className="alert alert-warning mt-3 mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                  <div>
+                    <i className="ph ph-video-camera me-2" />
+                    <strong>Video Consultation Enabled</strong> — no meeting link generated yet.
+                  </div>
+                  <button
+                    type="button"
+                    disabled={generatingLink}
+                    onClick={handleGenerateMeeting}
                     className="btn btn-sm btn-primary"
                   >
-                    Launch Video Meeting
-                  </a>
+                    <i className="ph ph-video-camera-plus me-1" />
+                    {generatingLink ? "Generating..." : "Generate Meeting Link"}
+                  </button>
                 </div>
-              )}
+              ) : null}
             </div>
           </div>
 

@@ -16,6 +16,35 @@ export default function StaffMyProfilePage() {
   });
   const [pwd, setPwd] = useState({ current_password: "", new_password: "", confirm_password: "" });
   const [saving, setSaving] = useState(false);
+  const [googleStatus, setGoogleStatus] = useState<{
+    connected: boolean;
+    has_client_config: boolean;
+  }>({ connected: false, has_client_config: false });
+
+  useEffect(() => {
+    fetch("/api/backend/telemed/google")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.status) {
+          setGoogleStatus({
+            connected: Boolean(d.connected),
+            has_client_config: Boolean(d.has_client_config),
+          });
+        }
+      })
+      .catch(() => undefined);
+
+    if (typeof window !== "undefined") {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get("google_connected") === "1") {
+        toast.success("Google Calendar connected for Google Meet consultations!");
+      } else if (qs.get("google_error") === "missing_credentials") {
+        toast.error("Google OAuth Client ID & Secret are not configured in Admin Telemed Settings yet.");
+      } else if (qs.get("google_error")) {
+        toast.error("Google Calendar authorization failed.");
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -184,14 +213,47 @@ export default function StaffMyProfilePage() {
           </form>
 
           <div className="card border-0 shadow-sm">
-            <div className="card-header bg-transparent fw-bold">Google Calendar & Meet Sync</div>
+            <div className="card-header bg-transparent d-flex justify-content-between align-items-center fw-bold">
+              <span>Google Calendar &amp; Meet Sync</span>
+              <span className={`badge ${googleStatus.connected ? "bg-success" : "bg-secondary"}`}>
+                {googleStatus.connected ? "Connected" : "Not Connected"}
+              </span>
+            </div>
             <div className="card-body">
               <p className="small text-muted">
                 Connect your Google account to automatically generate Google Meet consultation links for online video appointments.
               </p>
-              <a href="/api/auth/google" className="btn btn-outline-primary btn-sm">
-                <i className="ph ph-google-logo me-1" /> Connect Google Account
-              </a>
+              <div className="d-flex flex-wrap gap-2">
+                <a href="/api/backend/telemed/google?redirect=1" className="btn btn-outline-primary btn-sm">
+                  <i className="ph ph-google-logo me-1" />{" "}
+                  {googleStatus.connected ? "Reconnect Google Account" : "Connect Google Account"}
+                </a>
+                {googleStatus.connected && (
+                  <button
+                    type="button"
+                    className="btn btn-outline-danger btn-sm"
+                    onClick={async () => {
+                      const res = await fetch("/api/backend/telemed/google", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "disconnect" }),
+                      });
+                      const d = await res.json();
+                      if (d.status) {
+                        toast.success(d.message);
+                        setGoogleStatus((prev) => ({ ...prev, connected: false }));
+                      }
+                    }}
+                  >
+                    Disconnect
+                  </button>
+                )}
+              </div>
+              {!googleStatus.has_client_config && (
+                <small className="text-warning d-block mt-2">
+                  Configure Google OAuth Client ID &amp; Secret under Settings → Telemed Service to enable live OAuth.
+                </small>
+              )}
             </div>
           </div>
         </div>

@@ -11,7 +11,7 @@ import {
   PENDING_2FA_COOKIE,
 } from "@/lib/auth";
 import { sendMail } from "@/lib/mail";
-import { BRAND_NAME } from "@/lib/settings";
+import { BRAND_NAME, getSettingsMap } from "@/lib/settings";
 
 export async function POST(request: NextRequest) {
   try {
@@ -86,6 +86,30 @@ export async function POST(request: NextRequest) {
         { status: false, message: "Patients cannot access the Admin/Staff portal. Please sign in at /login." },
         { status: 403 }
       );
+    }
+
+    if (portal === "admin") {
+      const settings = await getSettingsMap();
+      const multiVendorEnabled = String(settings.view_clinic_admin ?? settings.multi_vendor ?? "1") !== "0";
+      const isSuperAdmin = hydrated.roles.includes("admin") || hydrated.roles.includes("demo_admin");
+
+      if (!multiVendorEnabled && hydrated.roles.includes("vendor") && !isSuperAdmin) {
+        return NextResponse.json(
+          { status: false, message: "Multi-vendor mode is currently disabled by administrator." },
+          { status: 403 }
+        );
+      }
+
+      if (!isSuperAdmin && !user.email_verified_at) {
+        return NextResponse.json(
+          {
+            status: false,
+            pending_verification: true,
+            message: "Your partner/staff account is awaiting administrator verification before portal login.",
+          },
+          { status: 403 }
+        );
+      }
     }
 
     // Optional 2FA challenge on patient login (exact KiviCare parity)

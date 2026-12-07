@@ -48,6 +48,34 @@ export default function PatientAppointmentDetailPage({
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelling, setCancelling] = useState(false);
+  const [cancelPreview, setCancelPreview] = useState<{
+    totalAmount: number;
+    paymentStatus: number;
+    advancePaid: number;
+    paidAmount: number;
+    chargeAmount: number;
+    chargeType: string;
+    chargeValue: number;
+    refundAmount: number;
+    walletDeduct: number;
+  } | null>(null);
+  const [loadingCancelPreview, setLoadingCancelPreview] = useState(false);
+
+  const openCancelModal = async () => {
+    setCancelReason("");
+    setCancelPreview(null);
+    setCancelOpen(true);
+    setLoadingCancelPreview(true);
+    try {
+      const res = await fetch(`/api/frontend/appointments?id=${id}&preview_cancel=1`, { cache: "no-store" });
+      const json = await res.json();
+      if (json.status && json.cancel_preview) {
+        setCancelPreview(json.cancel_preview);
+      }
+    } finally {
+      setLoadingCancelPreview(false);
+    }
+  };
 
   useEffect(() => {
     setMounted(true);
@@ -275,10 +303,7 @@ export default function PatientAppointmentDetailPage({
               {!["checkout", "cancelled"].includes(apptStatus) && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setCancelReason("");
-                    setCancelOpen(true);
-                  }}
+                  onClick={openCancelModal}
                   className="btn btn-outline-danger btn-sm"
                 >
                   Cancel Appointment
@@ -934,8 +959,56 @@ export default function PatientAppointmentDetailPage({
                   <form onSubmit={handleCancelSubmit}>
                     <div className="modal-body">
                       <p className="font-size-14 text-muted mb-3">
-                        Eligible paid amounts are automatically refunded to your MedicsOnline Wallet.
+                        Eligible paid amounts are automatically refunded to your MedicsOnline Wallet (after applicable cancellation charges).
                       </p>
+                      {loadingCancelPreview ? (
+                        <div className="border rounded p-3 mb-3 text-center small text-muted">
+                          <span className="spinner-border spinner-border-sm me-2 text-primary" />
+                          Calculating cancellation &amp; refund breakdown...
+                        </div>
+                      ) : cancelPreview && (
+                        <div className="border rounded p-3 mb-3 font-size-14 d-flex flex-column gap-2">
+                          <div className="d-flex justify-content-between">
+                            <span className="text-muted">Paid Amount</span>
+                            <span className="fw-semibold">{formatCurrency(cancelPreview.paidAmount)}</span>
+                          </div>
+                          <div className="d-flex justify-content-between">
+                            <span className="text-muted">
+                              Cancellation Charge
+                              {cancelPreview.chargeType === "percentage" && cancelPreview.chargeValue > 0
+                                ? ` (${cancelPreview.chargeValue}%)`
+                                : ""}
+                            </span>
+                            <span className="fw-semibold text-danger">
+                              {formatCurrency(cancelPreview.chargeAmount)}
+                            </span>
+                          </div>
+                          {cancelPreview.refundAmount > 0 ? (
+                            <div
+                              className="d-flex justify-content-between align-items-center px-2 py-2 rounded mt-1"
+                              style={{ backgroundColor: "#e6f4ea" }}
+                            >
+                              <span className="fw-semibold text-success">Refund to Wallet</span>
+                              <span className="fw-bold text-dark">{formatCurrency(cancelPreview.refundAmount)}</span>
+                            </div>
+                          ) : cancelPreview.walletDeduct > 0 ? (
+                            <div
+                              className="px-2 py-2 rounded mt-1"
+                              style={{ backgroundColor: "#fdecea" }}
+                            >
+                              <div className="d-flex justify-content-between align-items-center">
+                                <span className="fw-semibold text-danger">Wallet Deduction</span>
+                                <span className="fw-bold text-dark">{formatCurrency(cancelPreview.walletDeduct)}</span>
+                              </div>
+                              <small className="text-danger d-block mt-1">
+                                Cancellation charge exceeds advance/paid amount and will be deducted from your Wallet.
+                              </small>
+                            </div>
+                          ) : (
+                            <div className="text-muted small">No wallet refund or deduction applies.</div>
+                          )}
+                        </div>
+                      )}
                       <label className="form-label font-size-14 fw-semibold">Reason (Optional)</label>
                       <textarea
                         className="form-control"

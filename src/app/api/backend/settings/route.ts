@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { hasPermission, isBackendStaff } from "@/lib/rbac";
 import { getSettingsMap, upsertSettings, invalidateSettingsCache, BRAND_NAME } from "@/lib/settings";
 import { sendMail } from "@/lib/mail";
 import { logActivity } from "@/lib/notifications";
@@ -17,6 +18,7 @@ import {
 export async function GET() {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!isBackendStaff(session)) return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
 
   await connectDB();
   const [settings, holidays, doctorHolidays, bodychart, clinics, doctors, languages] = await Promise.all([
@@ -47,10 +49,32 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!isBackendStaff(session)) return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
 
   await connectDB();
   const body = await request.json();
   const action = String(body.action || "save_settings");
+
+  const permNeeded =
+    action === "add_holiday" || action === "delete_holiday"
+      ? ["setting_holiday", "edit_setting"]
+      : action === "add_doctor_holiday" || action === "delete_doctor_holiday"
+      ? ["setting_doctor_holiday", "edit_setting"]
+      : action === "save_bodychart"
+      ? ["setting_body_chart", "edit_setting"]
+      : action === "save_language"
+      ? ["setting_language", "edit_setting"]
+      : ["edit_settings", "edit_setting", "add_setting", "setting_telemed_service", "setting_quick_booking", "setting_holiday"];
+
+  if (!hasPermission(session, permNeeded)) {
+    return NextResponse.json({ status: false, message: "Forbidden: missing settings permission." }, { status: 403 });
+  }
+
+  if ((action === "add_doctor_holiday" || action === "delete_doctor_holiday") && !session.roles.includes("admin") && !session.roles.includes("demo_admin")) {
+    if (session.roles.includes("doctor") && body.doctor_id && Number(body.doctor_id) !== session.id) {
+      return NextResponse.json({ status: false, message: "Forbidden: doctors can only manage their own holidays." }, { status: 403 });
+    }
+  }
 
   if (action === "clear_cache") {
     invalidateSettingsCache();

@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { hasPermission, isBackendStaff } from "@/lib/rbac";
 import { creditWallet, debitWallet, getOrCreateWallet } from "@/lib/payments";
 import { dispatchNotification } from "@/lib/notifications";
 import { WalletHistory } from "@/models";
 
 export async function GET(request: NextRequest) {
   const session = await getSessionUser();
-  if (!session || session.roles.every((r) => r === "user")) {
+  if (!isBackendStaff(session) || !hasPermission(session, ["view_customer", "edit_customer"])) {
     return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
   }
   const userId = Number(request.nextUrl.searchParams.get("user_id") || 0);
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const session = await getSessionUser();
-  if (!session || !session.roles.some((r) => ["admin", "demo_admin", "vendor", "receptionist"].includes(r))) {
+  if (!session || !isBackendStaff(session) || !hasPermission(session, "edit_customer")) {
     return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
   }
   await connectDB();

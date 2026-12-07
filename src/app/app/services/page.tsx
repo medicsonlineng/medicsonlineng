@@ -20,7 +20,9 @@ export default function ServicesAdminPage() {
       ]}
       fields={[
         { name: "name", label: "Service Name", required: true, col: "col-md-6" },
+        { name: "system_service_id", label: "System Service (Optional)", type: "select", optionsResource: "system-services", col: "col-md-6" },
         { name: "category_id", label: "Category", type: "select", optionsResource: "categories", required: true, col: "col-md-6" },
+        { name: "file_url", label: "Service Image", type: "file", col: "col-md-6" },
         { name: "charges", label: "Charges", type: "number", required: true, col: "col-md-4" },
         { name: "duration_min", label: "Duration (Minutes)", type: "number", defaultValue: 30, col: "col-md-4" },
         { name: "type", label: "Consultation Type", type: "select", defaultValue: "in_clinic", options: [{ value: "in_clinic", label: "In-Clinic" }, { value: "online", label: "Online (Telemed)" }], col: "col-md-4" },

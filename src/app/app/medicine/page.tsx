@@ -16,6 +16,9 @@ export default function MedicinesPage() {
       columns={[
         { key: "id", label: "ID" },
         { key: "name", label: "Medicine Name", render: (r) => <strong>{String(r.name)}</strong> },
+        { key: "category_name", label: "Category" },
+        { key: "form_name", label: "Form" },
+        { key: "supplier_name", label: "Supplier" },
         { key: "dosage", label: "Dosage" },
         { key: "batch_no", label: "Batch #" },
         {
@@ -38,16 +41,20 @@ export default function MedicinesPage() {
       fields={[
         { name: "name", label: "Medicine Name", required: true, col: "col-md-6" },
         { name: "dosage", label: "Dosage (e.g. 500mg)", col: "col-md-6" },
-        { name: "category", label: "Category", type: "select", optionsResource: "medicine-categories", col: "col-md-6" },
-        { name: "form", label: "Medicine Form", type: "select", optionsResource: "medicine-forms", col: "col-md-6" },
-        { name: "manufacturer", label: "Manufacturer", type: "select", optionsResource: "manufacturers", col: "col-md-6" },
-        { name: "supplier", label: "Supplier", type: "select", optionsResource: "suppliers", optionLabelKey: "first_name", col: "col-md-6" },
-        { name: "batch_no", label: "Batch Number", col: "col-md-4" },
+        { name: "category_id", label: "Category", type: "select", optionsResource: "medicine-categories", required: true, col: "col-md-6" },
+        { name: "form_id", label: "Medicine Form", type: "select", optionsResource: "medicine-forms", required: true, col: "col-md-6" },
+        { name: "manufacturer_id", label: "Manufacturer", type: "select", optionsResource: "manufacturers", col: "col-md-6" },
+        { name: "supplier_id", label: "Supplier", type: "select", optionsResource: "suppliers", optionLabelKey: "first_name", col: "col-md-6" },
+        { name: "pharma_id", label: "Assigned Pharmacist", type: "select", optionsResource: "pharma", col: "col-md-6" },
+        { name: "batch_no", label: "Batch Number", col: "col-md-6" },
         { name: "quntity", label: "Quantity", type: "number", required: true, defaultValue: 50, col: "col-md-4" },
         { name: "re_order_level", label: "Low Stock Alert Level", type: "number", defaultValue: 10, col: "col-md-4" },
+        { name: "expiry_date", label: "Expiry Date", type: "date", required: true, col: "col-md-4" },
         { name: "purchase_price", label: "Purchase Price", type: "number", required: true, col: "col-md-4" },
         { name: "selling_price", label: "Selling Price", type: "number", required: true, col: "col-md-4" },
-        { name: "expiry_date", label: "Expiry Date", type: "date", required: true, col: "col-md-4" },
+        { name: "is_inclusive_tax", label: "Inclusive Tax", type: "checkbox", defaultValue: 0, col: "col-md-4" },
+        { name: "start_serial_no", label: "Start Serial No.", col: "col-md-6" },
+        { name: "end_serial_no", label: "End Serial No.", col: "col-md-6" },
         { name: "note", label: "Notes / Storage Instructions", type: "textarea", col: "col-12" },
       ]}
       extraActions={[

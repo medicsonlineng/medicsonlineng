@@ -153,10 +153,16 @@ export function ClinicCard({ clinic }: { clinic: EnrichedClinic }) {
             />
           </div>
         </Link>
-        <div className="d-flex position-absolute gap-3 align-content-center clinics-meta">
+        <div className="d-flex position-absolute gap-2 align-content-center clinics-meta flex-wrap">
           <span className="clinics-meta-box fw-bold text-uppercase bg-success badge rounded-pill">
             Open
           </span>
+          {typeof clinic.distance_km === "number" && (
+            <span className="badge bg-primary rounded-pill fw-semibold d-inline-flex align-items-center gap-1">
+              <i className="ph ph-navigation-arrow" />
+              {clinic.distance_km.toFixed(1)} km away
+            </span>
+          )}
         </div>
       </div>
 
@@ -168,7 +174,11 @@ export function ClinicCard({ clinic }: { clinic: EnrichedClinic }) {
         <div className="d-flex align-items-start gap-2 mb-2">
           <i className="ph ph-map-pin-line align-middle font-size-18 mt-1" />
           <a
-            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(clinic.address)}`}
+            href={
+              clinic.latitude && clinic.longitude
+                ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${clinic.latitude},${clinic.longitude}`)}`
+                : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(clinic.address)}`
+            }
             target="_blank"
             rel="noreferrer"
             className="m-0 font-size-14 text-decoration-underline line-count-2"

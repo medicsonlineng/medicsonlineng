@@ -1,8 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
+import * as OTPAuth from "otpauth";
 import { connectDB } from "@/lib/db";
-import { User, Role, ModelHasRole, Wallet, createWithAutoId } from "@/models";
+import {
+  Clinic,
+  Commission,
+  Doctor,
+  DoctorClinicMapping,
+  EmployeeCommission,
+  Role,
+  ModelHasRole,
+  SystemServiceCategory as SysSpecModel,
+  User,
+  UserProfile,
+  Wallet,
+  createWithAutoId,
+} from "@/models";
+import { ensureDefaultClinicSessions, ensureDefaultDoctorSessions, slugify } from "@/lib/crud-hooks";
 import { hashPassword, signSessionToken, setSessionCookie, hydrateAuthUser } from "@/lib/auth";
+import { sendMail } from "@/lib/mail";
 import { dispatchNotification } from "@/lib/notifications";
+import { BRAND_NAME } from "@/lib/settings";
+
+const ALLOWED_SIGNUP_ROLES = ["user", "vendor", "doctor", "pharma"] as const;
+type SignupRole = (typeof ALLOWED_SIGNUP_ROLES)[number];
 
 export async function POST(request: NextRequest) {
   try {
@@ -15,6 +35,11 @@ export async function POST(request: NextRequest) {
     const password = String(body.password || "");
     const gender = String(body.gender || "male");
     const dob = body.date_of_birth ? String(body.date_of_birth) : null;
+    const rawType = String(body.user_type || "user").toLowerCase();
+    const userType: SignupRole = ALLOWED_SIGNUP_ROLES.includes(rawType as SignupRole)
+      ? (rawType as SignupRole)
+      : "user";
+    const clinicId = Number(body.clinic_id || 0);
 
     if (!firstName || !lastName || !email || !password) {
       return NextResponse.json(
@@ -30,17 +55,48 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const exists = await User.findOne({
-      email: new RegExp(`^${email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"),
-    }).lean();
-    if (exists) {
+    const rxEmail = new RegExp(`^${email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+    const existsEmail = await User.findOne({ email: rxEmail, deleted_at: null }).lean();
+    if (existsEmail) {
       return NextResponse.json(
         { status: false, message: "This email is already registered." },
         { status: 422 }
       );
     }
 
+    if (mobile) {
+      const rxMobile = new RegExp(`^${mobile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+      const existsMobile = await User.findOne({ mobile: rxMobile, deleted_at: null }).lean();
+      if (existsMobile) {
+        return NextResponse.json(
+          { status: false, message: "This phone number is already registered." },
+          { status: 422 }
+        );
+      }
+    }
+
+    if ((userType === "doctor" || userType === "pharma") && !clinicId) {
+      return NextResponse.json(
+        { status: false, message: "Please select the hospital/clinic you belong to." },
+        { status: 422 }
+      );
+    }
+
+    const clinicDoc = clinicId
+      ? await Clinic.findOne({ id: clinicId, deleted_at: null }).lean<{ id: number; name?: string; vendor_id?: number }>()
+      : null;
+
+    if ((userType === "doctor" || userType === "pharma") && !clinicDoc) {
+      return NextResponse.json(
+        { status: false, message: "Selected clinic was not found." },
+        { status: 422 }
+      );
+    }
+
+    const isPatient = userType === "user";
     const hashedPassword = await hashPassword(password);
+    const totpSecret = new OTPAuth.Secret({ size: 20 }).base32;
+
     const created = await createWithAutoId(User, "users", {
       username: email.split("@")[0],
       first_name: firstName,
@@ -49,50 +105,176 @@ export async function POST(request: NextRequest) {
       mobile: mobile || null,
       gender,
       date_of_birth: dob,
+      address: body.address ? String(body.address) : null,
       password: hashedPassword,
-      user_type: "user",
+      user_type: userType,
+      clinic_id: userType === "pharma" ? clinicId : null,
+      vendor_id: clinicDoc?.vendor_id || null,
       status: 1,
       is_banned: 0,
       is_google_authentication: 0,
-      email_verified_at: new Date(),
+      google2fa_secret: totpSecret,
+      email_verified_at: isPatient ? new Date() : null,
     });
 
     const userId = Number(created.id);
-    const userRole = await Role.findOne({ name: "user" }).lean<{ id: number }>();
-    if (userRole) {
+    const roleDoc = await Role.findOne({ name: userType }).lean<{ id: number }>();
+    if (roleDoc) {
       await ModelHasRole.create({
-        role_id: Number(userRole.id),
+        role_id: Number(roleDoc.id),
         model_type: "App\\Models\\User",
         model_id: userId,
       });
     }
 
-    await createWithAutoId(Wallet, "wallets", {
-      title: `${firstName} ${lastName}`,
-      user_id: userId,
-      amount: 0,
-      status: 1,
-    });
+    if (isPatient) {
+      await createWithAutoId(Wallet, "wallets", {
+        title: `${firstName} ${lastName}`,
+        user_id: userId,
+        amount: 0,
+        status: 1,
+      });
+    } else if (userType === "doctor") {
+      await createWithAutoId(UserProfile, "user_profiles", {
+        user_id: userId,
+        address: String(body.address || ""),
+        date_of_birth: dob,
+      });
+      await createWithAutoId(Doctor, "doctors", {
+        doctor_id: userId,
+        vendor_id: Number(clinicDoc?.vendor_id || 1),
+        experience: String(body.experience || ""),
+        Description: String(body.description || ""),
+        status: 1,
+      });
+      await createWithAutoId(DoctorClinicMapping, "doctor_clinic_mapping", {
+        doctor_id: userId,
+        clinic_id: clinicId,
+      });
+      await ensureDefaultDoctorSessions(userId, clinicId, userId);
+      const docComm = await Commission.findOne({ deleted_at: null, type: { $in: ["doctor", "service"] } }).sort({ id: 1 }).lean<{ id: number }>();
+      if (docComm?.id) {
+        await createWithAutoId(EmployeeCommission, "employee_commissions", {
+          employee_id: userId,
+          commission_id: Number(docComm.id),
+          created_by: userId,
+        });
+      }
+    } else if (userType === "pharma") {
+      const pharmaComm = await Commission.findOne({ deleted_at: null, type: { $in: ["pharma", "medicine", "service"] } }).sort({ id: 1 }).lean<{ id: number }>();
+      if (pharmaComm?.id) {
+        await createWithAutoId(EmployeeCommission, "employee_commissions", {
+          employee_id: userId,
+          commission_id: Number(pharmaComm.id),
+          created_by: userId,
+        });
+      }
+      await dispatchNotification({
+        type: "add_pharma",
+        recipientUserIds: [userId],
+        variables: { id: userId, name: `${firstName} ${lastName}` },
+      });
+    } else if (userType === "vendor") {
+      const venComm = await Commission.findOne({ deleted_at: null, type: { $in: ["vendor", "admin_fees", "service"] } }).sort({ id: 1 }).lean<{ id: number }>();
+      if (venComm?.id) {
+        await createWithAutoId(EmployeeCommission, "employee_commissions", {
+          employee_id: userId,
+          commission_id: Number(venComm.id),
+          created_by: userId,
+        });
+      }
+      const optionalClinicName = String(body.clinic_name || "").trim();
+      if (optionalClinicName) {
+        const specInput = String(body.clinic_specialty || "").trim();
+        let specId: number | null = null;
+        if (specInput) {
+          const specDoc = await SysSpecModel.findOne({
+            name: new RegExp(`^${specInput.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"),
+          }).lean<{ id: number }>();
+          specId = specDoc?.id ? Number(specDoc.id) : null;
+        }
+        const createdClinic = await createWithAutoId(Clinic, "clinic", {
+          name: optionalClinicName,
+          slug: slugify(optionalClinicName),
+          system_service_category: specId,
+          email,
+          contact_number: mobile || "",
+          address: String(body.clinic_address || body.address || "Nigeria"),
+          time_slot: 15,
+          vendor_id: userId,
+          status: 0, // Pending admin approval alongside partner verification
+          created_by: userId,
+        });
+        await ensureDefaultClinicSessions(Number(createdClinic.id), userId);
+      }
+    }
 
-    const hydrated = await hydrateAuthUser(userId);
-    const token = await signSessionToken({ uid: userId, role: "user", kind: "user" }, "30d");
+    if (isPatient) {
+      await sendMail({
+        to: email,
+        subject: `Welcome to ${BRAND_NAME}!`,
+        html: `<p>Hello <strong>${firstName} ${lastName}</strong>,</p>
+          <p>Welcome to <strong>${BRAND_NAME}</strong>! Your patient account is active and ready to book hospital or video consultations across Nigeria.</p>`,
+      }).catch(() => undefined);
 
+      const hydrated = await hydrateAuthUser(userId);
+      const token = await signSessionToken({ uid: userId, role: "user", kind: "user" }, "30d");
+
+      await dispatchNotification({
+        type: "resend_user_credentials",
+        recipientUserIds: [userId],
+        variables: {
+          user_id: userId,
+          user_name: `${firstName} ${lastName}`,
+          user_email: email,
+        },
+      });
+
+      const response = NextResponse.json(
+        {
+          status: true,
+          pending_verification: false,
+          user: hydrated,
+          redirect: "/",
+          message: "Registration successful.",
+        },
+        { status: 201 }
+      );
+      setSessionCookie(response, token, true);
+      return response;
+    }
+
+    // Partner / Staff onboarding: await administrator verification before staff login
+    const admins = await User.find({ user_type: "admin", deleted_at: null })
+      .select({ id: 1 })
+      .lean<Array<{ id: number }>>();
     await dispatchNotification({
       type: "resend_user_credentials",
-      recipientUserIds: [userId],
+      recipientUserIds: admins.map((a) => Number(a.id)),
       variables: {
         user_id: userId,
-        user_name: `${firstName} ${lastName}`,
+        user_name: `${firstName} ${lastName} (${userType})`,
         user_email: email,
       },
     });
+    await sendMail({
+      to: email,
+      subject: `${BRAND_NAME} Partner Application Received — Pending Approval`,
+      html: `<p>Hello <strong>${firstName} ${lastName}</strong>,</p>
+        <p>Your <strong>${userType}</strong> registration on <strong>${BRAND_NAME}</strong> has been received and is pending administrator verification.</p>
+        <p>Once an administrator approves your account, you can sign in via the staff portal at <code>/admin/login</code>.</p>`,
+    }).catch(() => undefined);
 
-    const response = NextResponse.json(
-      { status: true, user: hydrated, redirect: "/", message: "Registration successful." },
+    return NextResponse.json(
+      {
+        status: true,
+        pending_verification: true,
+        user_type: userType,
+        redirect: "/admin/login",
+        message: "Partner registration submitted! Your account is pending administrator verification before staff login.",
+      },
       { status: 201 }
     );
-    setSessionCookie(response, token, true);
-    return response;
   } catch (err) {
     console.error("[Auth Register]", err);
     return NextResponse.json({ status: false, message: "Registration failed." }, { status: 500 });

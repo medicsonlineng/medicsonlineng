@@ -7,10 +7,12 @@ import { provisionTelemedLink } from "@/lib/telemed";
 import {
   Appointment,
   AppointmentTransaction,
+  Clinic,
   ClinicsService,
   Doctor,
   DoctorClinicMapping,
   DoctorServiceMapping,
+  User,
   createWithAutoId,
 } from "@/models";
 
@@ -55,24 +57,12 @@ export async function POST(request: NextRequest) {
     }
 
     const pricing = await calculateServicePricing(serviceId, doctorUserId, clinicId);
-    const service = await ClinicsService.findOne({ id: serviceId }).lean<Record<string, unknown>>();
+    const [service, doctorDoc, clinicDoc] = await Promise.all([
+      ClinicsService.findOne({ id: serviceId }).lean<Record<string, unknown>>(),
+      doctorUserId ? User.findOne({ id: doctorUserId }).lean<Record<string, unknown>>() : null,
+      Clinic.findOne({ id: clinicId }).lean<Record<string, unknown>>(),
+    ]);
     const startDateTime = `${appointmentDate} ${appointmentTime}:00`;
-
-    // Telemedicine link provisioning if video service
-    let startVideoLink: string | null = null;
-    let joinVideoLink: string | null = null;
-    if (Number(service?.is_video_consultancy) === 1) {
-      const meeting = await provisionTelemedLink({
-        appointmentId: Date.now(),
-        serviceName: pricing.service_name,
-        startTimeIso: new Date(`${appointmentDate}T${appointmentTime}:00Z`).toISOString(),
-        durationMinutes: pricing.duration,
-      });
-      if (meeting) {
-        startVideoLink = meeting.start_video_link;
-        joinVideoLink = meeting.join_video_link;
-      }
-    }
 
     const isAdvance = pricing.is_enable_advance_payment === 1 && pricing.advance_payable_amount > 0;
     const amountDueNow = isAdvance ? pricing.advance_payable_amount : pricing.total_amount;
@@ -94,11 +84,41 @@ export async function POST(request: NextRequest) {
       advance_payment_amount: pricing.advance_payment_percentage,
       advance_paid_amount: 0,
       appointment_extra_info: description || null,
-      start_video_link: startVideoLink,
-      join_video_link: joinVideoLink,
+      start_video_link: null,
+      join_video_link: null,
     });
 
     const apptId = Number(appt.id);
+
+    // Telemedicine link provisioning if video service
+    if (Number(service?.is_video_consultancy ?? service?.is_video_consult ?? 0) === 1) {
+      const meeting = await provisionTelemedLink({
+        appointmentId: apptId,
+        serviceName: pricing.service_name,
+        startTimeIso: new Date(`${appointmentDate}T${appointmentTime.slice(0, 5)}:00Z`).toISOString(),
+        durationMinutes: pricing.duration,
+        doctorId: doctorUserId,
+        patientName: user.full_name,
+        patientEmail: user.email,
+        doctorName: doctorDoc ? `${doctorDoc.first_name || ""} ${doctorDoc.last_name || ""}`.trim() : undefined,
+        doctorEmail: doctorDoc?.email ? String(doctorDoc.email) : undefined,
+        clinicName: clinicDoc?.name ? String(clinicDoc.name) : undefined,
+        appointmentDate,
+        appointmentTime: appointmentTime.slice(0, 5),
+      });
+      if (meeting) {
+        await Appointment.updateOne(
+          { id: apptId },
+          {
+            $set: {
+              start_video_link: meeting.start_video_link,
+              join_video_link: meeting.join_video_link,
+              meeting_type: meeting.provider,
+            },
+          }
+        );
+      }
+    }
 
     await createWithAutoId(AppointmentTransaction, "appointment_transactions", {
       appointment_id: apptId,

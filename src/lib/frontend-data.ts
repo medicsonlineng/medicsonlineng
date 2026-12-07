@@ -1,6 +1,7 @@
 import { connectDB } from "@/lib/db";
 import { getMediaMap } from "@/lib/media";
 import { calculateInclusiveTax } from "@/lib/pricing";
+import { sortClinicsByDistance } from "@/lib/location";
 import { getFrontendSettingsMap, getSettingsMap, getEnabledPaymentMethods, getPrimaryCurrency } from "@/lib/settings";
 import {
   ClinicsCategory,
@@ -74,6 +75,7 @@ export interface EnrichedClinic {
   time_slot: number;
   latitude: string;
   longitude: string;
+  distance_km?: number;
   vendor_id: number;
   file_url: string;
   total_doctors: number;
@@ -212,19 +214,61 @@ export async function getEnrichedServices(opts?: {
   });
 }
 
+export async function getLocationFilterOptions(): Promise<{
+  states: Array<{ id: number; name: string }>;
+  cities: Array<{ id: number; name: string; state_id?: number }>;
+}> {
+  await connectDB();
+  const clinics = await Clinic.find({ status: 1, deleted_at: null })
+    .select("state city")
+    .lean<Array<{ state?: number; city?: number }>>();
+  const stateIds = Array.from(new Set(clinics.map((c) => Number(c.state)).filter(Boolean)));
+  const cityIds = Array.from(new Set(clinics.map((c) => Number(c.city)).filter(Boolean)));
+  const [states, cities] = await Promise.all([
+    State.find({ ...(stateIds.length ? { id: { $in: stateIds } } : {}), deleted_at: null })
+      .select("id name")
+      .sort({ name: 1 })
+      .lean<Array<{ id: number; name: string }>>(),
+    City.find({ ...(cityIds.length ? { id: { $in: cityIds } } : {}), deleted_at: null })
+      .select("id name state_id")
+      .sort({ name: 1 })
+      .lean<Array<{ id: number; name: string; state_id?: number }>>(),
+  ]);
+  return { states, cities };
+}
+
 export async function getEnrichedClinics(opts?: {
   ids?: number[];
   search?: string;
   serviceId?: number;
+  cityId?: number;
+  stateId?: number;
+  lat?: number;
+  lng?: number;
+  radiusKm?: number;
   limit?: number;
   includeDetails?: boolean;
 }): Promise<EnrichedClinic[]> {
   await connectDB();
   const filter: Record<string, unknown> = { status: 1, deleted_at: null };
   if (opts?.ids?.length) filter.id = { $in: opts.ids };
+  if (opts?.cityId) filter.city = opts.cityId;
+  if (opts?.stateId) filter.state = opts.stateId;
   if (opts?.search) {
     const rx = new RegExp(opts.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-    filter.$or = [{ name: rx }, { address: rx }, { system_service_category: rx }];
+    const [matchedCities, matchedStates] = await Promise.all([
+      City.find({ name: rx }).select("id").lean<Array<{ id: number }>>(),
+      State.find({ name: rx }).select("id").lean<Array<{ id: number }>>(),
+    ]);
+    const matchedCityIds = matchedCities.map((x) => Number(x.id));
+    const matchedStateIds = matchedStates.map((x) => Number(x.id));
+    filter.$or = [
+      { name: rx },
+      { address: rx },
+      { system_service_category: rx },
+      ...(matchedCityIds.length ? [{ city: { $in: matchedCityIds } }] : []),
+      ...(matchedStateIds.length ? [{ state: { $in: matchedStateIds } }] : []),
+    ];
   }
   if (opts?.serviceId) {
     const maps = await ClinicServiceMapping.find({ service_id: opts.serviceId }).lean<Array<{ clinic_id: number }>>();
@@ -232,7 +276,7 @@ export async function getEnrichedClinics(opts?: {
   }
 
   let q = Clinic.find(filter).sort({ id: 1 });
-  if (opts?.limit) q = q.limit(opts.limit);
+  if (opts?.limit && (opts?.lat === undefined || opts?.lng === undefined)) q = q.limit(opts.limit);
   const clinics = await q.lean<Array<Record<string, unknown>>>();
   const ids = clinics.map((c) => Number(c.id));
 
@@ -241,7 +285,7 @@ export async function getEnrichedClinics(opts?: {
   const countryIds = clinics.map((c) => Number(c.country)).filter(Boolean);
 
   const [mediaMap, docMaps, svcMaps, cities, states, countries] = await Promise.all([
-    getMediaMap("Clinics", ids, "file_url"),
+    getMediaMap(/Clinics?$/i, ids, "file_url"),
     DoctorClinicMapping.find({ clinic_id: { $in: ids } }).lean<Array<{ clinic_id: number }>>(),
     ClinicServiceMapping.find({ clinic_id: { $in: ids } }).lean<Array<{ clinic_id: number }>>(),
     City.find({ id: { $in: cityIds } }).lean<Array<{ id: number; name: string }>>(),
@@ -273,7 +317,7 @@ export async function getEnrichedClinics(opts?: {
       latitude: String(c.latitude || ""),
       longitude: String(c.longitude || ""),
       vendor_id: Number(c.vendor_id || 1),
-      file_url: mediaMap.get(id) || "/img/frontend/top-service.png",
+      file_url: mediaMap.get(id) || (typeof c.file_url === "string" && c.file_url ? c.file_url : "/img/frontend/top-service.png"),
       total_doctors: docMaps.filter((m) => Number(m.clinic_id) === id).length,
       total_services: svcMaps.filter((m) => Number(m.clinic_id) === id).length,
     };
@@ -288,6 +332,12 @@ export async function getEnrichedClinics(opts?: {
     }
     results.push(item);
   }
+
+  if (opts?.lat !== undefined && opts?.lng !== undefined && Number.isFinite(opts.lat) && Number.isFinite(opts.lng)) {
+    const sorted = sortClinicsByDistance(results, opts.lat, opts.lng, opts.radiusKm);
+    return opts.limit ? sorted.slice(0, opts.limit) : sorted;
+  }
+
   return results;
 }
 

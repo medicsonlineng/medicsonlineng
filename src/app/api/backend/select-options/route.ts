@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { resolveTenantScope } from "@/lib/rbac";
 import {
   User,
   Clinic,
@@ -17,6 +18,9 @@ import {
   Medicine,
   Country,
   State,
+  City,
+  Commission,
+  SystemService,
   SystemServiceCategory,
 } from "@/models";
 
@@ -25,6 +29,7 @@ export async function GET(request: NextRequest) {
   if (!user) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
 
   await connectDB();
+  const scope = await resolveTenantScope(user);
   const raw = request.nextUrl.searchParams.get("resources") || "";
   const requested = Array.from(
     new Set(
@@ -48,45 +53,87 @@ export async function GET(request: NextRequest) {
             .lean();
           break;
         case "doctors":
-          out[resName] = await User.find({ user_type: "doctor", deleted_at: null })
+          out[resName] = await User.find({
+            user_type: "doctor",
+            deleted_at: null,
+            ...(!scope.isSuperAdmin && scope.doctorIds.length ? { id: { $in: scope.doctorIds } } : {}),
+          })
             .select("id first_name last_name email mobile")
             .sort({ id: -1 })
             .limit(300)
             .lean();
           break;
         case "receptionists":
-          out[resName] = await User.find({ user_type: "receptionist", deleted_at: null })
+          out[resName] = await User.find({
+            user_type: "receptionist",
+            deleted_at: null,
+            ...(!scope.isSuperAdmin && scope.receptionistIds.length ? { id: { $in: scope.receptionistIds } } : {}),
+          })
             .select("id first_name last_name email")
             .sort({ id: -1 })
             .limit(200)
             .lean();
           break;
         case "multivendors":
-          out[resName] = await User.find({ user_type: "vendor", deleted_at: null })
+          out[resName] = await User.find({
+            user_type: "vendor",
+            deleted_at: null,
+            ...(scope.isVendor ? { id: user.id } : {}),
+          })
             .select("id first_name last_name email")
             .sort({ id: -1 })
             .limit(200)
             .lean();
           break;
         case "pharma":
-          out[resName] = await User.find({ user_type: "pharma", deleted_at: null })
+          out[resName] = await User.find({
+            user_type: "pharma",
+            deleted_at: null,
+            ...(!scope.isSuperAdmin && scope.pharmaIds.length ? { id: { $in: scope.pharmaIds } } : {}),
+          })
             .select("id first_name last_name email")
             .sort({ id: -1 })
             .limit(200)
             .lean();
           break;
         case "clinics":
-          out[resName] = await Clinic.find({ deleted_at: null })
+          out[resName] = await Clinic.find({
+            deleted_at: null,
+            ...((!scope.isSuperAdmin || !scope.multiVendorEnabled) && scope.clinicIds.length
+              ? { id: { $in: scope.clinicIds } }
+              : {}),
+          })
             .select("id name address")
             .sort({ id: 1 })
             .limit(250)
             .lean();
           break;
         case "services":
-          out[resName] = await ClinicsService.find({ deleted_at: null })
+          out[resName] = await ClinicsService.find({
+            deleted_at: null,
+            ...(scope.isVendor && !scope.isSuperAdmin
+              ? { $or: [{ vendor_id: user.id }, { id: { $in: scope.serviceIds } }] }
+              : !scope.isSuperAdmin && scope.serviceIds.length
+              ? { id: { $in: scope.serviceIds } }
+              : {}),
+          })
             .select("id name charges duration_min")
             .sort({ id: 1 })
             .limit(250)
+            .lean();
+          break;
+        case "system-services":
+          out[resName] = await SystemService.find({ deleted_at: null })
+            .select("id name type")
+            .sort({ name: 1 })
+            .limit(250)
+            .lean();
+          break;
+        case "commissions":
+          out[resName] = await Commission.find({ deleted_at: null })
+            .select("id title commission_type commission_value type")
+            .sort({ id: 1 })
+            .limit(100)
             .lean();
           break;
         case "categories":
@@ -174,7 +221,10 @@ export async function GET(request: NextRequest) {
           out[resName] = await Country.find({ deleted_at: null }).select("id name").sort({ name: 1 }).limit(300).lean();
           break;
         case "states":
-          out[resName] = await State.find({ deleted_at: null }).select("id name country_id").sort({ id: 1 }).limit(300).lean();
+          out[resName] = await State.find({ deleted_at: null }).select("id name country_id").sort({ name: 1 }).limit(500).lean();
+          break;
+        case "cities":
+          out[resName] = await City.find({ deleted_at: null }).select("id name state_id").sort({ name: 1 }).limit(1000).lean();
           break;
         default:
           out[resName] = [];

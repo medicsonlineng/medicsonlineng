@@ -2,6 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import type { Model } from "mongoose";
 import { connectDB } from "@/lib/db";
 import { getSessionUser, hashPassword } from "@/lib/auth";
+import {
+  assertRecordTenantAccess,
+  buildResourceTenantFilter,
+  hasResourcePermission,
+  resolveTenantScope,
+} from "@/lib/rbac";
+import {
+  applyPostCreateHooks,
+  applyPostUpdateHooks,
+  resolvePharmaIdForWrite,
+  slugify,
+  validateBeforeCrudWrite,
+} from "@/lib/crud-hooks";
+import { getMediaMap } from "@/lib/media";
 import { logActivity } from "@/lib/notifications";
 import { buildExportBuffer } from "@/lib/excel";
 import {
@@ -14,6 +28,7 @@ import {
   DoctorClinicMapping,
   DoctorServiceMapping,
   DoctorRating,
+  EmployeeCommission,
   Receptionist,
   User,
   Role,
@@ -151,8 +166,12 @@ export async function GET(
   if (!cfg) {
     return NextResponse.json({ status: false, message: `Unknown resource: ${resource}` }, { status: 404 });
   }
+  if (!hasResourcePermission(user, resource, "view")) {
+    return NextResponse.json({ status: false, message: "Forbidden: missing view permission." }, { status: 403 });
+  }
 
   await connectDB();
+  const scope = await resolveTenantScope(user);
   const sp = request.nextUrl.searchParams;
   const search = (sp.get("search") || "").trim();
   const page = Math.max(1, Number(sp.get("page") || 1));
@@ -171,20 +190,17 @@ export async function GET(
     query.expiry_date = { $lt: new Date().toISOString().slice(0, 10) };
   }
 
-  // Role scoping for vendor / doctor
-  if (user.roles.includes("vendor") && !user.roles.includes("admin")) {
-    if (["clinics", "services"].includes(resource)) query.vendor_id = user.id;
-  }
-  if (user.roles.includes("doctor") && !user.roles.includes("admin")) {
-    if (["appointments", "encounters", "billing-records"].includes(resource)) {
-      query.doctor_id = user.id;
-    }
-  }
+  // Role & tenant scoping matching PHP SetRole
+  const andConditions: Record<string, unknown>[] = [];
+  const tenantFilter = await buildResourceTenantFilter(resource, scope, user);
+  if (tenantFilter) andConditions.push(tenantFilter);
 
   if (search && cfg.searchFields.length > 0) {
     const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-    query.$or = cfg.searchFields.map((f) => ({ [f]: rx }));
+    andConditions.push({ $or: cfg.searchFields.map((f) => ({ [f]: rx })) });
   }
+  if (andConditions.length === 1) Object.assign(query, andConditions[0]);
+  else if (andConditions.length > 1) query.$and = andConditions;
 
   // Optional parent filters
   if (sp.get("country_id")) query.country_id = Number(sp.get("country_id"));
@@ -212,14 +228,40 @@ export async function GET(
     return r;
   });
 
-  // Hydrate foreign key display names for clinical/bed/billing/pharmacy/location tables
+  // Hydrate foreign key display names for clinical/bed/billing/pharmacy/location/staff tables
   if (
     sanitized.length > 0 &&
-    ["encounters", "bed-allocations", "bed-master", "billing-records", "reviews", "order-medicines", "services", "cities", "states"].includes(resource)
+    [
+      "encounters",
+      "bed-allocations",
+      "bed-master",
+      "billing-records",
+      "reviews",
+      "order-medicines",
+      "services",
+      "cities",
+      "states",
+      "medicines",
+      "expired-medicines",
+      "clinics",
+      "doctors",
+      "receptionists",
+      "pharma",
+      "multivendors",
+    ].includes(resource)
   ) {
+    const rowIds = sanitized.map((r) => Number(r.id)).filter(Boolean);
     const uIds = Array.from(
       new Set(
-        sanitized.flatMap((r) => [Number(r.user_id || 0), Number(r.patient_id || 0), Number(r.doctor_id || 0)]).filter(Boolean)
+        sanitized
+          .flatMap((r) => [
+            Number(r.user_id || 0),
+            Number(r.patient_id || 0),
+            Number(r.doctor_id || 0),
+            Number(r.vendor_id || 0),
+            Number(r.pharma_id || 0),
+          ])
+          .filter(Boolean)
       )
     );
     const clIds = Array.from(new Set(sanitized.map((r) => Number(r.clinic_id || 0)).filter(Boolean)));
@@ -228,45 +270,139 @@ export async function GET(
     const medIds = Array.from(new Set(sanitized.map((r) => Number(r.medicine_id || 0)).filter(Boolean)));
     const supIds = Array.from(new Set(sanitized.map((r) => Number(r.supplier_id || 0)).filter(Boolean)));
     const catIds = Array.from(new Set(sanitized.map((r) => Number(r.category_id || 0)).filter(Boolean)));
+    const formIds = Array.from(new Set(sanitized.map((r) => Number(r.form_id || 0)).filter(Boolean)));
+    const mfgIds = Array.from(new Set(sanitized.map((r) => Number(r.manufacturer_id || 0)).filter(Boolean)));
     const stIds = Array.from(new Set(sanitized.map((r) => Number(r.state_id || 0)).filter(Boolean)));
     const coIds = Array.from(new Set(sanitized.map((r) => Number(r.country_id || 0)).filter(Boolean)));
 
-    const [usersDocs, clinicsDocs, bedTypesDocs, bedMastersDocs, medsDocs, supDocs, catDocs, stateDocs, countryDocs] =
-      await Promise.all([
-        uIds.length ? User.find({ id: { $in: uIds } }).lean<Array<Record<string, unknown>>>() : [],
-        clIds.length ? Clinic.find({ id: { $in: clIds } }).lean<Array<Record<string, unknown>>>() : [],
-        btIds.length ? BedType.find({ id: { $in: btIds } }).lean<Array<Record<string, unknown>>>() : [],
-        bmIds.length ? BedMaster.find({ id: { $in: bmIds } }).lean<Array<Record<string, unknown>>>() : [],
-        medIds.length ? Medicine.find({ id: { $in: medIds } }).lean<Array<Record<string, unknown>>>() : [],
-        supIds.length ? Supplier.find({ id: { $in: supIds } }).lean<Array<Record<string, unknown>>>() : [],
-        catIds.length ? ClinicsCategory.find({ id: { $in: catIds } }).lean<Array<Record<string, unknown>>>() : [],
-        stIds.length ? State.find({ id: { $in: stIds } }).lean<Array<Record<string, unknown>>>() : [],
-        coIds.length ? Country.find({ id: { $in: coIds } }).lean<Array<Record<string, unknown>>>() : [],
-      ]);
+    const isMedTable = resource === "medicines" || resource === "expired-medicines";
+    const [
+      usersDocs,
+      clinicsDocs,
+      bedTypesDocs,
+      bedMastersDocs,
+      medsDocs,
+      supDocs,
+      catDocs,
+      medCatDocs,
+      medFormDocs,
+      mfgDocs,
+      stateDocs,
+      countryDocs,
+      specDocs,
+      docProfiles,
+      docMappings,
+      recMappings,
+      empComms,
+      mediaMap,
+    ] = await Promise.all([
+      uIds.length ? User.find({ id: { $in: uIds } }).lean<Array<Record<string, unknown>>>() : [],
+      clIds.length ? Clinic.find({ id: { $in: clIds } }).lean<Array<Record<string, unknown>>>() : [],
+      btIds.length ? BedType.find({ id: { $in: btIds } }).lean<Array<Record<string, unknown>>>() : [],
+      bmIds.length ? BedMaster.find({ id: { $in: bmIds } }).lean<Array<Record<string, unknown>>>() : [],
+      medIds.length ? Medicine.find({ id: { $in: medIds } }).lean<Array<Record<string, unknown>>>() : [],
+      supIds.length ? Supplier.find({ id: { $in: supIds } }).lean<Array<Record<string, unknown>>>() : [],
+      !isMedTable && catIds.length ? ClinicsCategory.find({ id: { $in: catIds } }).lean<Array<Record<string, unknown>>>() : [],
+      isMedTable && catIds.length ? MedicineCategory.find({ id: { $in: catIds } }).lean<Array<Record<string, unknown>>>() : [],
+      formIds.length ? MedicineForm.find({ id: { $in: formIds } }).lean<Array<Record<string, unknown>>>() : [],
+      mfgIds.length ? Manufacturer.find({ id: { $in: mfgIds } }).lean<Array<Record<string, unknown>>>() : [],
+      stIds.length ? State.find({ id: { $in: stIds } }).lean<Array<Record<string, unknown>>>() : [],
+      coIds.length ? Country.find({ id: { $in: coIds } }).lean<Array<Record<string, unknown>>>() : [],
+      resource === "clinics" ? SystemServiceCategory.find({ deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
+      resource === "doctors" ? Doctor.find({ doctor_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
+      resource === "doctors" ? DoctorClinicMapping.find({ doctor_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
+      resource === "receptionists" ? Receptionist.find({ receptionist_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
+      ["doctors", "pharma", "multivendors"].includes(resource)
+        ? EmployeeCommission.find({ employee_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+        : [],
+      resource === "clinics"
+        ? getMediaMap("Clinic", rowIds, "file_url")
+        : ["doctors", "receptionists", "pharma", "multivendors"].includes(resource)
+        ? getMediaMap("User", rowIds)
+        : new Map<number, string>(),
+    ]);
+
+    // Fetch clinic names mapped via DoctorClinicMapping / Receptionist when not directly on row
+    const mappedClinicIds = Array.from(
+      new Set([
+        ...docMappings.map((m) => Number(m.clinic_id || 0)),
+        ...recMappings.map((m) => Number(m.clinic_id || 0)),
+      ].filter((cid) => cid > 0 && !clIds.includes(cid)))
+    );
+    const extraClinics = mappedClinicIds.length
+      ? await Clinic.find({ id: { $in: mappedClinicIds } }).lean<Array<Record<string, unknown>>>()
+      : [];
 
     const uMap = new Map(usersDocs.map((u) => [Number(u.id), `${u.first_name || ""} ${u.last_name || ""}`.trim()]));
-    const clMap = new Map(clinicsDocs.map((c) => [Number(c.id), String(c.name || "")]));
+    const clMap = new Map([...clinicsDocs, ...extraClinics].map((c) => [Number(c.id), String(c.name || "")]));
     const btMap = new Map(bedTypesDocs.map((b) => [Number(b.id), String(b.type || "")]));
     const bmMap = new Map(bedMastersDocs.map((b) => [Number(b.id), String(b.bed || "")]));
     const medMap = new Map(medsDocs.map((m) => [Number(m.id), String(m.name || "")]));
     const supMap = new Map(supDocs.map((s) => [Number(s.id), `${s.first_name || ""} ${s.last_name || ""}`.trim()]));
     const catMap = new Map(catDocs.map((c) => [Number(c.id), String(c.name || "")]));
+    const medCatMap = new Map(medCatDocs.map((c) => [Number(c.id), String(c.name || "")]));
+    const medFormMap = new Map(medFormDocs.map((f) => [Number(f.id), String(f.name || "")]));
+    const mfgMap = new Map(mfgDocs.map((m) => [Number(m.id), String(m.name || "")]));
     const stMap = new Map(stateDocs.map((s) => [Number(s.id), String(s.name || "")]));
     const coMap = new Map(countryDocs.map((c) => [Number(c.id), String(c.name || "")]));
+    const specMap = new Map(specDocs.map((s) => [Number(s.id), String(s.name || "")]));
+    const docProfileMap = new Map(docProfiles.map((d) => [Number(d.doctor_id), d]));
+    const docClinicMap = new Map(docMappings.map((m) => [Number(m.doctor_id), Number(m.clinic_id)]));
+    const recClinicMap = new Map(recMappings.map((m) => [Number(m.receptionist_id), Number(m.clinic_id)]));
+    const empCommMap = new Map(empComms.map((ec) => [Number(ec.employee_id), Number(ec.commission_id)]));
 
     sanitized = sanitized.map((r) => {
+      const rid = Number(r.id);
       const uid = Number(r.patient_id || r.user_id || 0);
       const did = Number(r.doctor_id || 0);
+      const resolvedClinicId = Number(
+        r.clinic_id || docClinicMap.get(rid) || recClinicMap.get(rid) || 0
+      );
+      const docProf = docProfileMap.get(rid);
+      const medImg = mediaMap.get(rid);
       return {
         ...r,
         ...(uid ? { patient_name: uMap.get(uid) || `Patient #${uid}` } : {}),
         ...(did ? { doctor_name: uMap.get(did) ? `Dr. ${uMap.get(did)}` : `Doctor #${did}` } : {}),
-        ...(r.clinic_id ? { clinic_name: clMap.get(Number(r.clinic_id)) || `Clinic #${r.clinic_id}` } : {}),
+        ...(r.vendor_id ? { vendor_name: uMap.get(Number(r.vendor_id)) || `Admin #${r.vendor_id}` } : {}),
+        ...(resource === "clinics" && r.system_service_category
+          ? {
+              specialization_name:
+                specMap.get(Number(r.system_service_category)) || String(r.system_service_category),
+            }
+          : {}),
+        ...(r.pharma_id ? { pharma_name: uMap.get(Number(r.pharma_id)) || `Pharma #${r.pharma_id}` } : {}),
+        ...(resolvedClinicId
+          ? {
+              clinic_id: resolvedClinicId,
+              clinic_name: clMap.get(resolvedClinicId) || `Clinic #${resolvedClinicId}`,
+            }
+          : {}),
+        ...(docProf
+          ? {
+              experience: docProf.experience || "",
+              Signature: docProf.Signature || "",
+              description: docProf.Description || "",
+              vendor_id: docProf.vendor_id ?? r.vendor_id,
+            }
+          : {}),
+        ...(empCommMap.has(rid) ? { commission_id: empCommMap.get(rid) } : {}),
+        ...(medImg && !r.file_url ? { file_url: medImg } : {}),
         ...(r.bed_type_id ? { bed_type_name: btMap.get(Number(r.bed_type_id)) || `Type #${r.bed_type_id}` } : {}),
         ...(r.bed_master_id ? { bed_name: bmMap.get(Number(r.bed_master_id)) || `Bed #${r.bed_master_id}` } : {}),
         ...(r.medicine_id ? { medicine_name: medMap.get(Number(r.medicine_id)) || `Medicine #${r.medicine_id}` } : {}),
         ...(r.supplier_id ? { supplier_name: supMap.get(Number(r.supplier_id)) || `Supplier #${r.supplier_id}` } : {}),
-        ...(r.category_id ? { category_name: catMap.get(Number(r.category_id)) || `Category #${r.category_id}` } : {}),
+        ...(r.category_id
+          ? {
+              category_name:
+                (isMedTable ? medCatMap.get(Number(r.category_id)) : catMap.get(Number(r.category_id))) ||
+                `Category #${r.category_id}`,
+            }
+          : {}),
+        ...(r.form_id ? { form_name: medFormMap.get(Number(r.form_id)) || `Form #${r.form_id}` } : {}),
+        ...(r.manufacturer_id
+          ? { manufacturer_name: mfgMap.get(Number(r.manufacturer_id)) || `Mfg #${r.manufacturer_id}` }
+          : {}),
         ...(r.state_id ? { state_name: stMap.get(Number(r.state_id)) || `State #${r.state_id}` } : {}),
         ...(r.country_id ? { country_name: coMap.get(Number(r.country_id)) || `Country #${r.country_id}` } : {}),
       };
@@ -316,12 +452,23 @@ export async function POST(
   if (!cfg) return NextResponse.json({ status: false, message: "Unknown resource" }, { status: 404 });
 
   await connectDB();
+  const scope = await resolveTenantScope(user);
   const body = await request.json();
 
   // Handle Bulk Actions (delete / status_update)
   if (body._action === "bulk") {
+    const needed = body.bulk_type === "delete" ? "delete" : "edit";
+    if (!hasResourcePermission(user, resource, needed)) {
+      return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+    }
     const ids = Array.isArray(body.ids) ? body.ids.map(Number) : [];
     if (!ids.length) return NextResponse.json({ status: false, message: "No rows selected." }, { status: 422 });
+    const targetRows = await cfg.model.find({ id: { $in: ids } }).lean<Array<Record<string, unknown>>>();
+    for (const r of targetRows) {
+      if (!(await assertRecordTenantAccess(resource, r, scope, user))) {
+        return NextResponse.json({ status: false, message: "Forbidden: record outside tenant scope." }, { status: 403 });
+      }
+    }
     if (body.bulk_type === "delete") {
       if (cfg.hasSoftDelete) {
         await cfg.model.updateMany({ id: { $in: ids } }, { $set: { deleted_at: new Date(), deleted_by: user.id } });
@@ -334,7 +481,27 @@ export async function POST(
     return NextResponse.json({ status: true, message: "Bulk action completed." });
   }
 
-  // Handle Status / Maintenance / Approve / Decline / Add-Stock / Reply / Password Change
+  // Handle Status / Maintenance / Approve / Decline / Add-Stock / Reply / Password Change / Ban
+  if (
+    ["toggle_status", "toggle_ban", "toggle_maintenance", "add_stock", "change_password", "verify_user", "reply_incidence", "approve_request", "decline_request"].includes(
+      String(body._action || "")
+    )
+  ) {
+    if (!hasResourcePermission(user, resource, "edit")) {
+      return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+    }
+    const existingRow = await cfg.model.findOne({ id: Number(body.id) }).lean<Record<string, unknown>>();
+    if (!(await assertRecordTenantAccess(resource, existingRow, scope, user))) {
+      return NextResponse.json({ status: false, message: "Forbidden: record outside tenant scope." }, { status: 403 });
+    }
+  }
+
+  if (body._action === "toggle_ban" && cfg.isUserType) {
+    const banned = Number(body.is_banned ?? 0) === 1 ? 1 : 0;
+    await User.updateOne({ id: Number(body.id) }, { $set: { is_banned: banned, updated_at: new Date(), updated_by: user.id } });
+    return NextResponse.json({ status: true, message: banned === 1 ? "User blocked." : "User unblocked." });
+  }
+
   if (body._action === "toggle_status") {
     await cfg.model.updateOne(
       { id: Number(body.id) },
@@ -411,15 +578,76 @@ export async function POST(
     return NextResponse.json({ status: true, message: "Service request declined." });
   }
 
-  // Standard Create — sanitize empty strings on numeric/ID fields to avoid CastError
+  // Standard Create — verify add permission + sanitize empty strings on numeric/ID fields
+  if (!hasResourcePermission(user, resource, "add")) {
+    return NextResponse.json({ status: false, message: "Forbidden: missing add permission." }, { status: 403 });
+  }
   const payload: Record<string, unknown> = { ...(cfg.baseFilter || {}), ...body, created_by: user.id };
   delete payload._action;
   for (const [k, v] of Object.entries(payload)) {
-    if (v === "" && (k.endsWith("_id") || ["charges", "capacity", "duration_min", "time_slot", "discount_value", "advance_payment_amount", "service_amount", "bed_charges", "final_total_amount", "total_amount", "quantity", "purchase_price", "selling_price", "re_order_level", "commission_value", "value", "charge", "category", "form", "manufacturer", "supplier"].includes(k))) {
+    if (v === "" && (k.endsWith("_id") || ["charges", "capacity", "duration_min", "time_slot", "discount_value", "advance_payment_amount", "service_amount", "bed_charges", "final_total_amount", "total_amount", "quantity", "quntity", "purchase_price", "selling_price", "re_order_level", "commission_value", "value", "charge", "category", "form", "manufacturer", "supplier", "country", "state", "city"].includes(k))) {
       payload[k] = null;
-    } else if (typeof v === "string" && v.trim() !== "" && !isNaN(Number(v)) && (k.endsWith("_id") || ["charges", "capacity", "duration_min", "time_slot", "discount_value", "advance_payment_amount", "service_amount", "bed_charges", "final_total_amount", "total_amount", "quantity", "purchase_price", "selling_price", "re_order_level", "commission_value", "value", "charge", "payment_status", "category", "form", "manufacturer", "supplier"].includes(k))) {
+    } else if (typeof v === "string" && v.trim() !== "" && !isNaN(Number(v)) && (k.endsWith("_id") || ["charges", "capacity", "duration_min", "time_slot", "discount_value", "advance_payment_amount", "service_amount", "bed_charges", "final_total_amount", "total_amount", "quantity", "quntity", "purchase_price", "selling_price", "re_order_level", "commission_value", "value", "charge", "payment_status", "category", "form", "manufacturer", "supplier", "country", "state", "city"].includes(k))) {
       payload[k] = Number(v);
     }
+  }
+
+  const validationError = await validateBeforeCrudWrite(resource, payload, cfg.isUserType);
+  if (validationError) {
+    return NextResponse.json({ status: false, message: validationError }, { status: 422 });
+  }
+
+  if (resource === "clinics") {
+    payload.slug = slugify(String(payload.slug || payload.name || ""));
+    payload.vendor_id = scope.isVendor ? user.id : Number(payload.vendor_id || user.id);
+    if (payload.latitude !== undefined && payload.latitude !== null) payload.latitude = String(payload.latitude);
+    if (payload.longitude !== undefined && payload.longitude !== null) payload.longitude = String(payload.longitude);
+    if (payload.system_service_category !== undefined && payload.system_service_category !== null && String(payload.system_service_category).trim() !== "") {
+      const n = Number(payload.system_service_category);
+      if (Number.isFinite(n) && n > 0) {
+        payload.system_service_category = n;
+      } else {
+        const specDoc = await SystemServiceCategory.findOne({
+          name: new RegExp(`^${String(payload.system_service_category).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"),
+        }).lean<{ id: number }>();
+        payload.system_service_category = specDoc?.id ? Number(specDoc.id) : null;
+      }
+    } else {
+      payload.system_service_category = null;
+    }
+  }
+
+  if (resource === "categories") {
+    payload.slug = slugify(String(payload.slug || payload.name || ""));
+  }
+
+  if (resource === "services") {
+    if (scope.isVendor) {
+      payload.vendor_id = user.id;
+    } else if (!payload.vendor_id && payload.clinic_id) {
+      const cDoc = await Clinic.findOne({ id: Number(payload.clinic_id) }).lean<{ vendor_id?: number }>();
+      payload.vendor_id = Number(cDoc?.vendor_id || user.id);
+    } else if (!payload.vendor_id) {
+      payload.vendor_id = user.id;
+    }
+  }
+
+  if (resource === "medicines") {
+    payload.pharma_id = await resolvePharmaIdForWrite(payload, user, scope);
+    const qty = Number(payload.quntity || 0);
+    const purchasePrice = Number(payload.purchase_price || 0);
+    payload.stock_value = String(Math.round(qty * purchasePrice * 100) / 100);
+  }
+
+  if (resource === "suppliers" && !payload.pharma_id) {
+    payload.pharma_id = await resolvePharmaIdForWrite(payload, user, scope);
+  }
+
+  if (resource === "order-medicines" && !payload.pharma_id) {
+    const med = payload.medicine_id
+      ? await Medicine.findOne({ id: Number(payload.medicine_id) }).lean<{ pharma_id?: number }>()
+      : null;
+    payload.pharma_id = med?.pharma_id || (await resolvePharmaIdForWrite(payload, user, scope));
   }
 
   // Bed Allocation auto-calculate charge if omitted and bed_master_id supplied
@@ -448,56 +676,14 @@ export async function POST(
     const created = await createWithAutoId(cfg.model, cfg.table, payload);
     const newId = Number(created.id);
 
-    // Sync secondary tables for Staff/Patient user creation
-    if (cfg.isUserType) {
-      const roleDoc = await Role.findOne({ name: cfg.isUserType }).lean<{ id: number }>();
-      if (roleDoc) {
-        await ModelHasRole.create({
-          role_id: Number(roleDoc.id),
-          model_type: "App\\Models\\User",
-          model_id: newId,
-        });
-      }
-      if (cfg.isUserType === "doctor") {
-        await createWithAutoId(Doctor, "doctors", {
-          doctor_id: newId,
-          vendor_id: user.roles.includes("vendor") ? user.id : Number(body.vendor_id || 1),
-          experience: String(body.experience || ""),
-          description: String(body.description || ""),
-          status: 1,
-        });
-        if (body.clinic_id) {
-          await createWithAutoId(DoctorClinicMapping, "doctor_clinic_mapping", {
-            doctor_id: newId,
-            clinic_id: Number(body.clinic_id),
-          });
-        }
-      } else if (cfg.isUserType === "receptionist") {
-        await createWithAutoId(Receptionist, "receptionist", {
-          receptionist_id: newId,
-          clinic_id: Number(body.clinic_id || 1),
-          vendor_id: user.roles.includes("vendor") ? user.id : Number(body.vendor_id || 1),
-        });
-      } else if (cfg.isUserType === "user") {
-        await createWithAutoId(Wallet, "wallets", {
-          title: `${body.first_name || ""} ${body.last_name || ""}`.trim(),
-          user_id: newId,
-          amount: 0,
-          status: 1,
-        });
-      }
-    }
-
-    // Optional doctor-service mapping when creating clinic service
-    if (resource === "services" && body.doctor_id && body.clinic_id) {
-      await createWithAutoId(DoctorServiceMapping, "doctor_service_mappings", {
-        service_id: newId,
-        doctor_id: Number(body.doctor_id),
-        clinic_id: Number(body.clinic_id),
-        charges: Number(body.charges || 0),
-        status: 1,
-      });
-    }
+    await applyPostCreateHooks({
+      resource,
+      isUserType: cfg.isUserType,
+      created: created as Record<string, unknown>,
+      body,
+      user,
+      scope,
+    });
 
     await logActivity({
       logName: resource,
@@ -528,22 +714,54 @@ export async function PUT(
   const { resource } = await context.params;
   const cfg = RESOURCES[resource];
   if (!cfg) return NextResponse.json({ status: false, message: "Unknown resource" }, { status: 404 });
+  if (!hasResourcePermission(user, resource, "edit")) {
+    return NextResponse.json({ status: false, message: "Forbidden: missing edit permission." }, { status: 403 });
+  }
 
   await connectDB();
+  const scope = await resolveTenantScope(user);
   const body = await request.json();
   const id = Number(body.id || 0);
   if (!id) return NextResponse.json({ status: false, message: "Missing id." }, { status: 422 });
+
+  const existingRow = await cfg.model.findOne({ id }).lean<Record<string, unknown>>();
+  if (!(await assertRecordTenantAccess(resource, existingRow, scope, user))) {
+    return NextResponse.json({ status: false, message: "Forbidden: record outside tenant scope." }, { status: 403 });
+  }
 
   const updatePayload: Record<string, unknown> = { ...body, updated_at: new Date(), updated_by: user.id };
   delete updatePayload._id;
   delete updatePayload.id;
   for (const [k, v] of Object.entries(updatePayload)) {
-    if (v === "" && (k.endsWith("_id") || ["charges", "capacity", "duration_min", "time_slot", "discount_value", "advance_payment_amount", "service_amount", "bed_charges", "final_total_amount", "total_amount", "quantity", "purchase_price", "selling_price", "re_order_level", "commission_value", "value", "charge", "category", "form", "manufacturer", "supplier"].includes(k))) {
+    if (v === "" && (k.endsWith("_id") || ["charges", "capacity", "duration_min", "time_slot", "discount_value", "advance_payment_amount", "service_amount", "bed_charges", "final_total_amount", "total_amount", "quantity", "quntity", "purchase_price", "selling_price", "re_order_level", "commission_value", "value", "charge", "category", "form", "manufacturer", "supplier", "country", "state", "city"].includes(k))) {
       updatePayload[k] = null;
-    } else if (typeof v === "string" && v.trim() !== "" && !isNaN(Number(v)) && (k.endsWith("_id") || ["charges", "capacity", "duration_min", "time_slot", "discount_value", "advance_payment_amount", "service_amount", "bed_charges", "final_total_amount", "total_amount", "quantity", "purchase_price", "selling_price", "re_order_level", "commission_value", "value", "charge", "payment_status", "category", "form", "manufacturer", "supplier"].includes(k))) {
+    } else if (typeof v === "string" && v.trim() !== "" && !isNaN(Number(v)) && (k.endsWith("_id") || ["charges", "capacity", "duration_min", "time_slot", "discount_value", "advance_payment_amount", "service_amount", "bed_charges", "final_total_amount", "total_amount", "quantity", "quntity", "purchase_price", "selling_price", "re_order_level", "commission_value", "value", "charge", "payment_status", "category", "form", "manufacturer", "supplier", "country", "state", "city"].includes(k))) {
       updatePayload[k] = Number(v);
     }
   }
+
+  const validationError = await validateBeforeCrudWrite(resource, updatePayload, cfg.isUserType, id);
+  if (validationError) {
+    return NextResponse.json({ status: false, message: validationError }, { status: 422 });
+  }
+
+  if (resource === "clinics") {
+    if (updatePayload.latitude !== undefined && updatePayload.latitude !== null) updatePayload.latitude = String(updatePayload.latitude);
+    if (updatePayload.longitude !== undefined && updatePayload.longitude !== null) updatePayload.longitude = String(updatePayload.longitude);
+    if (scope.isVendor) delete updatePayload.vendor_id;
+    if (updatePayload.system_service_category !== undefined && updatePayload.system_service_category !== null && String(updatePayload.system_service_category).trim() !== "") {
+      const n = Number(updatePayload.system_service_category);
+      if (Number.isFinite(n) && n > 0) {
+        updatePayload.system_service_category = n;
+      } else {
+        const specDoc = await SystemServiceCategory.findOne({
+          name: new RegExp(`^${String(updatePayload.system_service_category).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"),
+        }).lean<{ id: number }>();
+        updatePayload.system_service_category = specDoc?.id ? Number(specDoc.id) : null;
+      }
+    }
+  }
+
   if (cfg.isUserType) {
     if (updatePayload.password && String(updatePayload.password).length >= 8) {
       updatePayload.password = await hashPassword(String(updatePayload.password));
@@ -558,6 +776,15 @@ export async function PUT(
 
   try {
     await cfg.model.updateOne({ id }, { $set: updatePayload });
+    await applyPostUpdateHooks({
+      resource,
+      isUserType: cfg.isUserType,
+      id,
+      prevDoc: existingRow!,
+      body,
+      user,
+      scope,
+    });
     await logActivity({
       logName: resource,
       event: "updated",
@@ -587,11 +814,19 @@ export async function DELETE(
   const { resource } = await context.params;
   const cfg = RESOURCES[resource];
   if (!cfg) return NextResponse.json({ status: false, message: "Unknown resource" }, { status: 404 });
+  if (!hasResourcePermission(user, resource, "delete")) {
+    return NextResponse.json({ status: false, message: "Forbidden: missing delete permission." }, { status: 403 });
+  }
 
   const id = Number(request.nextUrl.searchParams.get("id") || 0);
   if (!id) return NextResponse.json({ status: false, message: "Missing id" }, { status: 422 });
 
   await connectDB();
+  const scope = await resolveTenantScope(user);
+  const existingRow = await cfg.model.findOne({ id }).lean<Record<string, unknown>>();
+  if (!(await assertRecordTenantAccess(resource, existingRow, scope, user))) {
+    return NextResponse.json({ status: false, message: "Forbidden: record outside tenant scope." }, { status: 403 });
+  }
   if (cfg.hasSoftDelete) {
     await cfg.model.updateOne({ id }, { $set: { deleted_at: new Date(), deleted_by: user.id } });
   } else {

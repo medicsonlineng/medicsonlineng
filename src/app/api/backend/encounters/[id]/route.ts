@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { assertRecordTenantAccess, hasResourcePermission, resolveTenantScope } from "@/lib/rbac";
 import { attachMediaFromBuffer, getMediaMap } from "@/lib/media";
 import {
   calculateExclusiveTaxes,
@@ -91,6 +92,9 @@ export async function GET(
 ) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!hasResourcePermission(session, "encounters", "view")) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
 
   await connectDB();
   const { id: rawId } = await context.params;
@@ -100,6 +104,10 @@ export async function GET(
   const encounter = await PatientEncounter.findOne({ id: encounterId, deleted_at: null }).lean<Record<string, unknown>>();
   if (!encounter) {
     return NextResponse.json({ status: false, message: "Encounter not found" }, { status: 404 });
+  }
+  const scope = await resolveTenantScope(session);
+  if (!(await assertRecordTenantAccess("encounters", encounter, scope, session))) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
   }
 
   const apptId = Number(encounter.appointment_id || 0);
@@ -310,12 +318,19 @@ export async function POST(
 ) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!hasResourcePermission(session, "encounters", "edit")) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
 
   await connectDB();
   const { id: rawId } = await context.params;
   const encounterId = Number(rawId);
   const encounter = await PatientEncounter.findOne({ id: encounterId, deleted_at: null }).lean<Record<string, unknown>>();
   if (!encounter) return NextResponse.json({ status: false, message: "Encounter not found" }, { status: 404 });
+  const scope = await resolveTenantScope(session);
+  if (!(await assertRecordTenantAccess("encounters", encounter, scope, session))) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
 
   const body = await request.json();
   const action = String(body.action || "");

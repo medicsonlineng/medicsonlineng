@@ -833,7 +833,50 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                     {textField("account_id", "Zoom Account ID")}
                     {textField("client_id", "Zoom Client ID")}
                     {textField("client_secret", "Zoom Client Secret", "col-md-6", "password")}
-                    <div className="col-12 d-flex justify-content-end pt-3 border-top">
+                    {textField("google_clientid", "Google OAuth Client ID", "col-md-6")}
+                    {textField("google_secret_key", "Google OAuth Client Secret", "col-md-6", "password")}
+                    {textField(
+                      "google_event",
+                      "Google Meet / Zoom Event Title Template",
+                      "col-md-12"
+                    )}
+                    <div className="col-12">
+                      <label className="form-label small fw-semibold">
+                        Meeting Description / Invite Template
+                      </label>
+                      <textarea
+                        className="form-control"
+                        rows={3}
+                        placeholder="Consultation with Dr. {{doctor_name}} at {{clinic_name}} on {{appointment_date}} {{appointment_time}}"
+                        value={settings.content ?? ""}
+                        onChange={(e) => setVal("content", e.target.value)}
+                      />
+                      <small className="text-muted">
+                        Placeholders: {"{{appointment_date}}"}, {"{{appointment_time}}"}, {"{{patient_name}}"}, {"{{doctor_name}}"}, {"{{clinic_name}}"}, {"{{service_name}}"}
+                      </small>
+                    </div>
+                    <div className="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2 pt-3 border-top">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const r = await fetch("/api/backend/telemed/google", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "test_zoom",
+                              account_id: settings.account_id,
+                              client_id: settings.client_id,
+                              client_secret: settings.client_secret,
+                            }),
+                          });
+                          const j = await r.json();
+                          if (j.status) toast.success(j.message);
+                          else toast.error(j.message);
+                        }}
+                        className="btn btn-outline-primary"
+                      >
+                        <i className="ph ph-plug me-1" /> Test Zoom Connection
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -844,6 +887,10 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                             "account_id",
                             "client_id",
                             "client_secret",
+                            "google_clientid",
+                            "google_secret_key",
+                            "google_event",
+                            "content",
                           ])
                         }
                         className="btn btn-primary px-4"

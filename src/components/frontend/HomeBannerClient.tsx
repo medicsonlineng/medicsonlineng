@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { EnrichedClinic, EnrichedService } from "@/lib/frontend-data";
+import { sortClinicsByDistance } from "@/lib/location";
 import { useApp } from "@/components/providers/AppProvider";
 
 function formatSlot12h(hhmm: string): string {
@@ -67,6 +68,8 @@ export function HomeBannerClient({
   const [showPayModal, setShowPayModal] = useState(false);
   const [payMethod, setPayMethod] = useState("cash");
   const [bookingBusy, setBookingBusy] = useState(false);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locatingNearest, setLocatingNearest] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -83,12 +86,45 @@ export function HomeBannerClient({
     return () => clearInterval(t);
   }, [slides.length]);
 
-  const matchingClinics = selectedServiceId
+  const baseMatchingClinics = selectedServiceId
     ? clinics.filter((c) => {
         const svc = services.find((s) => String(s.id) === selectedServiceId);
         return !svc || svc.clinic_ids.length === 0 || svc.clinic_ids.includes(c.id);
       })
     : clinics;
+
+  const matchingClinics: Array<EnrichedClinic & { distance_km?: number }> = userCoords
+    ? sortClinicsByDistance(baseMatchingClinics, userCoords.lat, userCoords.lng)
+    : baseMatchingClinics;
+
+  const handleFindNearestClinic = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      toast.error("Location is unavailable in this browser.");
+      return;
+    }
+    setLocatingNearest(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setUserCoords(coords);
+        const sorted = sortClinicsByDistance(baseMatchingClinics, coords.lat, coords.lng);
+        if (sorted[0]) {
+          setSelectedClinicId(String(sorted[0].id));
+        }
+        setLocatingNearest(false);
+        toast.success(
+          sorted[0]?.distance_km !== undefined
+            ? `Nearest hospital selected: ${sorted[0].name} (${sorted[0].distance_km.toFixed(1)} km)`
+            : "Clinics sorted by proximity!"
+        );
+      },
+      () => {
+        setLocatingNearest(false);
+        toast.info("Enable browser location to auto-pick the closest hospital.");
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
 
   useEffect(() => {
     if (!selectedServiceId || !selectedClinicId || !appointmentDate) {
@@ -389,20 +425,36 @@ export function HomeBannerClient({
                         </select>
                       </div>
                       <div className="col-md-6">
-                        <select
-                          aria-label="Select Clinic"
-                          className="form-select bg-body border-0"
-                          value={selectedClinicId}
-                          onChange={(e) => setSelectedClinicId(e.target.value)}
-                          disabled={!selectedServiceId}
-                        >
-                          <option value="">Select Clinic</option>
-                          {matchingClinics.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}{c.city_name ? ` (${c.city_name})` : ""}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="d-flex align-items-center gap-1">
+                          <select
+                            aria-label="Select Clinic"
+                            className="form-select bg-body border-0"
+                            value={selectedClinicId}
+                            onChange={(e) => setSelectedClinicId(e.target.value)}
+                            disabled={!selectedServiceId}
+                          >
+                            <option value="">Select Clinic</option>
+                            {matchingClinics.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                                {typeof c.distance_km === "number"
+                                  ? ` (${c.distance_km.toFixed(1)} km)`
+                                  : c.city_name
+                                  ? ` (${c.city_name})`
+                                  : ""}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={handleFindNearestClinic}
+                            disabled={locatingNearest}
+                            className="btn btn-sm btn-outline-light text-primary bg-body border-0 flex-shrink-0"
+                            title="Use My Location (Nearest Clinic)"
+                          >
+                            <i className={`ph ${locatingNearest ? "ph-spinner" : "ph-navigation-arrow"}`} />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>

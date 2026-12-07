@@ -151,7 +151,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
     router.push("/admin/login");
   };
 
-  // Exact GenerateMenus.php Sidebar Hierarchy
+  // Exact GenerateMenus.php Spatie RBAC Sidebar Hierarchy
   const menuItems: Array<NavGroup & { key: string }> = [
     { key: "sec_main", section: "MAIN", show: true },
     { key: "dashboard", title: "Dashboard", href: dashboardHref, icon: "ph ph-squares-four", show: true },
@@ -160,64 +160,70 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Appointments",
       href: "/app/appointments",
       icon: "ph ph-sliders-horizontal",
-      show: isAdmin || hasPermission("view_clinic_appointment_list") || isDoctor || isReceptionist || isVendor,
+      show: hasPermission("view_clinic_appointment_list"),
     },
     {
       key: "bed",
       title: "Bed Management",
       icon: "ph ph-bed",
-      show: isAdmin || isVendor || isReceptionist || isDoctor || isPharma || hasPermission(["view_bed_master", "view_bed_type", "view_allocations", "view_bed_status"]),
+      show: hasPermission(["view_bed_master", "view_bed_type", "view_allocations"]),
       children: [
-        { title: "Bed Allocation", href: "/app/bed-allocation", icon: "ph ph-bed", show: true },
-        { title: "All Beds", href: "/app/bed-master", icon: "ph ph-bed", show: true },
-        { title: "Bed Type", href: "/app/bed-type", icon: "ph ph-squares-four", show: !isDoctor },
-        { title: "Bed Status", href: "/app/bed-status", icon: "ph ph-calendar-check", show: true },
+        { title: "Bed Allocation", href: "/app/bed-allocation", icon: "ph ph-bed", show: hasPermission("view_allocations") },
+        { title: "All Beds", href: "/app/bed-master", icon: "ph ph-bed", show: hasPermission("view_bed_master") },
+        { title: "Bed Type", href: "/app/bed-type", icon: "ph ph-squares-four", show: !isDoctor && hasPermission("view_bed_type") },
+        { title: "Bed Status", href: "/app/bed-status", icon: "ph ph-calendar-check", show: hasPermission(["view_bed_master", "view_allocations"]) },
       ],
     },
     {
       key: "encounter",
       title: "Encounter",
       icon: "ph ph-clock-counter-clockwise",
-      show: isAdmin || isVendor || isDoctor || isReceptionist,
+      show: !isPharma && hasPermission(["view_encounter", "view_encounter_template"]),
       children: [
-        { title: "Encounter List", href: "/app/encounter", icon: "ph ph-list-bullets", show: true },
-        { title: "Encounter Template", href: "/app/encounter-template", icon: "ph ph-layout", show: isAdmin || isDoctor },
-        { title: "Problems", href: "/app/problems", icon: "ph ph-warning-diamond", show: isAdmin },
-        { title: "Observations", href: "/app/observation", icon: "ph ph-eye", show: isAdmin },
+        { title: "Encounter List", href: "/app/encounter", icon: "ph ph-list-bullets", show: hasPermission("view_encounter") },
+        { title: "Encounter Template", href: "/app/encounter-template", icon: "ph ph-layout", show: hasPermission("view_encounter_template") },
+        { title: "Problems", href: "/app/problems", icon: "ph ph-warning-diamond", show: isAdmin && hasPermission("view_constant") },
+        { title: "Observations", href: "/app/observation", icon: "ph ph-eye", show: isAdmin && hasPermission("view_constant") },
       ],
     },
 
     // CLINIC CENTER
-    { key: "sec_clinic", section: "CLINIC CENTER", show: !isPharma },
+    {
+      key: "sec_clinic",
+      section: "CLINIC CENTER",
+      show:
+        !isPharma &&
+        hasPermission(["view_clinics_center", "view_clinics_category", "view_clinics_service", "view_doctors", "view_doctors_session", "view_specialization", "view_reviews"]),
+    },
     {
       key: "clinics",
       title: "Clinics",
       href: "/app/clinics",
       icon: "ph ph-hospital",
-      show: !isReceptionist && !isPharma && (isAdmin || isVendor || isDoctor),
+      show: !isReceptionist && !isPharma && hasPermission("view_clinics_center"),
     },
     {
       key: "categories",
       title: "Categories",
       href: "/app/category",
       icon: "ph ph-list-bullets",
-      show: isAdmin || isVendor,
+      show: isAdmin && hasPermission("view_clinics_category"),
     },
     {
       key: "services",
       title: "Services",
       href: "/app/services",
       icon: "ph ph-first-aid-kit",
-      show: !isPharma && (isAdmin || isVendor || isDoctor || isReceptionist),
+      show: !isPharma && hasPermission("view_clinics_service"),
     },
     {
       key: "doctor",
       title: "Doctor",
       icon: "ph ph-stethoscope",
-      show: !isDoctor && !isPharma,
+      show: !isDoctor && !isPharma && hasPermission(["view_doctors", "view_doctors_session"]),
       children: [
-        { title: "Doctors", href: "/app/doctor", icon: "ph ph-stethoscope", show: true },
-        { title: "Doctor Sessions", href: "/app/doctor-session", icon: "ph ph-clock", show: true },
+        { title: "Doctors", href: "/app/doctor", icon: "ph ph-stethoscope", show: hasPermission("view_doctors") },
+        { title: "Doctor Sessions", href: "/app/doctor-session", icon: "ph ph-clock", show: hasPermission("view_doctors_session") },
       ],
     },
     {
@@ -225,49 +231,65 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "My Sessions",
       href: "/app/doctor-session",
       icon: "ph ph-clock",
-      show: isDoctor,
+      show: isDoctor && hasPermission("view_doctors_session"),
     },
     {
       key: "specializations",
       title: "Specializations",
       href: "/app/specializations",
       icon: "ph ph-calendar-heart",
-      show: isAdmin,
+      show: isAdmin && hasPermission("view_specialization"),
     },
     {
       key: "reviews",
       title: "Reviews",
       href: "/app/doctors-review",
       icon: "ph ph-star",
-      show: !isPharma && (isAdmin || isVendor || isDoctor),
+      show: !isPharma && hasPermission("view_reviews"),
     },
 
     // USERS
-    { key: "sec_user", section: "USER", show: !isPharma },
-    { key: "customers", title: "Patients", href: "/app/customers", icon: "ph ph-users", show: !isPharma },
+    {
+      key: "sec_user",
+      section: "USER",
+      show: !isPharma && hasPermission(["view_customer", "view_clinic_receptionist_list", "view_vendor_list"]),
+    },
+    {
+      key: "customers",
+      title: "Patients",
+      href: "/app/customers",
+      icon: "ph ph-users",
+      show: !isPharma && hasPermission("view_customer"),
+    },
     {
       key: "receptionist",
       title: "Receptionists",
       href: "/app/receptionist",
       icon: "ph ph-user-circle-gear",
-      show: isAdmin || isVendor,
+      show: (isAdmin || isVendor) && hasPermission("view_clinic_receptionist_list"),
     },
     {
       key: "multivendors",
       title: "Clinic Admins",
       href: "/app/multivendors",
       icon: "ph ph-user-square",
-      show: flags.multiVendor && isAdmin,
+      show: flags.multiVendor && isAdmin && hasPermission("view_vendor_list"),
     },
 
     // PHARMA ADDON
-    { key: "sec_pharma", section: "PHARMA", show: isAdmin || isVendor || isPharma || isReceptionist },
+    {
+      key: "sec_pharma",
+      section: "PHARMA",
+      show:
+        (isAdmin || isVendor || isPharma) &&
+        hasPermission(["view_pharma", "view_prescription", "view_medicine", "view_expired_medicine", "view_purchased_order", "view_suppliers"]),
+    },
     {
       key: "pharma_users",
       title: "Pharma Staff",
       href: "/app/pharma",
       icon: "ph ph-asclepius",
-      show: isAdmin || isVendor || isReceptionist,
+      show: (isAdmin || isVendor) && hasPermission("view_pharma"),
       blurred: !flags.pharmaActive,
     },
     {
@@ -275,14 +297,14 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Prescriptions",
       href: "/app/prescription",
       icon: "ph ph-notepad",
-      show: (isAdmin || isVendor || isPharma) && flags.pharmaActive,
+      show: (isAdmin || isVendor || isPharma) && flags.pharmaActive && hasPermission("view_prescription"),
     },
     {
       key: "medicines",
       title: "All Medicines",
       href: "/app/medicine",
       icon: "ph ph-pill",
-      show: isAdmin || isVendor || isPharma,
+      show: (isAdmin || isVendor || isPharma) && hasPermission("view_medicine"),
       blurred: !flags.pharmaActive,
     },
     {
@@ -290,7 +312,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Expired Medicines",
       href: "/app/expired-medicine",
       icon: "ph ph-clock-countdown",
-      show: isAdmin || isVendor || isPharma,
+      show: (isAdmin || isVendor || isPharma) && hasPermission("view_expired_medicine"),
       blurred: !flags.pharmaActive,
     },
     {
@@ -298,7 +320,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Purchase Orders",
       href: "/app/order-medicine",
       icon: "ph ph-shopping-cart",
-      show: isAdmin || isVendor || isPharma,
+      show: (isAdmin || isVendor || isPharma) && hasPermission("view_purchased_order"),
       blurred: !flags.pharmaActive,
     },
     {
@@ -306,7 +328,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Suppliers",
       href: "/app/suppliers",
       icon: "ph ph-handshake",
-      show: isAdmin || isVendor || isPharma,
+      show: (isAdmin || isVendor || isPharma) && hasPermission("view_suppliers"),
       blurred: !flags.pharmaActive,
     },
     {
@@ -314,7 +336,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Supplier Types",
       href: "/app/supplier-type",
       icon: "ph ph-tag",
-      show: isAdmin,
+      show: isAdmin && hasPermission("view_suppliers"),
       blurred: !flags.pharmaActive,
     },
     {
@@ -322,7 +344,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Medicine Category",
       href: "/app/medicine-category",
       icon: "ph ph-list-bullets",
-      show: isAdmin,
+      show: isAdmin && hasPermission("view_medicine"),
       blurred: !flags.pharmaActive,
     },
     {
@@ -330,44 +352,66 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Medicine Form",
       href: "/app/medicine-form",
       icon: "ph ph-syringe",
-      show: isAdmin,
+      show: isAdmin && hasPermission("view_medicine"),
+      blurred: !flags.pharmaActive,
+    },
+    {
+      key: "manufacturers",
+      title: "Manufacturers",
+      href: "/app/manufacturers",
+      icon: "ph ph-factory",
+      show: (isAdmin || isPharma) && hasPermission("view_medicine"),
       blurred: !flags.pharmaActive,
     },
 
     // FINANCE
-    { key: "sec_finance", section: "FINANCE", show: isAdmin || isVendor || isPharma || isDoctor },
-    { key: "tax", title: "Taxes", href: "/app/tax", icon: "ph ph-percent", show: isAdmin },
+    {
+      key: "sec_finance",
+      section: "FINANCE",
+      show: hasPermission(["view_tax", "view_billing_record", "view_pharma_billing_record", "view_doctor_earning", "view_doctor_payouts", "view_pharma_payout", "view_vendor_earning"]),
+    },
+    {
+      key: "tax",
+      title: "Taxes",
+      href: "/app/tax",
+      icon: "ph ph-percent",
+      show: isAdmin && hasPermission("view_tax"),
+    },
     {
       key: "billing",
       title: "Billing Records",
       href: isPharma ? "/app/pharma/billing-records" : "/app/billing-record",
       icon: "ph ph-invoice",
-      show: isAdmin || isVendor || isReceptionist || isPharma,
+      show: hasPermission(isPharma ? "view_pharma_billing_record" : "view_billing_record"),
     },
     {
       key: "doctor_earnings",
       title: "Doctor Earnings",
       href: "/app/earnings",
       icon: "ph ph-currency-dollar",
-      show: isAdmin || isVendor || isDoctor,
+      show: (isAdmin || isVendor || isDoctor) && hasPermission(["view_doctor_earning", "view_doctor_payouts"]),
     },
     {
       key: "pharma_earnings",
       title: "Pharma Earnings",
       href: "/app/earning",
       icon: "ph ph-credit-card",
-      show: isAdmin && flags.pharmaActive,
+      show: isAdmin && flags.pharmaActive && hasPermission("view_pharma_payout"),
     },
     {
       key: "vendor_earnings",
       title: "Vendor Earnings",
       href: "/app/vendor-earnings",
       icon: "ph ph-user-circle-check",
-      show: isAdmin && flags.multiVendor,
+      show: isAdmin && flags.multiVendor && hasPermission("view_vendor_earning"),
     },
 
     // REPORTS
-    { key: "sec_reports", section: "REPORTS", show: isAdmin || isVendor || isPharma },
+    {
+      key: "sec_reports",
+      section: "REPORTS",
+      show: (isAdmin || isVendor || isPharma) && hasPermission(["view_vendor_payouts", "view_doctor_payouts", "view_pharma_payout", "view_request_service"]),
+    },
     {
       key: "rev_breakdown",
       title: "Revenue Breakdown",
@@ -394,71 +438,71 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Request Service",
       href: "/app/requestservices",
       icon: "ph ph-share",
-      show: flags.multiVendor && (isAdmin || isVendor),
+      show: flags.multiVendor && (isAdmin || isVendor) && hasPermission("view_request_service"),
     },
     {
       key: "doc_payout",
       title: "Doctor Payout",
       href: "/app/doctor-payout-report",
       icon: "ph ph-hand-coins",
-      show: isAdmin || isVendor,
+      show: (isAdmin || isVendor) && hasPermission("view_doctor_payouts"),
     },
     {
       key: "pharma_payout",
       title: "Pharma Payout",
       href: "/app/payout/pharma-payout-report",
       icon: "ph ph-currency-circle-dollar",
-      show: (isAdmin || isPharma) && flags.pharmaActive,
+      show: (isAdmin || isPharma) && flags.pharmaActive && hasPermission("view_pharma_payout"),
     },
     {
       key: "vendor_payout",
       title: "Vendor Payout",
       href: "/app/vendor-payout-report",
       icon: "ph ph-currency-dollar-simple",
-      show: isAdmin && flags.multiVendor,
+      show: isAdmin && flags.multiVendor && hasPermission("view_vendor_payouts"),
     },
 
     // SYSTEM
-    { key: "sec_system", section: "SYSTEM", show: isAdmin || isVendor || isDoctor },
+    { key: "sec_system", section: "SYSTEM", show: isAdmin || isVendor || isDoctor || hasPermission("view_setting") },
     {
       key: "sys_svc",
       title: "System Services",
       href: "/app/system-service",
       icon: "ph ph-airplay",
-      show: isAdmin && flags.multiVendor,
+      show: isAdmin && flags.multiVendor && hasPermission("view_system_service"),
     },
-    { key: "plugins", title: "Plugins", href: "/app/plugins", icon: "ph ph-puzzle-piece", show: isAdmin },
-    { key: "incidence", title: "Incidence Reports", href: "/app/incidence", icon: "ph ph-warning-circle", show: isAdmin },
+    { key: "plugins", title: "Plugins", href: "/app/plugins", icon: "ph ph-puzzle-piece", show: isAdmin && hasPermission("view_setting") },
+    { key: "incidence", title: "Incidence Reports", href: "/app/incidence", icon: "ph ph-warning-circle", show: isAdmin && hasPermission("view_incidence_report") },
     {
       key: "settings",
       title: "Settings",
       href: "/app/settings",
       icon: "ph ph-gear-six",
-      show: isAdmin || isVendor || isDoctor,
+      show: hasPermission(["view_setting", "edit_setting", "setting_holiday", "setting_doctor_holiday", "setting_telemed_service"]),
     },
-    { key: "blog", title: "Blogs", href: "/app/blog", icon: "ph ph-pencil-simple", show: isAdmin },
+    { key: "blog", title: "Blogs", href: "/app/blog", icon: "ph ph-pencil-simple", show: isAdmin && hasPermission("view_pages") },
     {
       key: "location",
       title: "Locations",
       icon: "ph ph-map-pin-line",
-      show: isAdmin,
+      show: isAdmin && hasPermission(["view_city", "view_state", "view_country"]),
       children: [
-        { title: "Cities", href: "/app/city", icon: "ph ph-city", show: true },
-        { title: "States", href: "/app/state", icon: "ph ph-map-trifold", show: true },
-        { title: "Countries", href: "/app/country", icon: "ph ph-globe-hemisphere-east", show: true },
+        { title: "Cities", href: "/app/city", icon: "ph ph-city", show: hasPermission("view_city") },
+        { title: "States", href: "/app/state", icon: "ph ph-map-trifold", show: hasPermission("view_state") },
+        { title: "Countries", href: "/app/country", icon: "ph ph-globe-hemisphere-east", show: hasPermission("view_country") },
       ],
     },
-    { key: "pages", title: "Pages", href: "/app/pages", icon: "ph ph-note", show: isAdmin },
-    { key: "app_banners", title: "App Banners", href: "/app/app-banners", icon: "ph ph-exam", show: isAdmin },
-    { key: "custom_forms", title: "Custom Forms", href: "/app/settings/customform", icon: "ph ph-table", show: isAdmin },
+    { key: "pages", title: "Pages", href: "/app/pages", icon: "ph ph-note", show: isAdmin && hasPermission("view_pages") },
+    { key: "app_banners", title: "App Banners", href: "/app/app-banners", icon: "ph ph-exam", show: isAdmin && hasPermission("view_app_banner") },
+    { key: "custom_forms", title: "Custom Forms", href: "/app/settings/customform", icon: "ph ph-table", show: isAdmin && hasPermission("setting_custom_fields") },
     {
       key: "notifications",
       title: "Notifications",
       icon: "ph ph-bell",
-      show: isAdmin || isVendor || isDoctor,
+      show: hasPermission(["view_notification", "view_notification_template"]),
       children: [
-        { title: "Notification List", href: "/app/notifications", icon: "ph ph-list-bullets", show: true },
-        { title: "Templates", href: "/app/notification-templates", icon: "ph ph-layout", show: isAdmin },
+        { title: "Notification List", href: "/app/notifications", icon: "ph ph-list-bullets", show: hasPermission("view_notification") },
+        { title: "Templates", href: "/app/notification-templates", icon: "ph ph-layout", show: isAdmin && hasPermission("view_notification_template") },
       ],
     },
     {
@@ -466,17 +510,17 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Frontend Setting",
       href: "/app/frontend-setting",
       icon: "ph ph-layout",
-      show: isAdmin,
+      show: isAdmin && hasPermission("view_setting"),
     },
-    { key: "faqs", title: "FAQs", href: "/app/faqs", icon: "ph ph-question", show: isAdmin },
+    { key: "faqs", title: "FAQs", href: "/app/faqs", icon: "ph ph-question", show: isAdmin && hasPermission("view_pages") },
     {
       key: "logs",
       title: "Backups & Logs",
       icon: "ph ph-database",
-      show: isAdmin,
+      show: isAdmin && hasPermission(["view_backup", "view_logs"]),
       children: [
-        { title: "DB Backups", href: "/app/backups", icon: "ph ph-cloud-arrow-down", show: true },
-        { title: "Activity Logs", href: "/app/backups/logs", icon: "ph ph-clock-clockwise", show: true },
+        { title: "DB Backups", href: "/app/backups", icon: "ph ph-cloud-arrow-down", show: hasPermission("view_backup") },
+        { title: "Activity Logs", href: "/app/backups/logs", icon: "ph ph-clock-clockwise", show: hasPermission("view_logs") },
       ],
     },
     {
@@ -484,7 +528,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Access Control",
       href: "/app/permission-role",
       icon: "ph ph-shield-check",
-      show: hasRole("admin"),
+      show: hasRole("admin") || hasPermission("view_permission"),
     },
   ];
 
@@ -506,7 +550,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
         } ${mobileSidebar ? "sidebar-open" : ""}`}
       >
         <div
-          className={`sidebar-header position-relative d-flex align-items-center border-bottom ${
+          className={`sidebar-header d-flex align-items-center border-bottom ${
             sidebarMini ? "justify-content-center px-2 py-3" : "justify-content-between px-3 py-3"
           }`}
         >

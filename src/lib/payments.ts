@@ -2,11 +2,12 @@ import Stripe from "stripe";
 import crypto from "crypto";
 import { connectDB } from "@/lib/db";
 import { getSettingsMap, getPrimaryCurrency } from "@/lib/settings";
-import { recordAppointmentCommissions } from "@/lib/pricing";
+import { calculateCancellationCharge, recordAppointmentCommissions } from "@/lib/pricing";
 import { dispatchNotification } from "@/lib/notifications";
 import {
   Appointment,
   AppointmentTransaction,
+  CommissionEarning,
   Wallet,
   WalletHistory,
   BillingRecord,
@@ -65,6 +66,8 @@ export async function creditWallet(opts: {
   activityType: string;
   activityMessage: string;
   appointmentId?: number;
+  cancellationChargeAmount?: number;
+  cancellationReason?: string;
 }): Promise<number> {
   await connectDB();
   const wallet = await getOrCreateWallet(opts.userId);
@@ -78,10 +81,12 @@ export async function creditWallet(opts: {
     activity_data: JSON.stringify({
       title: opts.activityMessage,
       user_id: opts.userId,
-      amount: opts.amount,
+      amount: newBalance,
       credit_debit_amount: opts.amount,
       transaction_type: "credit",
       appointment_id: opts.appointmentId ?? null,
+      ...(opts.cancellationChargeAmount !== undefined ? { cancellation_charge_amount: opts.cancellationChargeAmount } : {}),
+      ...(opts.cancellationReason ? { cancellation_reason: opts.cancellationReason } : {}),
     }),
   });
   return newBalance;
@@ -93,6 +98,8 @@ export async function debitWallet(opts: {
   activityType: string;
   activityMessage: string;
   appointmentId?: number;
+  cancellationChargeAmount?: number;
+  cancellationReason?: string;
 }): Promise<{ ok: boolean; balance: number; message?: string }> {
   await connectDB();
   const wallet = await getOrCreateWallet(opts.userId);
@@ -109,13 +116,194 @@ export async function debitWallet(opts: {
     activity_data: JSON.stringify({
       title: opts.activityMessage,
       user_id: opts.userId,
-      amount: opts.amount,
+      amount: newBalance,
       credit_debit_amount: opts.amount,
       transaction_type: "debit",
       appointment_id: opts.appointmentId ?? null,
+      ...(opts.cancellationChargeAmount !== undefined ? { cancellation_charge_amount: opts.cancellationChargeAmount } : {}),
+      ...(opts.cancellationReason ? { cancellation_reason: opts.cancellationReason } : {}),
     }),
   });
   return { ok: true, balance: newBalance };
+}
+
+export interface CancellationPreview {
+  totalAmount: number;
+  paymentStatus: number;
+  advancePaid: number;
+  paidAmount: number;
+  chargeAmount: number;
+  chargeType: string;
+  chargeValue: number;
+  refundAmount: number;
+  walletDeduct: number;
+}
+
+/**
+ * Computes exact PHP KiviCare cancellation charge, refund amount, and wallet deduction preview.
+ */
+export async function previewAppointmentCancellation(
+  appt: Record<string, unknown>,
+  tx: Record<string, unknown> | null
+): Promise<CancellationPreview> {
+  const totalAmount = Number(appt.total_amount || 0);
+  const paymentStatus = Number(tx?.payment_status ?? 0);
+  const advancePaid = Number(appt.advance_paid_amount || 0);
+  const paidAmount = paymentStatus === 1 ? totalAmount : advancePaid;
+
+  const calc = await calculateCancellationCharge(
+    totalAmount,
+    String(appt.start_date_time || `${appt.appointment_date || ""} ${appt.appointment_time || ""}`)
+  );
+
+  let refundAmount = 0;
+  let walletDeduct = 0;
+
+  if (paymentStatus === 0 || advancePaid > 0) {
+    if (advancePaid >= calc.chargeAmount) {
+      refundAmount = Math.round((advancePaid - calc.chargeAmount) * 100) / 100;
+    } else {
+      walletDeduct = Math.round((calc.chargeAmount - advancePaid) * 100) / 100;
+      refundAmount = 0;
+    }
+  } else {
+    refundAmount = Math.max(0, Math.round((totalAmount - calc.chargeAmount) * 100) / 100);
+  }
+
+  return {
+    totalAmount,
+    paymentStatus,
+    advancePaid,
+    paidAmount,
+    chargeAmount: calc.chargeAmount,
+    chargeType: calc.chargeType,
+    chargeValue: calc.chargeValue,
+    refundAmount,
+    walletDeduct,
+  };
+}
+
+/**
+ * Exact PHP KiviCare cancellation, wallet refund / deduction, and unpaid commission reversal flow.
+ */
+export async function processAppointmentCancellation(opts: {
+  appointmentId: number;
+  reason?: string;
+  actorId: number;
+  actorName?: string;
+}): Promise<{
+  ok: boolean;
+  statusCode?: number;
+  message: string;
+  refundAmount: number;
+  walletDeduct: number;
+  cancellationChargeAmount: number;
+}> {
+  await connectDB();
+  const appt = await Appointment.findOne({ id: opts.appointmentId, deleted_at: null }).lean<Record<string, unknown>>();
+  if (!appt) {
+    return { ok: false, statusCode: 404, message: "Appointment not found.", refundAmount: 0, walletDeduct: 0, cancellationChargeAmount: 0 };
+  }
+  if (String(appt.status) === "cancelled") {
+    return { ok: false, statusCode: 409, message: "Appointment is already cancelled.", refundAmount: 0, walletDeduct: 0, cancellationChargeAmount: 0 };
+  }
+
+  const patientId = Number(appt.user_id || 0);
+  const tx = await AppointmentTransaction.findOne({ appointment_id: opts.appointmentId }).lean<Record<string, unknown>>();
+  const preview = await previewAppointmentCancellation(appt, tx);
+  const reason = (opts.reason || "Cancelled").trim();
+  const wallet = await getOrCreateWallet(patientId);
+
+  let actualDeduct = 0;
+  if (preview.walletDeduct > 0 && wallet.amount >= preview.walletDeduct) {
+    const deb = await debitWallet({
+      userId: patientId,
+      amount: preview.walletDeduct,
+      activityType: "wallet_deduction",
+      activityMessage: `Cancellation fee deducted for Appointment #${opts.appointmentId}`,
+      appointmentId: opts.appointmentId,
+      cancellationChargeAmount: preview.chargeAmount,
+      cancellationReason: reason,
+    });
+    if (deb.ok) actualDeduct = preview.walletDeduct;
+  }
+
+  if (preview.refundAmount > 0) {
+    await creditWallet({
+      userId: patientId,
+      amount: preview.refundAmount,
+      activityType: "wallet_refund",
+      activityMessage: `Refund for cancelled Appointment #${opts.appointmentId}`,
+      appointmentId: opts.appointmentId,
+      cancellationChargeAmount: preview.chargeAmount,
+      cancellationReason: reason,
+    });
+  }
+
+  await Appointment.updateOne(
+    { id: opts.appointmentId },
+    {
+      $set: {
+        status: "cancelled",
+        cancellation_charge: preview.chargeValue,
+        cancellation_type: preview.chargeType,
+        cancellation_charge_amount: preview.chargeAmount,
+        reason,
+        updated_at: new Date(),
+        updated_by: opts.actorId,
+      },
+    }
+  );
+
+  // Reverse non-paid commission accruals tied to this appointment
+  await CommissionEarning.deleteMany({
+    commissionable_id: opts.appointmentId,
+    commissionable_type: "Modules\\Appointment\\Models\\Appointment",
+    commission_status: { $ne: "paid" },
+  });
+
+  if (preview.refundAmount > 0) {
+    await dispatchNotification({
+      type: "wallet_refund",
+      recipientUserIds: [patientId],
+      variables: {
+        user_id: patientId,
+        user_name: opts.actorName || "Patient",
+        refund_amount: preview.refundAmount,
+        appointment_id: opts.appointmentId,
+      },
+    });
+  }
+
+  await dispatchNotification({
+    type: "cancel_appointment",
+    recipientUserIds: [patientId, Number(appt.doctor_id || 0)].filter(Boolean),
+    variables: {
+      id: opts.appointmentId,
+      appointment_id: opts.appointmentId,
+      user_id: patientId,
+      user_name: opts.actorName || "Patient",
+      doctor_id: Number(appt.doctor_id || 0),
+      clinic_id: Number(appt.clinic_id || 0),
+      appointment_date: String(appt.appointment_date || ""),
+      appointment_time: String(appt.appointment_time || ""),
+    },
+  });
+
+  const msg =
+    preview.refundAmount > 0
+      ? `Appointment cancelled. ₦${preview.refundAmount.toLocaleString("en-NG", { minimumFractionDigits: 2 })} refunded to wallet.`
+      : actualDeduct > 0
+      ? `Appointment cancelled. ₦${actualDeduct.toLocaleString("en-NG", { minimumFractionDigits: 2 })} cancellation fee deducted from wallet.`
+      : "Appointment cancelled successfully.";
+
+  return {
+    ok: true,
+    message: msg,
+    refundAmount: preview.refundAmount,
+    walletDeduct: actualDeduct,
+    cancellationChargeAmount: preview.chargeAmount,
+  };
 }
 
 export async function finalizeAppointmentPayment(opts: {

@@ -19,6 +19,7 @@ export default function CategoriesAdminPage() {
         { name: "slug", label: "Slug", col: "col-md-6" },
         { name: "parent_id", label: "Parent Category", type: "select", optionsResource: "categories", col: "col-md-6" },
         { name: "featured", label: "Featured", type: "checkbox", defaultValue: 0, col: "col-md-6" },
+        { name: "file_url", label: "Category Image", type: "file", col: "col-md-12" },
         { name: "description", label: "Description", type: "textarea" },
         { name: "status", label: "Active", type: "checkbox", defaultValue: 1 },
       ]}

@@ -83,6 +83,37 @@ export default function PermissionRoleMatrixPage() {
     }
   };
 
+  const handleReset = async () => {
+    if (!selectedRoleId) return;
+    const confirm = await Swal.fire({
+      title: `Reset ${selectedRole?.title || "role"} permissions?`,
+      text: "All assigned permissions for this role will be cleared (except Super Admin).",
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#5670CC",
+      cancelButtonColor: "#d33",
+      confirmButtonText: "Yes, reset",
+    });
+    if (!confirm.isConfirmed) return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/backend/permissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reset_permission", role_id: selectedRoleId }),
+      });
+      const d = await res.json();
+      if (d.status) {
+        toast.success(d.message);
+        setRolePermMap((prev) => ({ ...prev, [selectedRoleId]: [] }));
+      } else {
+        toast.error(d.message || "Reset failed.");
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const createRole = async () => {
     const r = await Swal.fire({
       title: "Add New Role",
@@ -113,6 +144,14 @@ export default function PermissionRoleMatrixPage() {
 
   const selectedRole = roles.find((r) => r.id === selectedRoleId);
 
+  const groupedPerms = filteredPerms.reduce<Record<string, PermItem[]>>((acc, p) => {
+    const mod = (p.module || "general").replace(/_/g, " ");
+    if (!acc[mod]) acc[mod] = [];
+    acc[mod].push(p);
+    return acc;
+  }, {});
+  const moduleKeys = Object.keys(groupedPerms).sort();
+
   return (
     <div>
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
@@ -125,6 +164,14 @@ export default function PermissionRoleMatrixPage() {
         <div className="d-flex gap-2">
           <button type="button" onClick={createRole} className="btn btn-sm btn-outline-primary">
             <i className="ph ph-plus-circle me-1" /> Add Role
+          </button>
+          <button
+            type="button"
+            disabled={saving || !selectedRoleId || selectedRole?.name === "admin"}
+            onClick={handleReset}
+            className="btn btn-sm btn-outline-danger"
+          >
+            <i className="ph ph-arrow-counter-clockwise me-1" /> Reset Role
           </button>
           <button type="button" disabled={saving} onClick={handleSave} className="btn btn-sm btn-primary">
             <i className="ph ph-floppy-disk me-1" /> {saving ? "Saving..." : "Save Permissions"}
@@ -182,22 +229,42 @@ export default function PermissionRoleMatrixPage() {
                 </div>
               </div>
               <div className="card-body">
-                <div className="row g-2" style={{ maxHeight: 560, overflowY: "auto" }}>
-                  {filteredPerms.map((p) => (
-                    <div className="col-md-6 col-xl-4" key={p.id}>
-                      <label className="border rounded p-2 d-flex align-items-center gap-2 cursor-pointer small w-100 mb-0">
-                        <input
-                          type="checkbox"
-                          className="form-check-input m-0"
-                          checked={activeSet.has(p.id)}
-                          onChange={() => togglePerm(p.id)}
-                        />
-                        <span className="text-truncate" title={p.name}>
-                          {p.title || p.name}
-                        </span>
-                      </label>
-                    </div>
-                  ))}
+                <div style={{ maxHeight: 600, overflowY: "auto" }}>
+                  {moduleKeys.map((mod) => {
+                    const items = groupedPerms[mod];
+                    const allChecked = items.every((p) => activeSet.has(p.id));
+                    return (
+                      <div key={mod} className="mb-4 pb-3 border-bottom">
+                        <div className="d-flex justify-content-between align-items-center mb-2">
+                          <span className="fw-bold text-uppercase small text-primary">{mod}</span>
+                          <button
+                            type="button"
+                            onClick={() => toggleAllVisible(!allChecked, items)}
+                            className="btn btn-link btn-sm p-0 text-decoration-none"
+                          >
+                            {allChecked ? "Uncheck module" : "Check module"}
+                          </button>
+                        </div>
+                        <div className="row g-2">
+                          {items.map((p) => (
+                            <div className="col-md-6 col-xl-4" key={p.id}>
+                              <label className="border rounded p-2 d-flex align-items-center gap-2 cursor-pointer small w-100 mb-0">
+                                <input
+                                  type="checkbox"
+                                  className="form-check-input m-0"
+                                  checked={activeSet.has(p.id)}
+                                  onChange={() => togglePerm(p.id)}
+                                />
+                                <span className="text-truncate" title={p.name}>
+                                  {p.title || p.name}
+                                </span>
+                              </label>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>

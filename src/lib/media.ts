@@ -166,3 +166,37 @@ export async function attachMediaFromBuffer(opts: {
     file_name: uploaded.fileName,
   };
 }
+
+export async function syncMediaFromUrl(opts: {
+  url: string;
+  modelType: string;
+  modelId: number;
+  collectionName?: string;
+}): Promise<void> {
+  const cleanUrl = String(opts.url || "").trim();
+  if (!cleanUrl) return;
+  await connectDB();
+  const collectionName = opts.collectionName || "file_url";
+  const fileName = cleanUrl.split("/").pop() || "image.webp";
+  await Media.deleteMany({
+    model_type: opts.modelType,
+    model_id: opts.modelId,
+    collection_name: collectionName,
+  });
+  await createWithAutoId(Media, "media", {
+    model_type: opts.modelType,
+    model_id: opts.modelId,
+    collection_name: collectionName,
+    name: fileName,
+    file_name: fileName,
+    mime_type: "image/webp",
+    disk: "public",
+    conversions_disk: "public",
+    size: 0,
+    manipulations: "[]",
+    custom_properties: "[]",
+    generated_conversions: "[]",
+    responsive_images: "[]",
+    url: cleanUrl,
+  });
+}

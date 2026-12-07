@@ -2,10 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import {
+  assertRecordTenantAccess,
+  buildResourceTenantFilter,
+  hasResourcePermission,
+  resolveTenantScope,
+} from "@/lib/rbac";
+import {
   calculateServicePricing,
-  calculateCancellationCharge,
   recordAppointmentCommissions,
 } from "@/lib/pricing";
+import { processAppointmentCancellation } from "@/lib/payments";
 import { provisionTelemedLink } from "@/lib/telemed";
 import { dispatchNotification, logActivity } from "@/lib/notifications";
 import { getMediaMap } from "@/lib/media";
@@ -35,8 +41,12 @@ import {
 export async function GET(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!hasResourcePermission(session, "appointments", "view")) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
 
   await connectDB();
+  const scope = await resolveTenantScope(session);
   const sp = request.nextUrl.searchParams;
   const singleId = Number(sp.get("id") || 0);
   const currency = await getPrimaryCurrency();
@@ -46,6 +56,9 @@ export async function GET(request: NextRequest) {
     const appt = await Appointment.findOne({ id: singleId, deleted_at: null }).lean<Record<string, unknown>>();
     if (!appt) {
       return NextResponse.json({ status: false, message: "Appointment not found" }, { status: 404 });
+    }
+    if (!(await assertRecordTenantAccess("appointments", appt, scope, session))) {
+      return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
     }
 
     const [patient, doctor, clinic, service, tx, encounter] = await Promise.all([
@@ -134,7 +147,7 @@ export async function GET(request: NextRequest) {
               name: service.name,
               charges: Number(service.charges || 0),
               duration_min: Number(service.duration_min || 30),
-              is_video_consult: Number(service.is_video_consult || 0),
+              is_video_consult: Number(service.is_video_consultancy ?? service.is_video_consult ?? 0),
             }
           : null,
         transaction: tx,
@@ -182,19 +195,10 @@ export async function GET(request: NextRequest) {
     query.appointment_date = rng;
   }
 
-  // Role scoping
-  const isAdmin = session.roles.includes("admin") || session.roles.includes("demo_admin");
-  if (!isAdmin) {
-    if (session.roles.includes("doctor")) {
-      query.doctor_id = session.id;
-    } else if (session.roles.includes("vendor")) {
-      const myClinics = await Clinic.find({ vendor_id: session.id, deleted_at: null }).lean<Array<{ id: number }>>();
-      query.clinic_id = { $in: myClinics.map((c) => Number(c.id)) };
-    } else if (session.roles.includes("receptionist")) {
-      const rec = await Receptionist.findOne({ receptionist_id: session.id }).lean<{ clinic_id?: number }>();
-      if (rec?.clinic_id) query.clinic_id = Number(rec.clinic_id);
-    }
-  }
+  // Role scoping via unified tenant filter
+  const tenantFilter = await buildResourceTenantFilter("appointments", scope, session);
+  const andFilters: Record<string, unknown>[] = [];
+  if (tenantFilter) andFilters.push(tenantFilter);
 
   if (search) {
     const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
@@ -203,13 +207,17 @@ export async function GET(request: NextRequest) {
     }).lean<Array<{ id: number }>>();
     const uids = matchedUsers.map((u) => Number(u.id));
     const numSearch = Number(search);
-    query.$or = [
-      { status: rx },
-      { appointment_date: rx },
-      ...(uids.length ? [{ user_id: { $in: uids } }, { doctor_id: { $in: uids } }] : []),
-      ...(Number.isFinite(numSearch) && numSearch > 0 ? [{ id: numSearch }] : []),
-    ];
+    andFilters.push({
+      $or: [
+        { status: rx },
+        { appointment_date: rx },
+        ...(uids.length ? [{ user_id: { $in: uids } }, { doctor_id: { $in: uids } }] : []),
+        ...(Number.isFinite(numSearch) && numSearch > 0 ? [{ id: numSearch }] : []),
+      ],
+    });
   }
+  if (andFilters.length === 1) Object.assign(query, andFilters[0]);
+  else if (andFilters.length > 1) query.$and = andFilters;
 
   const [total, appts] = await Promise.all([
     Appointment.countDocuments(query),
@@ -258,6 +266,7 @@ export async function GET(request: NextRequest) {
       total_amount: Number(a.total_amount || 0),
       service_amount: Number(a.service_amount || 0),
       advance_paid_amount: Number(a.advance_paid_amount || 0),
+      cancellation_charge_amount: Number(a.cancellation_charge_amount || 0),
       user_id: Number(a.user_id || 0),
       patient_name: pat ? `${pat.first_name || ""} ${pat.last_name || ""}`.trim() : `Patient #${a.user_id}`,
       patient_email: pat?.email || "",
@@ -269,7 +278,7 @@ export async function GET(request: NextRequest) {
       clinic_name: cl?.name || `Clinic #${a.clinic_id}`,
       service_id: Number(a.service_id || 0),
       service_name: svc?.name || `Service #${a.service_id}`,
-      is_video_consult: Number(svc?.is_video_consult || 0),
+      is_video_consult: Number(svc?.is_video_consultancy ?? svc?.is_video_consult ?? 0),
       payment_status: Number(tx?.payment_status ?? 0),
       transaction_type: String(tx?.transaction_type || "cash"),
       encounter_id: enc ? Number(enc.id) : null,
@@ -294,8 +303,12 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!hasResourcePermission(session, "appointments", "add")) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
 
   await connectDB();
+  const scope = await resolveTenantScope(session);
   const body = await request.json();
 
   const userId = Number(body.user_id || 0);
@@ -314,6 +327,9 @@ export async function POST(request: NextRequest) {
       { status: 422 }
     );
   }
+  if (!scope.isSuperAdmin && scope.clinicIds.length > 0 && !scope.clinicIds.includes(clinicId)) {
+    return NextResponse.json({ status: false, message: "Forbidden: clinic outside your scope." }, { status: 403 });
+  }
 
   // Resolve doctor user_id if Doctor.id was supplied
   let doctorUserId = doctorId;
@@ -324,6 +340,11 @@ export async function POST(request: NextRequest) {
 
   const pricing = await calculateServicePricing(serviceId, doctorUserId, clinicId);
   const serviceDoc = await ClinicsService.findOne({ id: serviceId }).lean<Record<string, unknown>>();
+  const [patientDoc, doctorDoc, clinicDoc] = await Promise.all([
+    User.findOne({ id: userId }).lean<Record<string, unknown>>(),
+    User.findOne({ id: doctorUserId }).lean<Record<string, unknown>>(),
+    Clinic.findOne({ id: clinicId }).lean<Record<string, unknown>>(),
+  ]);
   const startDateTime = `${appointmentDate} ${appointmentTime}:00`;
 
   const appt = await createWithAutoId(Appointment, "appointments", {
@@ -348,12 +369,20 @@ export async function POST(request: NextRequest) {
   const apptId = Number(appt.id);
 
   // Auto-provision telemed link if video consult
-  if (Number(serviceDoc?.is_video_consult) === 1) {
+  if (Number(serviceDoc?.is_video_consultancy ?? serviceDoc?.is_video_consult ?? 0) === 1) {
     const meeting = await provisionTelemedLink({
       appointmentId: apptId,
       serviceName: pricing.service_name,
-      startTimeIso: `${appointmentDate}T${appointmentTime}:00Z`,
+      startTimeIso: new Date(`${appointmentDate}T${appointmentTime.slice(0, 5)}:00Z`).toISOString(),
       durationMinutes: pricing.duration,
+      doctorId: doctorUserId,
+      patientName: patientDoc ? `${patientDoc.first_name || ""} ${patientDoc.last_name || ""}`.trim() : undefined,
+      patientEmail: patientDoc?.email ? String(patientDoc.email) : undefined,
+      doctorName: doctorDoc ? `${doctorDoc.first_name || ""} ${doctorDoc.last_name || ""}`.trim() : undefined,
+      doctorEmail: doctorDoc?.email ? String(doctorDoc.email) : undefined,
+      clinicName: clinicDoc?.name ? String(clinicDoc.name) : undefined,
+      appointmentDate,
+      appointmentTime: appointmentTime.slice(0, 5),
     });
     if (meeting) {
       await Appointment.updateOne(
@@ -467,14 +496,21 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!hasResourcePermission(session, "appointments", "edit")) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
 
   await connectDB();
+  const scope = await resolveTenantScope(session);
   const body = await request.json();
   const id = Number(body.id || 0);
   if (!id) return NextResponse.json({ status: false, message: "Missing appointment id" }, { status: 422 });
 
   const appt = await Appointment.findOne({ id, deleted_at: null }).lean<Record<string, unknown>>();
   if (!appt) return NextResponse.json({ status: false, message: "Appointment not found" }, { status: 404 });
+  if (!(await assertRecordTenantAccess("appointments", appt, scope, session))) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
 
   const nextStatus = body.status !== undefined ? String(body.status) : String(appt.status);
   const nextPayStatus = body.payment_status !== undefined ? Number(body.payment_status) : undefined;
@@ -483,44 +519,24 @@ export async function PATCH(request: NextRequest) {
   const updates: Record<string, unknown> = { status: nextStatus, updated_at: new Date(), updated_by: session.id };
   if (reason) updates.reason = reason;
 
-  // Handle cancellation charge & wallet refund if already paid
-  if (nextStatus === "cancelled" && String(appt.status) !== "cancelled") {
-    const tx = await AppointmentTransaction.findOne({ appointment_id: id }).lean<Record<string, unknown>>();
-    const paidAmt =
-      Number(tx?.payment_status) === 1
-        ? Number(appt.total_amount || 0)
-        : Number(appt.advance_paid_amount || 0);
-
-    if (paidAmt > 0) {
-      const cancelCalc = await calculateCancellationCharge(
-        paidAmt,
-        String(appt.start_date_time || `${appt.appointment_date} ${appt.appointment_time}`)
-      );
-      updates.cancellation_charge = cancelCalc.chargeValue;
-      updates.cancellation_type = cancelCalc.chargeType;
-      updates.cancellation_charge_amount = cancelCalc.chargeAmount;
-
-      if (cancelCalc.refundAmount > 0) {
-        const wallet = await Wallet.findOneAndUpdate(
-          { user_id: Number(appt.user_id) },
-          { $inc: { amount: cancelCalc.refundAmount }, $setOnInsert: { title: "Patient Wallet", status: 1 } },
-          { new: true, upsert: true }
-        );
-        await createWithAutoId(WalletHistory, "wallet_histories", {
-          datetime: new Date().toISOString(),
-          user_id: Number(appt.user_id),
-          title: `Refund for Cancelled Appointment #${id}`,
-          activity_type: "cancel_appointment",
-          activity_message: `Refunded ${cancelCalc.refundAmount} (Cancellation fee: ${cancelCalc.chargeAmount})`,
-          activity_data: JSON.stringify({
-            credit_debit_amount: cancelCalc.refundAmount,
-            transaction_type: "credit",
-            appointment_id: id,
-            wallet_balance: wallet?.amount || cancelCalc.refundAmount,
-          }),
-        });
-      }
+  // Handle cancellation charge & wallet refund/deduction matching PHP AppointmentsController
+  if (nextStatus === "cancelled") {
+    const resCancel = await processAppointmentCancellation({
+      appointmentId: id,
+      reason: reason || "Cancelled by staff",
+      actorId: session.id,
+      actorName: session.full_name,
+    });
+    if (!resCancel.ok) {
+      return NextResponse.json({ status: false, message: resCancel.message }, { status: resCancel.statusCode || 422 });
     }
+    return NextResponse.json({
+      status: true,
+      refund_amount: resCancel.refundAmount,
+      wallet_deduct: resCancel.walletDeduct,
+      cancellation_charge_amount: resCancel.cancellationChargeAmount,
+      message: resCancel.message,
+    });
   }
 
   await Appointment.updateOne({ id }, { $set: updates });
@@ -645,11 +661,20 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!hasResourcePermission(session, "appointments", "delete")) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
 
   const id = Number(request.nextUrl.searchParams.get("id") || 0);
   if (!id) return NextResponse.json({ status: false, message: "Missing id" }, { status: 422 });
 
   await connectDB();
+  const scope = await resolveTenantScope(session);
+  const appt = await Appointment.findOne({ id, deleted_at: null }).lean<Record<string, unknown>>();
+  if (!appt) return NextResponse.json({ status: false, message: "Appointment not found" }, { status: 404 });
+  if (!(await assertRecordTenantAccess("appointments", appt, scope, session))) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
   await Appointment.updateOne({ id }, { $set: { deleted_at: new Date(), deleted_by: session.id } });
   return NextResponse.json({ status: true, message: "Appointment deleted." });
 }

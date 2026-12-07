@@ -4,6 +4,8 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import Swal from "sweetalert2";
+import { useApp } from "@/components/providers/AppProvider";
+import { RESOURCE_PERMISSIONS } from "@/lib/rbac-shared";
 
 export interface CrudColumn {
   key: string;
@@ -17,9 +19,12 @@ export interface CrudField {
   label: string;
   type?: "text" | "email" | "password" | "number" | "textarea" | "select" | "date" | "checkbox" | "file";
   required?: boolean;
-  options?: Array<{ value: string | number; label: string }>;
-  optionsResource?: string; // Dynamic fetch from /api/backend/crud/{resource}
+  options?: Array<{ value: string | number; label: string; raw?: Record<string, unknown> }>;
+  optionsResource?: string; // Dynamic fetch from /api/backend/select-options
   optionLabelKey?: string;
+  optionValueKey?: string;
+  dependsOn?: string; // Field name in formState that filters options
+  filterKey?: string; // Property key on raw option record compared against formState[dependsOn]
   defaultValue?: string | number;
   placeholder?: string;
   col?: string; // e.g., 'col-md-6'
@@ -89,6 +94,12 @@ export function KiviCrudModule({
   extraActions?: ExtraRowAction[];
   headerExtra?: React.ReactNode;
 }) {
+  const { hasPermission } = useApp();
+  const permSpec = RESOURCE_PERMISSIONS[resource];
+  const effectiveCanCreate = canCreate && (!permSpec?.add || hasPermission(permSpec.add));
+  const effectiveCanEdit = canEdit && (!permSpec?.edit || hasPermission(permSpec.edit));
+  const effectiveCanDelete = canDelete && (!permSpec?.delete || hasPermission(permSpec.delete));
+
   const [mounted, setMounted] = useState(false);
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [total, setTotal] = useState(0);
@@ -99,13 +110,16 @@ export function KiviCrudModule({
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [bulkAction, setBulkAction] = useState("");
+  const [uploadingField, setUploadingField] = useState<string | null>(null);
 
   // Offcanvas state
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<Record<string, unknown> | null>(null);
   const [formState, setFormState] = useState<Record<string, unknown>>({});
   const [saving, setSaving] = useState(false);
-  const [dynamicOptions, setDynamicOptions] = useState<Record<string, Array<{ value: number; label: string }>>>({});
+  const [dynamicOptions, setDynamicOptions] = useState<
+    Record<string, Array<{ value: string | number; label: string; raw?: Record<string, unknown> }>>
+  >({});
   const [loadingFields, setLoadingFields] = useState<Record<string, boolean>>({});
   const fetchedKeysRef = useRef<Set<string>>(new Set());
 
@@ -174,12 +188,13 @@ export function KiviCrudModule({
         for (const f of pending) fetchedKeysRef.current.delete(`${f.name}:${f.optionsResource}`);
         return;
       }
-      const nextOpts: Record<string, Array<{ value: number; label: string }>> = {};
+      const nextOpts: Record<string, Array<{ value: string | number; label: string; raw?: Record<string, unknown> }>> = {};
       for (const f of pending) {
         const rawList = (json.data[f.optionsResource!] || []) as Array<Record<string, unknown>>;
         nextOpts[f.name] = rawList.map((item) => ({
-          value: Number(item.id),
+          value: f.optionValueKey && item[f.optionValueKey] !== undefined ? String(item[f.optionValueKey]) : Number(item.id),
           label: formatOptionLabel(item, f),
+          raw: item,
         }));
       }
       setDynamicOptions((prev) => ({ ...prev, ...nextOpts }));
@@ -316,6 +331,32 @@ export function KiviCrudModule({
     setSelectedIds(checked ? rows.map((r) => Number(r.id)) : []);
   };
 
+  const handleFileUpload = async (fieldName: string, file: File | null) => {
+    if (!file) return;
+    setUploadingField(fieldName);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("folder", resource || "uploads");
+      const res = await fetch("/api/backend/upload", {
+        method: "POST",
+        credentials: "include",
+        body: fd,
+      });
+      const d = await res.json();
+      if (d.status && d.url) {
+        setFormState((prev) => ({ ...prev, [fieldName]: d.url }));
+        toast.success("File uploaded!");
+      } else {
+        toast.error(d.message || "Upload failed.");
+      }
+    } catch {
+      toast.error("File upload failed.");
+    } finally {
+      setUploadingField(null);
+    }
+  };
+
   const drawerNode =
     drawerOpen && mounted
       ? createPortal(
@@ -343,7 +384,14 @@ export function KiviCrudModule({
               <form onSubmit={handleSave} className="offcanvas-body d-flex flex-column">
                 <div className="row g-3 flex-grow-1">
                   {fields.map((f) => {
-                    const opts = f.options || dynamicOptions[f.name] || [];
+                    const baseOpts = f.options || dynamicOptions[f.name] || [];
+                    const depVal = f.dependsOn ? formState[f.dependsOn] : undefined;
+                    const opts =
+                      f.dependsOn && f.filterKey && depVal !== undefined && depVal !== ""
+                        ? baseOpts.filter(
+                            (o) => !o.raw || String(o.raw[f.filterKey!] ?? "") === String(depVal)
+                          )
+                        : baseOpts;
                     const isFetching = Boolean(loadingFields[f.name]);
                     return (
                       <div key={f.name} className={f.col || "col-12"}>
@@ -393,6 +441,45 @@ export function KiviCrudModule({
                                   </option>
                                 ))}
                               </select>
+                            ) : f.type === "file" ? (
+                              <div className="d-flex flex-column gap-2">
+                                <div className="d-flex align-items-center gap-2">
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="form-control"
+                                    disabled={uploadingField === f.name}
+                                    onChange={(e) => handleFileUpload(f.name, e.target.files?.[0] || null)}
+                                  />
+                                  {Boolean(formState[f.name]) && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm btn-outline-secondary"
+                                      onClick={() => setFormState({ ...formState, [f.name]: "" })}
+                                      title="Clear file"
+                                    >
+                                      <i className="ph ph-x" />
+                                    </button>
+                                  )}
+                                </div>
+                                {uploadingField === f.name && (
+                                  <small className="text-primary">
+                                    <span className="spinner-border spinner-border-sm me-1" /> Uploading...
+                                  </small>
+                                )}
+                                {Boolean(formState[f.name]) && (
+                                  <div className="d-flex align-items-center gap-2 p-2 border rounded">
+                                    <img
+                                      src={String(formState[f.name])}
+                                      alt={f.label}
+                                      width={44}
+                                      height={44}
+                                      className="rounded object-fit-cover"
+                                    />
+                                    <small className="text-muted text-truncate">{String(formState[f.name])}</small>
+                                  </div>
+                                )}
+                              </div>
                             ) : (
                               <input
                                 type={f.type || "text"}
@@ -449,7 +536,7 @@ export function KiviCrudModule({
               </a>
             </>
           )}
-          {canCreate && (
+          {effectiveCanCreate && (
             <button type="button" onClick={openCreate} className="btn btn-sm btn-primary">
               <i className="ph ph-plus-circle me-1" /> New
             </button>
@@ -466,12 +553,12 @@ export function KiviCrudModule({
                 className="form-select form-select-sm"
                 value={bulkAction}
                 onChange={(e) => setBulkAction(e.target.value)}
-                disabled={selectedIds.length === 0}
+                disabled={selectedIds.length === 0 || (!effectiveCanEdit && !effectiveCanDelete)}
               >
                 <option value="">Quick Action ({selectedIds.length})</option>
-                <option value="active">Set Active</option>
-                <option value="inactive">Set Inactive</option>
-                {canDelete && <option value="delete">Delete Selected</option>}
+                {effectiveCanEdit && <option value="active">Set Active</option>}
+                {effectiveCanEdit && <option value="inactive">Set Inactive</option>}
+                {effectiveCanDelete && <option value="delete">Delete Selected</option>}
               </select>
               <button
                 type="button"
@@ -529,7 +616,7 @@ export function KiviCrudModule({
                 {columns.map((c) => (
                   <th key={c.key}>{c.label}</th>
                 ))}
-                {(canEdit || canDelete || extraActions.length > 0) && (
+                {(effectiveCanEdit || effectiveCanDelete || extraActions.length > 0) && (
                   <th className="text-end">Action</th>
                 )}
               </tr>
@@ -575,6 +662,7 @@ export function KiviCrudModule({
                                 type="checkbox"
                                 className="form-check-input cursor-pointer"
                                 checked={Number(row[c.key]) === 1}
+                                disabled={!effectiveCanEdit}
                                 onChange={() => handleToggleStatus(row)}
                               />
                             </div>
@@ -587,7 +675,7 @@ export function KiviCrudModule({
                           )}
                         </td>
                       ))}
-                      {(canEdit || canDelete || extraActions.length > 0) && (
+                      {(effectiveCanEdit || effectiveCanDelete || extraActions.length > 0) && (
                         <td className="text-end">
                           <div className="d-inline-flex gap-1">
                             {extraActions.map((act, idx) =>
@@ -612,7 +700,7 @@ export function KiviCrudModule({
                                 </button>
                               )
                             )}
-                            {canEdit && (
+                            {effectiveCanEdit && (
                               <button
                                 type="button"
                                 onClick={() => openEdit(row)}
@@ -622,7 +710,7 @@ export function KiviCrudModule({
                                 <i className="ph ph-pencil-simple" />
                               </button>
                             )}
-                            {canDelete && (
+                            {effectiveCanDelete && (
                               <button
                                 type="button"
                                 onClick={() => handleDelete(id)}
