@@ -3,7 +3,7 @@ import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { hasPermission, isBackendStaff } from "@/lib/rbac";
 import { getSettingsMap, upsertSettings, invalidateSettingsCache, BRAND_NAME } from "@/lib/settings";
-import { sendMail } from "@/lib/mail";
+import { sendMailDetailed } from "@/lib/mail";
 import { logActivity } from "@/lib/notifications";
 import {
   Holiday,
@@ -82,27 +82,38 @@ export async function POST(request: NextRequest) {
   }
 
   if (action === "verify_email") {
-    const to = String(body.email || session.email || "");
+    const to = String(body.email || session.email || "").trim();
     if (!to) return NextResponse.json({ status: false, message: "Recipient email required." }, { status: 422 });
+    const draftSmtp =
+      body.smtp && typeof body.smtp === "object"
+        ? (body.smtp as Record<string, string | undefined>)
+        : null;
     const settings = await getSettingsMap();
-    const ok = await sendMail({
+    const host = String(draftSmtp?.mail_host ?? settings.mail_host ?? "").trim();
+    const portVal = Number(draftSmtp?.mail_port ?? settings.mail_port ?? 465);
+    const encryption = String(draftSmtp?.mail_encryption ?? settings.mail_encryption ?? "").trim();
+    const res = await sendMailDetailed({
       to,
       subject: `${BRAND_NAME} — SMTP Verification Test Email`,
-      html: `<p>Your SMTP mail settings for <strong>${BRAND_NAME}</strong> are working properly!</p>`,
-      overrideConfig: settings.mail_host
+      html: `<p>Your SMTP mail settings for <strong>${BRAND_NAME}</strong> are working properly!</p><p><strong>Host:</strong> ${host || "ENV"}:${portVal} (${encryption || "auto"})</p>`,
+      overrideConfig: host
         ? {
-            host: settings.mail_host,
-            port: Number(settings.mail_port || 465),
-            user: settings.mail_username,
-            pass: settings.mail_password,
-            fromEmail: settings.mail_from_address,
-            fromName: settings.mail_from_name || BRAND_NAME,
+            driver: String(draftSmtp?.mail_driver ?? settings.mail_driver ?? "smtp"),
+            host,
+            port: portVal,
+            encryption,
+            user: String(draftSmtp?.mail_username ?? settings.mail_username ?? ""),
+            pass: String(draftSmtp?.mail_password ?? settings.mail_password ?? ""),
+            fromEmail: String(draftSmtp?.mail_from_address ?? settings.mail_from_address ?? ""),
+            fromName: String(draftSmtp?.mail_from_name ?? settings.mail_from_name ?? BRAND_NAME),
           }
         : undefined,
     });
     return NextResponse.json({
-      status: ok,
-      message: ok ? `Test email sent to ${to}!` : "SMTP connection failed — verify credentials.",
+      status: res.ok,
+      message: res.ok
+        ? `Test email sent to ${to}!`
+        : `SMTP connection failed — ${res.error || "verify host, port, encryption, username, and password."}`,
     });
   }
 

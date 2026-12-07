@@ -1,20 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { connectDB } from "@/lib/db";
-import { getSettingsMap } from "@/lib/settings";
+import { getSettingsMap, resolveGoogleOAuthConfig, resolveRequestOrigin } from "@/lib/settings";
 import { User, Role, ModelHasRole, Wallet, createWithAutoId } from "@/models";
-import { hashPassword, signSessionToken, setSessionCookie } from "@/lib/auth";
+import { getRoleDashboardPath, hashPassword, signSessionToken, setSessionCookie } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
-  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+  const baseUrl = resolveRequestOrigin(request);
+  const oauthError = request.nextUrl.searchParams.get("error");
+  if (oauthError) {
+    return NextResponse.redirect(`${baseUrl}/login?error=${encodeURIComponent(`Google OAuth error: ${oauthError}`)}`);
+  }
+
   const code = request.nextUrl.searchParams.get("code");
   if (!code) return NextResponse.redirect(`${baseUrl}/login?error=Google+OAuth+cancelled`);
 
   try {
     const settings = await getSettingsMap();
-    const clientId = settings.google_client_id || process.env.GOOGLE_CLIENT_ID || "";
-    const clientSecret = settings.google_secretkey || process.env.GOOGLE_CLIENT_SECRET || "";
+    const { clientId, clientSecret } = resolveGoogleOAuthConfig(settings, "login");
     const redirectUri = `${baseUrl}/api/auth/google/callback`;
+
+    if (!clientId || !clientSecret) {
+      return NextResponse.redirect(
+        `${baseUrl}/login?error=${encodeURIComponent("Google OAuth Client ID/Secret not configured.")}`
+      );
+    }
 
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
@@ -27,9 +37,14 @@ export async function GET(request: NextRequest) {
         grant_type: "authorization_code",
       }),
     });
-    const tokenJson = (await tokenRes.json()) as { access_token?: string };
+    const tokenJson = (await tokenRes.json()) as {
+      access_token?: string;
+      error?: string;
+      error_description?: string;
+    };
     if (!tokenJson.access_token) {
-      return NextResponse.redirect(`${baseUrl}/login?error=Google+token+exchange+failed`);
+      const detail = tokenJson.error_description || tokenJson.error || "Google token exchange failed";
+      return NextResponse.redirect(`${baseUrl}/login?error=${encodeURIComponent(detail)}`);
     }
 
     const profileRes = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
@@ -49,7 +64,12 @@ export async function GET(request: NextRequest) {
 
     await connectDB();
     const email = profile.email.toLowerCase();
-    let user = await User.findOne({ email }).lean<Record<string, unknown>>();
+    let user = await User.findOne({ email, deleted_at: null }).lean<Record<string, unknown>>();
+    if (user && (Number(user.is_banned ?? 0) === 1 || Number(user.status ?? 1) === 0)) {
+      return NextResponse.redirect(
+        `${baseUrl}/login?error=${encodeURIComponent("Your account is suspended or inactive.")}`
+      );
+    }
     if (!user) {
       const created = await createWithAutoId(User, "users", {
         first_name: profile.given_name || profile.name?.split(" ")[0] || "Patient",
@@ -80,11 +100,16 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    const userType = String(user.user_type || "user");
+    const isStaff = ["admin", "demo_admin", "vendor", "doctor", "receptionist", "pharma"].includes(
+      userType
+    );
     const token = await signSessionToken(
-      { uid: Number(user.id), role: String(user.user_type || "user"), kind: "user" },
+      { uid: Number(user.id), role: userType, kind: isStaff ? "admin" : "user" },
       "30d"
     );
-    const res = NextResponse.redirect(`${baseUrl}/`);
+    const dest = getRoleDashboardPath([userType], userType);
+    const res = NextResponse.redirect(`${baseUrl}${dest}`);
     setSessionCookie(res, token, true);
     return res;
   } catch (err) {

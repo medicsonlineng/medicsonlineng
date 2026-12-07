@@ -127,7 +127,9 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
     const d = await res.json();
     if (d.status) {
       toast.success(d.message);
-      await loadAll();
+      if (payload.action !== "verify_email") {
+        await loadAll();
+      }
     } else {
       toast.error(d.message || "Failed");
     }
@@ -165,7 +167,7 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
     </div>
   );
 
-  const appOrigin = typeof window !== "undefined" ? window.location.origin : "https://medicsonline.app";
+  const appOrigin = typeof window !== "undefined" ? window.location.origin : "https://medicsonline.ng";
   const quickBookingIframe = `<iframe src="${appOrigin}/quick-booking" width="100%" height="760" frameborder="0" style="border-radius:12px;"></iframe>`;
 
   return (
@@ -601,14 +603,66 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                 {/* 9. MAIL SETTINGS */}
                 {section === "mail-setting" && (
                   <div className="row g-3">
+                    <div className="col-12">
+                      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3 rounded border bg-body-tertiary">
+                        <div className="small">
+                          <span className="fw-semibold d-block">SMTP Presets &amp; Configuration</span>
+                          <span className="text-muted">
+                            Brevo uses Port <code>587</code> + <code>tls</code> (STARTTLS); Gmail uses Port <code>465</code> + <code>ssl</code>.
+                          </span>
+                        </div>
+                        <div className="d-flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSettings((prev) => ({
+                                ...prev,
+                                mail_driver: "smtp",
+                                mail_host: "smtp-relay.brevo.com",
+                                mail_port: "587",
+                                mail_encryption: "tls",
+                                mail_username: prev.mail_username?.includes("@smtp-brevo.com")
+                                  ? prev.mail_username
+                                  : "c6afe2001@smtp-brevo.com",
+                                mail_from_address: prev.mail_from_address?.endsWith("@medicsonline.ng")
+                                  ? prev.mail_from_address
+                                  : "noreply@medicsonline.ng",
+                                mail_from_name: prev.mail_from_name || "MedicsOnline",
+                              }))
+                            }
+                            className="btn btn-sm btn-outline-primary"
+                          >
+                            Fill Brevo SMTP
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSettings((prev) => ({
+                                ...prev,
+                                mail_driver: "smtp",
+                                mail_host: "smtp.gmail.com",
+                                mail_port: "465",
+                                mail_encryption: "ssl",
+                                mail_username: "medicsonlineng@gmail.com",
+                                mail_from_address: "medicsonlineng@gmail.com",
+                                mail_from_name: prev.mail_from_name || "MedicsOnline",
+                              }))
+                            }
+                            className="btn btn-sm btn-outline-secondary"
+                          >
+                            Fill Gmail Fallback
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                     {textField("mail_driver", "Mail Driver", "col-md-4", "text", "smtp")}
-                    {textField("mail_host", "SMTP Host")}
-                    {textField("mail_port", "SMTP Port", "col-md-2", "number")}
-                    {textField("mail_encryption", "Encryption (ssl/tls)", "col-md-4")}
-                    {textField("mail_username", "SMTP Username", "col-md-4")}
-                    {textField("mail_password", "SMTP Password", "col-md-4", "password")}
-                    {textField("mail_from_address", "From Email")}
-                    {textField("mail_from_name", "From Name")}
+                    {textField("mail_host", "SMTP Host", "col-md-6", "text", "smtp-relay.brevo.com")}
+                    {textField("mail_port", "SMTP Port", "col-md-2", "number", "587")}
+                    {textField("mail_encryption", "Encryption (tls / ssl)", "col-md-4", "text", "tls")}
+                    {textField("mail_username", "SMTP Username", "col-md-4", "text", "c6afe2001@smtp-brevo.com")}
+                    {textField("mail_password", "SMTP Password / Key", "col-md-4", "password")}
+                    {textField("mail_from_address", "From Email", "col-md-6", "email", "noreply@medicsonline.ng")}
+                    {textField("mail_from_name", "From Name", "col-md-6", "text", "MedicsOnline")}
                     <div className="col-12 border-top pt-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
                       <div className="input-group input-group-sm" style={{ maxWidth: 360 }}>
                         <input
@@ -620,7 +674,22 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                         />
                         <button
                           type="button"
-                          onClick={() => callAction({ action: "verify_email", email: testEmail })}
+                          onClick={() =>
+                            callAction({
+                              action: "verify_email",
+                              email: testEmail,
+                              smtp: {
+                                mail_driver: settings.mail_driver,
+                                mail_host: settings.mail_host,
+                                mail_port: settings.mail_port,
+                                mail_encryption: settings.mail_encryption,
+                                mail_username: settings.mail_username,
+                                mail_password: settings.mail_password,
+                                mail_from_address: settings.mail_from_address,
+                                mail_from_name: settings.mail_from_name,
+                              },
+                            })
+                          }
                           className="btn btn-outline-primary"
                         >
                           Verify SMTP
@@ -687,6 +756,14 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                     {toggleField("is_demo_login", "Show Demo Quick-Login Buttons")}
                     {textField("google_client_id", "Google OAuth Client ID")}
                     {textField("google_client_secret", "Google OAuth Client Secret", "col-md-6", "password")}
+                    <div className="col-12">
+                      <div className="p-3 rounded border bg-body-tertiary small">
+                        <div className="fw-semibold mb-1">Google Cloud Console Authorized Redirect URI (Login)</div>
+                        <div className="text-muted">
+                          Add <code>{appOrigin}/api/auth/google/callback</code> (and <code>https://medicsonline.ng/api/auth/google/callback</code> for production) under Authorized redirect URIs in your Google OAuth 2.0 Web Client.
+                        </div>
+                      </div>
+                    </div>
                     {textField("onesignal_app_id", "OneSignal App ID")}
                     {textField("onesignal_rest_api_key", "OneSignal REST API Key", "col-md-6", "password")}
                     {textField("twilio_sid", "Twilio Account SID")}
@@ -835,6 +912,14 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                     {textField("client_secret", "Zoom Client Secret", "col-md-6", "password")}
                     {textField("google_clientid", "Google OAuth Client ID", "col-md-6")}
                     {textField("google_secret_key", "Google OAuth Client Secret", "col-md-6", "password")}
+                    <div className="col-12">
+                      <div className="p-3 rounded border bg-body-tertiary small">
+                        <div className="fw-semibold mb-1">Google Meet Calendar OAuth Callback URI</div>
+                        <div className="text-muted">
+                          Add <code>{appOrigin}/api/backend/telemed/google</code> under Authorized redirect URIs in Google Cloud Console and enable the <strong>Google Calendar API</strong>. Leave blank to reuse your Integrations Google OAuth credentials.
+                        </div>
+                      </div>
+                    </div>
                     {textField(
                       "google_event",
                       "Google Meet / Zoom Event Title Template",

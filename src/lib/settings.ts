@@ -225,3 +225,62 @@ export async function getEnabledPaymentMethods(includeCash = true): Promise<stri
   }
   return enabled;
 }
+
+export function resolveRequestOrigin(request?: {
+  headers?: Headers;
+  nextUrl?: { origin?: string };
+}): string {
+  const fwdHost = request?.headers?.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const fwdProto = request?.headers?.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  if (fwdHost) {
+    const isLocal = fwdHost.startsWith("localhost") || fwdHost.startsWith("127.0.0.1");
+    return `${fwdProto || (isLocal ? "http" : "https")}://${fwdHost}`.replace(/\/+$/, "");
+  }
+  const host = request?.headers?.get("host")?.trim();
+  if (host) {
+    const isLocal = host.startsWith("localhost") || host.startsWith("127.0.0.1");
+    return `${fwdProto || (isLocal ? "http" : "https")}://${host}`.replace(/\/+$/, "");
+  }
+  if (request?.nextUrl?.origin && request.nextUrl.origin !== "null") {
+    return request.nextUrl.origin.replace(/\/+$/, "");
+  }
+  return (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+}
+
+export function resolveGoogleOAuthConfig(
+  settings: Record<string, string>,
+  mode: "login" | "telemed"
+): { clientId: string; clientSecret: string } {
+  if (mode === "telemed") {
+    return {
+      clientId: (
+        settings.google_clientid ||
+        settings.google_client_id ||
+        process.env.GOOGLE_CLIENT_ID ||
+        ""
+      ).trim(),
+      clientSecret: (
+        settings.google_secret_key ||
+        settings.google_client_secret ||
+        settings.google_secretkey ||
+        process.env.GOOGLE_CLIENT_SECRET ||
+        ""
+      ).trim(),
+    };
+  }
+  return {
+    clientId: (
+      settings.google_client_id ||
+      settings.google_clientid ||
+      process.env.GOOGLE_CLIENT_ID ||
+      ""
+    ).trim(),
+    clientSecret: (
+      settings.google_client_secret ||
+      settings.google_secretkey ||
+      settings.google_secret_key ||
+      process.env.GOOGLE_CLIENT_SECRET ||
+      ""
+    ).trim(),
+  };
+}

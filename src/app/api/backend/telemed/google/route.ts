@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { assertRecordTenantAccess, hasResourcePermission, isBackendStaff, resolveTenantScope } from "@/lib/rbac";
-import { getSettingsMap } from "@/lib/settings";
+import { getSettingsMap, resolveGoogleOAuthConfig, resolveRequestOrigin } from "@/lib/settings";
 import { provisionTelemedLink, verifyZoomCredentials } from "@/lib/telemed";
 import { Appointment, Clinic, ClinicsService, User } from "@/models";
 
@@ -12,15 +12,20 @@ export async function GET(request: NextRequest) {
 
   await connectDB();
   const sp = request.nextUrl.searchParams;
+  const oauthErr = sp.get("error");
+  const settings = await getSettingsMap();
+  const origin = resolveRequestOrigin(request);
+  const callbackUri = `${origin}/api/backend/telemed/google`;
+  const { clientId, clientSecret } = resolveGoogleOAuthConfig(settings, "telemed");
+
+  if (oauthErr) {
+    return NextResponse.redirect(`${origin}/app/my-profile?google_error=${encodeURIComponent(oauthErr)}`);
+  }
+
   const code = sp.get("code");
   const shouldRedirect = sp.get("redirect") === "1";
-  const settings = await getSettingsMap();
-  const origin = request.nextUrl.origin;
-  const callbackUri = `${origin}/api/backend/telemed/google`;
 
   if (code) {
-    const clientId = settings.google_clientid;
-    const clientSecret = settings.google_secret_key;
     if (!clientId || !clientSecret) {
       return NextResponse.redirect(`${origin}/app/my-profile?google_error=missing_credentials`);
     }
@@ -73,7 +78,6 @@ export async function GET(request: NextRequest) {
   }
 
   if (shouldRedirect) {
-    const clientId = settings.google_clientid;
     if (!clientId) {
       return NextResponse.redirect(`${origin}/app/my-profile?google_error=missing_credentials`);
     }
@@ -91,7 +95,7 @@ export async function GET(request: NextRequest) {
     google_access_token?: string;
     is_telmet?: number;
   }>();
-  const hasClientConfig = Boolean(settings.google_clientid && settings.google_secret_key);
+  const hasClientConfig = Boolean(clientId && clientSecret);
   return NextResponse.json({
     status: true,
     connected: Boolean(uDoc?.is_telmet === 1 && uDoc?.google_access_token),

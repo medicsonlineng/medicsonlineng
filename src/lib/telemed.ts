@@ -1,6 +1,6 @@
 import { connectDB } from "@/lib/db";
 import { sendMail } from "@/lib/mail";
-import { BRAND_NAME, getSettingsMap } from "@/lib/settings";
+import { BRAND_NAME, getSettingsMap, resolveGoogleOAuthConfig } from "@/lib/settings";
 import { User } from "@/models";
 
 export interface TelemedMeetingResult {
@@ -94,8 +94,7 @@ export async function resolveGoogleAccessTokenForDoctor(doctorId?: number): Prom
   if (!parsed.refresh_token) return parsed.access_token || null;
 
   const settings = await getSettingsMap();
-  const clientId = settings.google_clientid;
-  const clientSecret = settings.google_secret_key;
+  const { clientId, clientSecret } = resolveGoogleOAuthConfig(settings, "telemed");
   if (!clientId || !clientSecret) return parsed.access_token || null;
 
   try {

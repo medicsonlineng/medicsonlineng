@@ -1,13 +1,21 @@
-import { NextResponse } from "next/server";
-import { getSettingsMap } from "@/lib/settings";
+import { NextRequest, NextResponse } from "next/server";
+import { getSettingsMap, resolveGoogleOAuthConfig, resolveRequestOrigin } from "@/lib/settings";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const settings = await getSettingsMap();
-  const clientId = settings.google_client_id || process.env.GOOGLE_CLIENT_ID || "";
-  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+  const baseUrl = resolveRequestOrigin(request);
 
-  if (!clientId) {
-    return NextResponse.redirect(`${baseUrl}/login?error=Google+Login+is+not+configured+in+Settings`);
+  if (settings.is_google_login === "0") {
+    return NextResponse.redirect(
+      `${baseUrl}/login?error=${encodeURIComponent("Google Sign-In is disabled in Admin Settings.")}`
+    );
+  }
+
+  const { clientId, clientSecret } = resolveGoogleOAuthConfig(settings, "login");
+  if (!clientId || !clientSecret) {
+    return NextResponse.redirect(
+      `${baseUrl}/login?error=${encodeURIComponent("Google OAuth Client ID or Secret is not configured in Admin -> Settings -> Integrations.")}`
+    );
   }
 
   const redirectUri = `${baseUrl}/api/auth/google/callback`;
