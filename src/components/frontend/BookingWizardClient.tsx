@@ -36,7 +36,7 @@ export function BookingWizardClient({
   initialDoctorId?: number;
 }) {
   const router = useRouter();
-  const { user, formatCurrency } = useApp();
+  const { user, formatCurrency, refreshAuth } = useApp();
 
   const steps = ["Choose Clinic", "Choose Doctor", "Choose Date & Time", "Review & Pay"];
   const [step, setStep] = useState<number>(initialClinicId ? (initialDoctorId ? 2 : 1) : 0);
@@ -215,6 +215,8 @@ export function BookingWizardClient({
           await fetch("/api/media/upload", { method: "POST", body: fd });
         }
       }
+
+      await refreshAuth();
 
       if (data.payment?.redirectUrl) {
         window.location.href = data.payment.redirectUrl;

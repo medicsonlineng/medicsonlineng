@@ -20,7 +20,7 @@ export function FrontendFooter({
     settings.short_description ||
     "MedicsOnline: Simplifying online appointments. Find doctors, book slots, manage health conveniently.";
   const helpline = settings.helpline_number || "";
-  const email = settings.inquriy_email || "support@medicsonline.com";
+  const email = settings.inquriy_email || "support@medicsonline.ng";
   const year = new Date().getFullYear();
 
   return (

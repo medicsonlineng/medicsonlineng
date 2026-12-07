@@ -11,7 +11,7 @@ function AdminLoginForm() {
   const searchParams = useSearchParams();
   const { branding, flags, theme, refreshAuth } = useApp();
 
-  const [email, setEmail] = useState(flags.dummyCredentials ? "admin@kivicare.com" : "");
+  const [email, setEmail] = useState(flags.dummyCredentials ? "admin@medicsonline.ng" : "");
   const [password, setPassword] = useState(flags.dummyCredentials ? "12345678" : "");
   const [showPass, setShowPass] = useState(false);
   const [remember, setRemember] = useState(true);
@@ -145,15 +145,15 @@ function AdminLoginForm() {
                       onChange={(e) => handleDemoSelect(e.target.value)}
                     >
                       <option value="">Select Role</option>
-                      <option value="12345678,admin@kivicare.com">Super Admin (admin@kivicare.com)</option>
-                      <option value="12345678,demo@kivicare.com">Demo Admin (demo@kivicare.com)</option>
+                      <option value="12345678,admin@medicsonline.ng">Super Admin (admin@medicsonline.ng)</option>
+                      <option value="12345678,demo@medicsonline.ng">Demo Admin (demo@medicsonline.ng)</option>
                       {flags.multiVendor && (
-                        <option value="12345678,vendor@kivicare.com">Clinic Admin / Vendor (vendor@kivicare.com)</option>
+                        <option value="12345678,vendor@medicsonline.ng">Clinic Admin / Vendor (vendor@medicsonline.ng)</option>
                       )}
-                      <option value="12345678,doctor@kivicare.com">Doctor (doctor@kivicare.com)</option>
-                      <option value="12345678,receptionist@kivicare.com">Receptionist (receptionist@kivicare.com)</option>
+                      <option value="12345678,doctor@medicsonline.ng">Doctor (doctor@medicsonline.ng)</option>
+                      <option value="12345678,receptionist@medicsonline.ng">Receptionist (receptionist@medicsonline.ng)</option>
                       {flags.pharmaActive && (
-                        <option value="12345678,pharma@kivicare.com">Pharma (pharma@kivicare.com)</option>
+                        <option value="12345678,pharma@medicsonline.ng">Pharma (pharma@medicsonline.ng)</option>
                       )}
                     </select>
                   </div>

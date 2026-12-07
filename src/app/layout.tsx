@@ -5,6 +5,7 @@ import { AppProvider } from "@/components/providers/AppProvider";
 import { LOCALE_COOKIE_NAME } from "@/lib/auth";
 import { normalizeLocale, isRtlLocale } from "@/lib/i18n";
 import { BRAND_NAME } from "@/lib/settings";
+import { getInitialAppBootstrap } from "@/lib/bootstrap";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -32,7 +33,7 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const cookieStore = await cookies();
+  const [cookieStore, initialBootstrap] = await Promise.all([cookies(), getInitialAppBootstrap()]);
   const locale = normalizeLocale(cookieStore.get(LOCALE_COOKIE_NAME)?.value);
   const dir = isRtlLocale(locale) ? "rtl" : "ltr";
 
@@ -58,7 +59,7 @@ export default async function RootLayout({
         {dir === "rtl" && <link rel="stylesheet" href="/css/rtl.css" />}
       </head>
       <body>
-        <AppProvider initialLocale={locale} initialDir={dir}>
+        <AppProvider initialLocale={locale} initialDir={dir} initialState={initialBootstrap}>
           {children}
           <Toaster position="bottom-right" richColors closeButton />
         </AppProvider>

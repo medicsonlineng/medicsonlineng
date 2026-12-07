@@ -153,7 +153,7 @@ export async function GET(
     })
       .sort({ id: -1 })
       .lean<Array<Record<string, unknown>>>(),
-    BodychartSetting.findOne({}).lean<Record<string, unknown>>(),
+    BodychartSetting.find({ deleted_at: null }).sort({ id: 1 }).lean<Array<Record<string, unknown>>>(),
     EncounterTemplate.find({ status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     Constant.find({ type: "encounter_problem", deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     Constant.find({ type: "encounter_observations", deleted_at: null }).lean<Array<Record<string, unknown>>>(),
@@ -246,16 +246,38 @@ export async function GET(
         file_url: reportMedia.get(Number(r.id)) || String(r.file_url || ""),
       })),
       prescriptions,
-      bodycharts: bodycharts.map((b) => ({
-        ...b,
-        image_url: bcMedia.get(Number(b.id)) || String(b.file_url || ""),
-      })),
-      bodychartSettings: bodychartSettings || {
+      bodycharts: bodycharts.map((b, idx) => {
+        const rawName = String(b.name || "");
+        const rawDesc = String(b.description || "");
+        const safeName = rawName.startsWith("eyJ") ? `Anatomical Body Chart #${b.id || idx + 1}` : rawName || "Body Chart";
+        const safeDesc = rawDesc.startsWith("eyJ") ? "Clinical anatomical annotation" : rawDesc;
+        const rawImg = bcMedia.get(Number(b.id)) || String(b.file_url || "");
+        return {
+          ...b,
+          name: safeName,
+          description: safeDesc,
+          image_url: rawImg && !rawImg.includes("127.0.0.1") ? rawImg : "/dummy-images/body-chart/body_chart_4.png",
+        };
+      }),
+      bodychartSettings: bodychartSettings[0] || {
         full_name: 1,
         image_handling: "auto",
         default_width: 800,
         default_height: 550,
       },
+      bodychartTemplates: bodychartSettings
+        .map((s) => {
+          const imgName = String(s.image_name || "").replace("skin_structure.jpeg", "skin_structure.jpg");
+          const rawUrl = String(s.full_url || "");
+          const safeSrc =
+            rawUrl && !rawUrl.includes("127.0.0.1")
+              ? rawUrl
+              : imgName
+              ? `/dummy-images/body_chart/${imgName}`
+              : "/dummy-images/body-chart/body_chart_4.png";
+          return { label: String(s.name || "Body Template"), src: safeSrc };
+        })
+        .filter((t) => Boolean(t.src)),
       templates,
       problemOptions,
       observationOptions,
@@ -654,6 +676,31 @@ export async function POST(
 
     await AppointmentPatientBodychart.updateOne({ id: Number(bc.id) }, { $set: { file_url: uploaded.url } });
     return NextResponse.json({ status: true, data: { ...bc, image_url: uploaded.url }, message: "Body chart saved." });
+  }
+
+  if (action === "update_bodychart") {
+    const bcId = Number(body.id || 0);
+    const name = String(body.name || "Body Chart").trim();
+    const description = String(body.description || "");
+    const dataUrl = String(body.image_base64 || "");
+    const updates: Record<string, unknown> = { name, description, updated_at: new Date() };
+    if (dataUrl.startsWith("data:image/")) {
+      const base64 = dataUrl.split(",")[1];
+      const buffer = Buffer.from(base64, "base64");
+      const uploaded = await attachMediaFromBuffer({
+        buffer,
+        originalName: `bodychart-${encounterId}-${bcId}.png`,
+        mimeType: "image/png",
+        modelType: "Modules\\Appointment\\Models\\AppointmentPatientBodychart",
+        modelId: bcId,
+        collectionName: "file_url",
+        folder: "body-charts",
+        replaceExisting: true,
+      });
+      updates.file_url = uploaded.url;
+    }
+    await AppointmentPatientBodychart.updateOne({ id: bcId }, { $set: updates });
+    return NextResponse.json({ status: true, message: "Body chart updated." });
   }
 
   if (action === "delete_bodychart") {

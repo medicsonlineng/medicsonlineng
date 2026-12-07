@@ -143,10 +143,17 @@ export async function GET(request: NextRequest) {
         history,
         prescriptions,
         reports,
-        bodycharts: bodycharts.map((b) => ({
-          ...b,
-          image_url: bcMedia.get(Number(b.id)) || String(b.file_url || ""),
-        })),
+        bodycharts: bodycharts.map((b, idx) => {
+          const rawName = String(b.name || "");
+          const rawDesc = String(b.description || "");
+          const rawImg = bcMedia.get(Number(b.id)) || String(b.file_url || "");
+          return {
+            ...b,
+            name: rawName.startsWith("eyJ") ? `Anatomical Body Chart #${b.id || idx + 1}` : rawName || "Body Chart",
+            description: rawDesc.startsWith("eyJ") ? "Clinical anatomical annotation" : rawDesc,
+            image_url: rawImg && !rawImg.includes("127.0.0.1") ? rawImg : "/dummy-images/body-chart/body_chart_4.png",
+          };
+        }),
         billing: billing ? { ...billing, items: billingItems } : null,
         bedAllocations: beds,
       },

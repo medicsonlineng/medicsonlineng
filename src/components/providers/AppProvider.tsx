@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import type { AuthSessionUser } from "@/lib/auth";
 import type { PrimaryCurrencyInfo } from "@/lib/currency";
+import type { InitialAppBootstrap } from "@/lib/bootstrap";
 import { translate, type LocaleCode, AVAILABLE_LOCALES } from "@/lib/i18n";
 
 export interface AppBranding {
@@ -66,7 +67,7 @@ const DEFAULT_BRANDING: AppBranding = {
   dark_mini_logo: "/img/logo/dark_mini_logo.webp",
   favicon: "/img/logo/favicon.webp",
   helpline_number: "+234 703 858 7375",
-  inquriy_email: "support@medicsonline.com",
+  inquriy_email: "support@medicsonline.ng",
   short_description: "MedicsOnline: Simplifying online appointments.",
 };
 
@@ -85,21 +86,23 @@ export function AppProvider({
   children,
   initialLocale = "en",
   initialDir = "ltr",
+  initialState,
 }: {
   children: React.ReactNode;
   initialLocale?: LocaleCode;
   initialDir?: "ltr" | "rtl";
+  initialState?: InitialAppBootstrap;
 }) {
-  const [user, setUser] = useState<AuthSessionUser | null>(null);
-  const [walletBalance, setWalletBalance] = useState<number>(0);
-  const [unreadNotifications, setUnreadNotifications] = useState<number>(0);
+  const [user, setUser] = useState<AuthSessionUser | null>(initialState?.user ?? null);
+  const [walletBalance, setWalletBalance] = useState<number>(initialState?.walletBalance ?? 0);
+  const [unreadNotifications, setUnreadNotifications] = useState<number>(initialState?.unreadNotifications ?? 0);
   const [locale, setLocaleState] = useState<LocaleCode>(initialLocale);
   const [dir, setDir] = useState<"ltr" | "rtl">(initialDir);
   const [theme, setTheme] = useState<"light" | "dark">("light");
-  const [currency, setCurrency] = useState<PrimaryCurrencyInfo>(DEFAULT_CURRENCY);
-  const [branding, setBranding] = useState<AppBranding>(DEFAULT_BRANDING);
-  const [flags, setFlags] = useState<AppFlags>(DEFAULT_FLAGS);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [currency, setCurrency] = useState<PrimaryCurrencyInfo>(initialState?.currency ?? DEFAULT_CURRENCY);
+  const [branding, setBranding] = useState<AppBranding>(initialState?.branding ?? DEFAULT_BRANDING);
+  const [flags, setFlags] = useState<AppFlags>(initialState?.flags ?? DEFAULT_FLAGS);
+  const [loading, setLoading] = useState<boolean>(!initialState);
 
   const refreshAuth = useCallback(async () => {
     try {

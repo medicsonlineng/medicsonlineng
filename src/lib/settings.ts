@@ -50,8 +50,8 @@ export async function getSettingsMap(forceRefresh = false): Promise<Record<strin
     date_formate: "Y-m-d",
     time_formate: "g:i A",
     data_table_limit: "10",
-    helpline_number: "+234 800 633 4276",
-    inquriy_email: "support@medicsonline.com",
+    helpline_number: "+234 703 858 7375",
+    inquriy_email: "support@medicsonline.ng",
     short_description:
       "MedicsOnline: Simplifying online appointments. Find doctors, book slots, manage health conveniently.",
   };

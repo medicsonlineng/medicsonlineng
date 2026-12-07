@@ -4,7 +4,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
-import { BodyChartEditor } from "@/components/backend/BodyChartEditor";
+import { BodyChartEditor, type EditingBodyChartItem } from "@/components/backend/BodyChartEditor";
 
 type TabKey = "clinical" | "prescriptions" | "bodycharts" | "reports" | "beds" | "forms" | "billing";
 
@@ -18,6 +18,7 @@ export default function EncounterDetailPage() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TabKey>("clinical");
   const [selectedTemplate, setSelectedTemplate] = useState("");
+  const [editingBodyChart, setEditingBodyChart] = useState<EditingBodyChartItem | null>(null);
 
   // Clinical forms
   const [soap, setSoap] = useState({ subjective: "", objective: "", assessment: "", plan: "" });
@@ -586,39 +587,75 @@ export default function EncounterDetailPage() {
             encounterId={encounterId}
             defaultWidth={Number(ws.bodychartSettings?.default_width || 760)}
             defaultHeight={Number(ws.bodychartSettings?.default_height || 480)}
+            templates={ws.bodychartTemplates || []}
+            editingChart={editingBodyChart}
+            onCancelEdit={() => setEditingBodyChart(null)}
             onSaved={loadWorkspace}
           />
 
           <div className="card border-0 shadow-sm">
             <div className="card-header bg-transparent fw-bold">Saved Body Charts ({ws.bodycharts?.length || 0})</div>
             <div className="card-body row g-3">
-              {(ws.bodycharts || []).map((bc: Record<string, unknown>) => (
-                <div className="col-md-4" key={Number(bc.id)}>
-                  <div className="card h-100 border">
-                    <a href={String(bc.image_url)} target="_blank" rel="noreferrer">
-                      <img
-                        src={String(bc.image_url)}
-                        alt={String(bc.name)}
-                        className="card-img-top p-2"
-                        style={{ height: 220, objectFit: "contain" }}
-                      />
-                    </a>
-                    <div className="card-body pt-0 d-flex justify-content-between align-items-start">
-                      <div>
-                        <div className="fw-semibold small">{String(bc.name)}</div>
-                        <div className="text-muted" style={{ fontSize: 12 }}>{String(bc.description || "")}</div>
+              {(ws.bodycharts || []).map((bc: Record<string, unknown>) => {
+                const imgSrc = String(bc.image_url || "/dummy-images/body-chart/body_chart_4.png");
+                return (
+                  <div className="col-md-4" key={Number(bc.id)}>
+                    <div className="card h-100 border">
+                      <a href={imgSrc} target="_blank" rel="noreferrer">
+                        <img
+                          src={imgSrc}
+                          alt={String(bc.name || "Body Chart")}
+                          className="card-img-top p-2 keep-bg-white"
+                          style={{ height: 220, objectFit: "contain" }}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src = "/dummy-images/body-chart/body_chart_4.png";
+                          }}
+                        />
+                      </a>
+                      <div className="card-body pt-2 d-flex justify-content-between align-items-start gap-2">
+                        <div className="min-w-0">
+                          <div className="fw-semibold small text-truncate">{String(bc.name || "Body Chart")}</div>
+                          <div className="text-muted" style={{ fontSize: 12 }}>{String(bc.description || "")}</div>
+                        </div>
+                        <div className="d-flex gap-1 flex-shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingBodyChart({
+                                id: Number(bc.id),
+                                name: String(bc.name || "Body Chart"),
+                                description: String(bc.description || ""),
+                                image_url: imgSrc,
+                              });
+                              window.scrollTo({ top: 0, behavior: "smooth" });
+                            }}
+                            className="btn btn-sm btn-outline-primary"
+                            title="Edit Body Chart"
+                          >
+                            <i className="ph ph-pencil-simple" />
+                          </button>
+                          <a
+                            href={imgSrc}
+                            download={`bodychart-${bc.id}.png`}
+                            className="btn btn-sm btn-outline-secondary"
+                            title="Download"
+                          >
+                            <i className="ph ph-download-simple" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => callAction({ action: "delete_bodychart", id: bc.id })}
+                            className="btn btn-sm btn-outline-danger"
+                            title="Delete"
+                          >
+                            <i className="ph ph-trash" />
+                          </button>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => callAction({ action: "delete_bodychart", id: bc.id })}
-                        className="btn btn-sm btn-outline-danger"
-                      >
-                        <i className="ph ph-trash" />
-                      </button>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {!ws.bodycharts?.length && <p className="text-muted small mb-0">No saved body charts for this encounter.</p>}
             </div>
           </div>

@@ -15,7 +15,7 @@ function PatientLoginForm() {
   const redirectParam = searchParams.get("redirect") || searchParams.get("next") || "/";
   const urlError = searchParams.get("error");
 
-  const [email, setEmail] = useState(flags.dummyCredentials ? "john@gmail.com" : "");
+  const [email, setEmail] = useState(flags.dummyCredentials ? "patient@medicsonline.ng" : "");
   const [password, setPassword] = useState(flags.dummyCredentials ? "12345678" : "");
   const [showPass, setShowPass] = useState(false);
   const [remember, setRemember] = useState(true);

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser, verifyPassword, hashPassword, clearSessionCookie } from "@/lib/auth";
-import { getOrCreateWallet } from "@/lib/payments";
+import { creditWallet, getOrCreateWallet } from "@/lib/payments";
 import { dispatchNotification } from "@/lib/notifications";
 import {
   User,
@@ -80,12 +80,14 @@ export async function GET(request: NextRequest) {
   }
 
   if (section === "notifications") {
-    await Notification.updateMany({ notifiable_id: user.id, read_at: null }, { $set: { read_at: new Date() } });
-    const list = await Notification.find({ notifiable_id: user.id })
-      .sort({ created_at: -1 })
-      .limit(50)
-      .lean<Array<Record<string, unknown>>>();
-    return NextResponse.json({ status: true, data: list });
+    const [list, unreadCount] = await Promise.all([
+      Notification.find({ notifiable_id: user.id })
+        .sort({ created_at: -1 })
+        .limit(50)
+        .lean<Array<Record<string, unknown>>>(),
+      Notification.countDocuments({ notifiable_id: user.id, read_at: null }),
+    ]);
+    return NextResponse.json({ status: true, data: list, unread_count: unreadCount });
   }
 
   if (section === "incidences") {
@@ -242,6 +244,38 @@ export async function POST(request: NextRequest) {
       }
     );
     return NextResponse.json({ status: true, message: "Incidence status updated." });
+  }
+
+  if (action === "mark_notification_read" && body.id) {
+    await Notification.updateOne({ id: String(body.id), notifiable_id: user.id }, { $set: { read_at: new Date() } });
+    return NextResponse.json({ status: true, message: "Notification marked as read." });
+  }
+
+  if (action === "mark_notifications_read") {
+    await Notification.updateMany({ notifiable_id: user.id, read_at: null }, { $set: { read_at: new Date() } });
+    return NextResponse.json({ status: true, message: "All notifications marked as read." });
+  }
+
+  if (action === "wallet_topup") {
+    const amount = Number(body.amount || 0);
+    const paymentMethod = String(body.payment_method || "paystack");
+    if (!Number.isFinite(amount) || amount < 100 || amount > 5000000) {
+      return NextResponse.json(
+        { status: false, message: "Please enter a valid top-up amount between ₦100 and ₦5,000,000." },
+        { status: 422 }
+      );
+    }
+    const newBalance = await creditWallet({
+      userId: user.id,
+      amount,
+      activityType: "wallet_topup",
+      activityMessage: `Wallet top-up via ${paymentMethod}`,
+    });
+    return NextResponse.json({
+      status: true,
+      balance: newBalance,
+      message: `₦${amount.toLocaleString("en-NG", { minimumFractionDigits: 2 })} added to your wallet!`,
+    });
   }
 
   return NextResponse.json({ status: false, message: "Invalid action." }, { status: 400 });

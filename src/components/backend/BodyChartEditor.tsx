@@ -3,74 +3,140 @@
 import React, { useRef, useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 
-const BODY_TEMPLATES = [
+const DEFAULT_BODY_TEMPLATES = [
   { label: "Full Body", src: "/dummy-images/body-chart/body_chart_4.png" },
   { label: "Head & Neck", src: "/dummy-images/body-chart/body_chart_7.png" },
   { label: "Torso & Chest", src: "/dummy-images/body-chart/body_chart_8.png" },
-  { label: "Skeletal", src: "/dummy-images/body-chart/body_chart_12.png" },
+  { label: "Skeletal System", src: "/dummy-images/body-chart/body_chart_12.png" },
   { label: "Dental / Oral", src: "/dummy-images/body-chart/body_chart_13.png" },
   { label: "Hands & Feet", src: "/dummy-images/body-chart/body_chart_18.png" },
-  { label: "Eye Anatomy", src: "/dummy-images/body-chart/eye_section.webp" },
-  { label: "Kidney Section", src: "/dummy-images/body-chart/kidyn_section.jpeg" },
-  { label: "Muscular System", src: "/dummy-images/body-chart/muscular_system.jpeg" },
-  { label: "Skin Structure", src: "/dummy-images/body-chart/skin_structure.jpg" },
+  { label: "Eye Section", src: "/dummy-images/body_chart/eye_section.webp" },
+  { label: "Kidney Section", src: "/dummy-images/body_chart/kidyn_section.jpeg" },
+  { label: "Muscular System", src: "/dummy-images/body_chart/muscular_system.jpeg" },
+  { label: "Layers of the Skin", src: "/dummy-images/body_chart/skin_structure.jpg" },
 ];
 
 type ToolMode = "pen" | "circle" | "rect" | "text" | "eraser";
+
+export interface EditingBodyChartItem {
+  id: number;
+  name: string;
+  description?: string;
+  image_url: string;
+}
+
+function resolveCanvasSafeSrc(src: string): string {
+  if (!src) return DEFAULT_BODY_TEMPLATES[0].src;
+  if (src.startsWith("/") || src.startsWith("data:")) return src;
+  return `/api/media/proxy?url=${encodeURIComponent(src)}`;
+}
 
 export function BodyChartEditor({
   encounterId,
   defaultWidth = 760,
   defaultHeight = 480,
+  templates = [],
+  editingChart = null,
+  onCancelEdit,
   onSaved,
 }: {
   encounterId: number;
   defaultWidth?: number;
   defaultHeight?: number;
+  templates?: Array<{ label: string; src: string }>;
+  editingChart?: EditingBodyChartItem | null;
+  onCancelEdit?: () => void;
   onSaved: () => void;
 }) {
+  const mergedTemplates = React.useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{ label: string; src: string }> = [];
+    for (const t of [...templates, ...DEFAULT_BODY_TEMPLATES]) {
+      if (!t.src || seen.has(t.src)) continue;
+      seen.add(t.src);
+      list.push(t);
+    }
+    return list;
+  }, [templates]);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [templateSrc, setTemplateSrc] = useState(BODY_TEMPLATES[0].src);
+  const [templateSrc, setTemplateSrc] = useState(mergedTemplates[0]?.src || DEFAULT_BODY_TEMPLATES[0].src);
   const [tool, setTool] = useState<ToolMode>("pen");
   const [color, setColor] = useState("#E53935");
   const [lineWidth, setLineWidth] = useState(4);
   const [chartName, setChartName] = useState("Body Chart Annotation");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
+  const [loadingImage, setLoadingImage] = useState(true);
 
   const isDrawing = useRef(false);
   const startPt = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const historyStack = useRef<string[]>([]);
   const snapshotBeforeShape = useRef<ImageData | null>(null);
 
-  const drawBackgroundTemplate = useCallback(
-    (src: string) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
+  const drawBackgroundTemplate = useCallback((rawSrc: string) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
 
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.onload = () => {
-        ctx.fillStyle = "#FFFFFF";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        const scale = Math.min(canvas.width / img.width, canvas.height / img.height);
-        const w = img.width * scale;
-        const h = img.height * scale;
-        const x = (canvas.width - w) / 2;
-        const y = (canvas.height - h) / 2;
-        ctx.drawImage(img, x, y, w, h);
+    setLoadingImage(true);
+    const paintBlank = () => {
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      historyStack.current = [canvas.toDataURL("image/png")];
+      setLoadingImage(false);
+    };
+
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const scale = Math.min(canvas.width / img.width, canvas.height / img.height);
+      const w = img.width * scale;
+      const h = img.height * scale;
+      const x = (canvas.width - w) / 2;
+      const y = (canvas.height - h) / 2;
+      ctx.drawImage(img, x, y, w, h);
+      try {
         historyStack.current = [canvas.toDataURL("image/png")];
-      };
-      img.src = src;
-    },
-    []
-  );
+      } catch {
+        historyStack.current = [];
+      }
+      setLoadingImage(false);
+    };
+    img.onerror = () => {
+      if (rawSrc !== DEFAULT_BODY_TEMPLATES[0].src) {
+        const fallback = new Image();
+        fallback.onload = () => {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          const scale = Math.min(canvas.width / fallback.width, canvas.height / fallback.height);
+          const w = fallback.width * scale;
+          const h = fallback.height * scale;
+          ctx.drawImage(fallback, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+          historyStack.current = [canvas.toDataURL("image/png")];
+          setLoadingImage(false);
+        };
+        fallback.onerror = paintBlank;
+        fallback.src = DEFAULT_BODY_TEMPLATES[0].src;
+      } else {
+        paintBlank();
+      }
+    };
+    img.src = resolveCanvasSafeSrc(rawSrc);
+  }, []);
 
   useEffect(() => {
-    drawBackgroundTemplate(templateSrc);
-  }, [templateSrc, drawBackgroundTemplate]);
+    if (editingChart) {
+      setChartName(editingChart.name || "Body Chart Annotation");
+      setDescription(editingChart.description || "");
+      drawBackgroundTemplate(editingChart.image_url);
+    } else {
+      drawBackgroundTemplate(templateSrc);
+    }
+  }, [editingChart, templateSrc, drawBackgroundTemplate]);
 
   const getCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current!;
@@ -79,6 +145,14 @@ export function BodyChartEditor({
       x: ((e.clientX - rect.left) * canvas.width) / rect.width,
       y: ((e.clientY - rect.top) * canvas.height) / rect.height,
     };
+  };
+
+  const pushHistory = (canvas: HTMLCanvasElement) => {
+    try {
+      historyStack.current.push(canvas.toDataURL("image/png"));
+    } catch {
+      // ignore
+    }
   };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -94,7 +168,7 @@ export function BodyChartEditor({
         ctx.fillStyle = color;
         ctx.font = `bold ${Math.max(14, lineWidth * 4)}px "Inter Tight", sans-serif`;
         ctx.fillText(label, pt.x, pt.y);
-        historyStack.current.push(canvas.toDataURL("image/png"));
+        pushHistory(canvas);
       }
       return;
     }
@@ -142,9 +216,7 @@ export function BodyChartEditor({
     isDrawing.current = false;
     snapshotBeforeShape.current = null;
     const canvas = canvasRef.current;
-    if (canvas) {
-      historyStack.current.push(canvas.toDataURL("image/png"));
-    }
+    if (canvas) pushHistory(canvas);
   };
 
   const handleUndo = () => {
@@ -176,6 +248,10 @@ export function BodyChartEditor({
   const handleSave = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    if (!chartName.trim()) {
+      toast.error("Please enter a chart name.");
+      return;
+    }
     setSaving(true);
     try {
       const image_base64 = canvas.toDataURL("image/png");
@@ -183,8 +259,9 @@ export function BodyChartEditor({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "save_bodychart",
-          name: chartName,
+          action: editingChart ? "update_bodychart" : "save_bodychart",
+          id: editingChart?.id,
+          name: chartName.trim(),
           description,
           image_base64,
         }),
@@ -194,9 +271,13 @@ export function BodyChartEditor({
         toast.error(d.message || "Failed to save body chart.");
         return;
       }
-      toast.success("Annotated Body Chart saved to encounter!");
+      toast.success(editingChart ? "Body Chart updated!" : "Annotated Body Chart saved to encounter!");
       setDescription("");
+      setChartName("Body Chart Annotation");
+      onCancelEdit?.();
       onSaved();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not export body chart.");
     } finally {
       setSaving(false);
     }
@@ -204,15 +285,18 @@ export function BodyChartEditor({
 
   return (
     <div className="card border shadow-sm">
-      <div className="card-header bg-light d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
+      <div className="card-header bg-body-tertiary d-flex flex-wrap align-items-center justify-content-between gap-2 py-2">
         <div className="d-flex flex-wrap align-items-center gap-2">
           <select
             className="form-select form-select-sm"
-            style={{ width: 170 }}
+            style={{ width: 185 }}
             value={templateSrc}
-            onChange={(e) => setTemplateSrc(e.target.value)}
+            onChange={(e) => {
+              onCancelEdit?.();
+              setTemplateSrc(e.target.value);
+            }}
           >
-            {BODY_TEMPLATES.map((t) => (
+            {mergedTemplates.map((t) => (
               <option key={t.src} value={t.src}>{t.label}</option>
             ))}
           </select>
@@ -264,20 +348,30 @@ export function BodyChartEditor({
         </div>
 
         <div className="d-flex gap-1">
+          {editingChart && onCancelEdit && (
+            <button type="button" onClick={onCancelEdit} className="btn btn-sm btn-light">
+              Cancel Edit
+            </button>
+          )}
           <button type="button" onClick={handleUndo} className="btn btn-sm btn-outline-secondary">
             <i className="ph ph-arrow-u-up-left me-1" /> Undo
           </button>
           <button
             type="button"
-            onClick={() => drawBackgroundTemplate(templateSrc)}
+            onClick={() => drawBackgroundTemplate(editingChart ? editingChart.image_url : templateSrc)}
             className="btn btn-sm btn-outline-danger"
           >
-            <i className="ph ph-trash me-1" /> Clear
+            <i className="ph ph-trash me-1" /> Reset Canvas
           </button>
         </div>
       </div>
 
-      <div className="card-body text-center">
+      <div className="card-body text-center position-relative">
+        {loadingImage && (
+          <div className="position-absolute top-50 start-50 translate-middle z-2">
+            <div className="spinner-border text-primary" />
+          </div>
+        )}
         <canvas
           ref={canvasRef}
           width={defaultWidth}
@@ -287,7 +381,7 @@ export function BodyChartEditor({
           onMouseUp={handleMouseUp}
           onMouseLeave={handleMouseUp}
           className="border rounded shadow-sm img-fluid keep-bg-white"
-          style={{ cursor: tool === "text" ? "text" : "crosshair", maxHeight: 480 }}
+          style={{ cursor: tool === "text" ? "text" : "crosshair", maxHeight: 480, maxWidth: "100%" }}
         />
 
         <div className="row g-2 mt-3 text-start">
@@ -314,9 +408,10 @@ export function BodyChartEditor({
               type="button"
               disabled={saving}
               onClick={handleSave}
-              className="btn btn-primary btn-sm w-100"
+              className="btn btn-secondary btn-sm w-100"
             >
-              <i className="ph ph-floppy-disk me-1" /> {saving ? "Saving..." : "Save Body Chart"}
+              <i className="ph ph-floppy-disk me-1" />{" "}
+              {saving ? "Saving..." : editingChart ? "Update Body Chart" : "Save Body Chart"}
             </button>
           </div>
         </div>

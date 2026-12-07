@@ -58,7 +58,7 @@ export async function GET() {
       status: true,
       mode: pending.mode,
       email: pending.email,
-      is_demo: pending.email === "john@gmail.com",
+      is_demo: pending.email === "patient@medicsonline.ng" || pending.email === "john@gmail.com",
       already_enrolled: Number(user.is_google_authentication) === 1,
       qr_image: qrDataUrl,
       secret: qrDataUrl ? secret : null,
@@ -88,12 +88,12 @@ export async function POST(request: NextRequest) {
 
     // Resend Email OTP
     if (body.action === "resend") {
-      const otp =
-        pending.email === "john@gmail.com"
-          ? 123456
-          : Math.floor(100000 + Math.random() * 900000);
+      const isDemoPatient = pending.email === "patient@medicsonline.ng" || pending.email === "john@gmail.com";
+      const otp = isDemoPatient
+        ? 123456
+        : Math.floor(100000 + Math.random() * 900000);
       await User.updateOne({ id: pending.uid }, { $set: { otp: String(otp) } });
-      if (pending.email !== "john@gmail.com") {
+      if (!isDemoPatient) {
         await sendMail({
           to: pending.email,
           subject: `${BRAND_NAME} Login OTP`,

@@ -94,12 +94,12 @@ export async function POST(request: NextRequest) {
         Number(user.is_google_authentication) === 1 ? "google2fa" : twoFaMode;
 
       if (mode === "email") {
-        const otp =
-          email === "john@gmail.com"
-            ? 123456
-            : Math.floor(100000 + Math.random() * 900000);
+        const isDemoPatient = email === "patient@medicsonline.ng" || email === "john@gmail.com";
+        const otp = isDemoPatient
+          ? 123456
+          : Math.floor(100000 + Math.random() * 900000);
         await User.updateOne({ id: userId }, { $set: { otp: String(otp), updated_at: new Date() } });
-        if (email !== "john@gmail.com") {
+        if (!isDemoPatient) {
           await sendMail({
             to: email,
             subject: `${BRAND_NAME} Login Verification OTP`,

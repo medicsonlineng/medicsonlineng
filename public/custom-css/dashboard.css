@@ -304,11 +304,8 @@ legend {
 .form-logo {
   width: 130px;
 }
-<<<<<<< HEAD
 .blurred-menu {
-    filter: grayscale(1) blur(1px);
-    pointer-events: none;
-    opacity: 0.5;
+  filter: grayscale(1) blur(1px);
+  pointer-events: none;
+  opacity: 0.5;
 }
-=======
->>>>>>> origin/bed-management

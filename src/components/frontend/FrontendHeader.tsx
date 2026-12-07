@@ -12,6 +12,7 @@ interface HeaderNotif {
   id: string;
   subject: string;
   message: string;
+  appointment_id?: number | null;
   read_at: string | null;
   created_at: string;
 }
@@ -45,6 +46,7 @@ export function FrontendHeader({
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [notifications, setNotifications] = useState<HeaderNotif[]>([]);
+  const [loadingNotifs, setLoadingNotifs] = useState(false);
 
   const notifBtnRef = useRef<HTMLButtonElement>(null);
   const langBtnRef = useRef<HTMLButtonElement>(null);
@@ -84,8 +86,9 @@ export function FrontendHeader({
     setLangOpen(false);
     setUserMenuOpen(false);
     if (next) {
+      setLoadingNotifs(true);
       try {
-        const res = await fetch("/api/frontend/patient?section=notifications");
+        const res = await fetch("/api/frontend/patient?section=notifications", { cache: "no-store" });
         const d = await res.json();
         if (d.status && Array.isArray(d.data)) {
           setNotifications(
@@ -101,6 +104,7 @@ export function FrontendHeader({
                 id: String(n.id),
                 subject: String(parsed.subject || "Notification"),
                 message: String(inner.notification_msg || parsed.subject || ""),
+                appointment_id: inner.id ? Number(inner.id) : null,
                 read_at: n.read_at ? String(n.read_at) : null,
                 created_at: String(n.created_at || ""),
               };
@@ -109,8 +113,32 @@ export function FrontendHeader({
         }
       } catch {
         // ignore
+      } finally {
+        setLoadingNotifs(false);
       }
     }
+  };
+
+  const handleMarkAllNotifsRead = async () => {
+    await fetch("/api/frontend/patient", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "mark_notifications_read" }),
+    });
+    setNotifications((prev) => prev.map((x) => ({ ...x, read_at: new Date().toISOString() })));
+    await refreshAuth();
+  };
+
+  const handleOpenNotif = async (n: HeaderNotif) => {
+    if (!n.read_at) {
+      await fetch("/api/frontend/patient", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "mark_notification_read", id: n.id }),
+      });
+      await refreshAuth();
+    }
+    navigateAndClose(n.appointment_id ? `/appointment-details/${n.appointment_id}` : "/user-notifications");
   };
 
   const handleSearch = (e: React.FormEvent) => {
@@ -343,35 +371,75 @@ export function FrontendHeader({
                           open={notifOpen}
                           onClose={() => setNotifOpen(false)}
                           anchorRef={notifBtnRef}
-                          width={330}
-                          className="p-3"
+                          width={370}
+                          className="p-0 overflow-hidden"
                         >
-                          <div className="d-flex justify-content-between align-items-center pb-2 mb-2 border-bottom">
-                            <h6 className="mb-0 fw-semibold">Notifications</h6>
-                            <button
-                              type="button"
-                              onClick={() => navigateAndClose("/user-notifications")}
-                              className="btn btn-link p-0 small text-primary fw-semibold text-decoration-none"
-                            >
-                              View All
-                            </button>
+                          <div className="d-flex justify-content-between align-items-center p-3 border-bottom">
+                            <h6 className="mb-0 fw-semibold font-size-14">
+                              Notifications ({unreadNotifications})
+                            </h6>
+                            {unreadNotifications > 0 && (
+                              <button
+                                type="button"
+                                onClick={handleMarkAllNotifsRead}
+                                className="btn btn-link p-0 small text-secondary fw-bold text-decoration-none"
+                              >
+                                Mark all as read
+                              </button>
+                            )}
                           </div>
-                          {notifications.length === 0 ? (
-                            <p className="text-muted small text-center py-3 mb-0">No notifications yet.</p>
+                          {loadingNotifs && notifications.length === 0 ? (
+                            <div className="text-center py-4">
+                              <div className="spinner-border spinner-border-sm text-primary" />
+                            </div>
+                          ) : notifications.length === 0 ? (
+                            <p className="text-muted small text-center py-4 mb-0">No notifications yet.</p>
                           ) : (
-                            <ul className="list-unstyled m-0 d-flex flex-column gap-2">
+                            <ul className="list-unstyled m-0 d-flex flex-column" style={{ maxHeight: 330, overflowY: "auto" }}>
                               {notifications.map((n) => (
                                 <li
                                   key={n.id}
-                                  onClick={() => navigateAndClose("/user-notifications")}
-                                  className="p-2 rounded border-bottom kivi-portal-menu-item cursor-pointer"
+                                  onClick={() => handleOpenNotif(n)}
+                                  className={`p-3 border-bottom cursor-pointer ${
+                                    !n.read_at ? "notify-list-bg" : ""
+                                  }`}
                                 >
-                                  <div className="fw-semibold small">{n.subject}</div>
-                                  <div className="text-muted" style={{ fontSize: 12 }}>{n.message}</div>
+                                  <div className="d-flex align-items-start gap-2">
+                                    <span className="kivi-menu-icon flex-shrink-0" style={{ width: 34, height: 34, fontSize: 15 }}>
+                                      <i className="ph ph-bell-ringing" />
+                                    </span>
+                                    <div className="min-w-0 flex-grow-1">
+                                      <div className="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                        <span className={`font-size-14 text-truncate ${!n.read_at ? "fw-bold notify-unread-title" : "fw-medium notify-read-title"}`}>
+                                          {n.subject}
+                                        </span>
+                                        {!n.read_at && (
+                                          <span className="badge rounded-pill bg-primary" style={{ fontSize: 10 }}>New</span>
+                                        )}
+                                      </div>
+                                      <div className={`text-truncate-2 ${!n.read_at ? "notify-unread-body" : "notify-read-body"}`} style={{ fontSize: 12 }}>
+                                        {n.message}
+                                      </div>
+                                      {n.created_at && (
+                                        <div className="text-muted mt-1" style={{ fontSize: 11 }}>
+                                          {new Date(n.created_at).toLocaleString()}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
                                 </li>
                               ))}
                             </ul>
                           )}
+                          <div className="p-2 px-3 border-top d-flex justify-content-end">
+                            <button
+                              type="button"
+                              onClick={() => navigateAndClose("/user-notifications")}
+                              className="btn btn-sm btn-primary"
+                            >
+                              View All
+                            </button>
+                          </div>
                         </PortalDropdown>
                       </li>
                     )}

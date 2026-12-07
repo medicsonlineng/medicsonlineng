@@ -36,7 +36,7 @@ export async function sendMail(opts: SendMailOptions): Promise<boolean> {
       opts.overrideConfig?.fromEmail ||
       process.env.SMTP_FROM_EMAIL ||
       user ||
-      "noreply@medicsonline.com";
+      "noreply@medicsonline.ng";
     const fromName =
       opts.overrideConfig?.fromName ||
       process.env.SMTP_FROM_NAME ||

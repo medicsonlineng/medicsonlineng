@@ -7,10 +7,13 @@ import { Breadcrumb } from "@/components/frontend/Cards";
 import { useApp } from "@/components/providers/AppProvider";
 
 export default function PatientAppointmentListPage() {
-  const { formatCurrency } = useApp();
+  const { formatCurrency, refreshAuth } = useApp();
   const [tab, setTab] = useState<"all" | "upcoming" | "completed">("all");
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
+  const [cancelTargetId, setCancelTargetId] = useState<number | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelling, setCancelling] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -27,19 +30,31 @@ export default function PatientAppointmentListPage() {
     load();
   }, [load]);
 
-  const handleCancel = async (id: number) => {
-    const reason = window.prompt("Reason for cancellation (optional):") || "Cancelled by patient";
-    const res = await fetch("/api/frontend/appointments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "cancel", appointment_id: id, reason }),
-    });
-    const d = await res.json();
-    if (d.status) {
-      toast.success(d.message);
-      load();
-    } else {
-      toast.error(d.message);
+  const handleCancelSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelTargetId) return;
+    setCancelling(true);
+    try {
+      const res = await fetch("/api/frontend/appointments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "cancel",
+          appointment_id: cancelTargetId,
+          reason: cancelReason.trim() || "Cancelled by patient",
+        }),
+      });
+      const d = await res.json();
+      if (d.status) {
+        toast.success(d.message);
+        setCancelTargetId(null);
+        setCancelReason("");
+        await Promise.all([load(), refreshAuth()]);
+      } else {
+        toast.error(d.message);
+      }
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -80,8 +95,22 @@ export default function PatientAppointmentListPage() {
                 const tx = (a.transaction || {}) as Record<string, unknown>;
                 const isPaid = Number(tx.payment_status) === 1;
                 const status = String(a.status || "pending");
+                const refundAmount = typeof a.refund_amount === "number" ? Number(a.refund_amount) : null;
                 return (
                   <div key={Number(a.id)} className="col-lg-6">
+                    {status === "cancelled" && refundAmount !== null && (
+                      <div
+                        className="d-flex justify-content-between align-items-center px-3 py-2 rounded mb-2"
+                        style={{ backgroundColor: refundAmount >= 0 ? "#e6f4ea" : "#fdecea" }}
+                      >
+                        <span className={`fw-semibold font-size-13 ${refundAmount >= 0 ? "text-success" : "text-danger"}`}>
+                          {refundAmount >= 0 ? "Refund Completed (Wallet)" : "Wallet Deducted"}
+                        </span>
+                        <span className="fw-bold text-dark font-size-14">
+                          {formatCurrency(Math.abs(refundAmount))}
+                        </span>
+                      </div>
+                    )}
                     <div className="section-bg rounded p-4 h-100 d-flex flex-column">
                       <div className="d-flex justify-content-between align-items-start mb-3">
                         <div>
@@ -122,7 +151,10 @@ export default function PatientAppointmentListPage() {
                         {!["checkout", "cancelled"].includes(status) && (
                           <button
                             type="button"
-                            onClick={() => handleCancel(Number(a.id))}
+                            onClick={() => {
+                              setCancelTargetId(Number(a.id));
+                              setCancelReason("");
+                            }}
                             className="btn btn-outline-danger btn-sm ms-auto"
                           >
                             Cancel
@@ -137,6 +169,50 @@ export default function PatientAppointmentListPage() {
           )}
         </div>
       </section>
+
+      {cancelTargetId !== null && (
+        <>
+          <div className="react-modal-backdrop" onClick={() => setCancelTargetId(null)} />
+          <div className="modal fade show d-block" tabIndex={-1}>
+            <div className="modal-dialog modal-dialog-centered">
+              <div className="modal-content section-bg rounded">
+                <div className="modal-header border-bottom">
+                  <h5 className="modal-title fw-semibold">Cancel Appointment #{cancelTargetId}</h5>
+                  <button
+                    type="button"
+                    className="btn-close"
+                    onClick={() => setCancelTargetId(null)}
+                    aria-label="Close"
+                  />
+                </div>
+                <form onSubmit={handleCancelSubmit}>
+                  <div className="modal-body">
+                    <p className="font-size-14 text-muted mb-3">
+                      Any eligible prepaid or advance amount will be automatically credited to your Patient Wallet (after applicable cancellation charges).
+                    </p>
+                    <label className="form-label fw-semibold font-size-14">Cancellation Reason (Optional)</label>
+                    <textarea
+                      className="form-control"
+                      rows={3}
+                      placeholder="Let us know why you need to cancel..."
+                      value={cancelReason}
+                      onChange={(e) => setCancelReason(e.target.value)}
+                    />
+                  </div>
+                  <div className="modal-footer border-top">
+                    <button type="button" className="btn btn-light" onClick={() => setCancelTargetId(null)}>
+                      Keep Appointment
+                    </button>
+                    <button type="submit" disabled={cancelling} className="btn btn-danger px-4">
+                      {cancelling ? "Cancelling..." : "Confirm Cancel"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

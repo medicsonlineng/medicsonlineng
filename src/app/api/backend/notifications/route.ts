@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { Notification } from "@/models";
+import { Notification, User } from "@/models";
 
 export async function GET() {
   const session = await getSessionUser();
@@ -15,7 +15,7 @@ export async function GET() {
     .limit(100)
     .lean<Array<Record<string, unknown>>>();
 
-  const formatted = list.map((n) => {
+  const parsedItems = list.map((n) => {
     let parsed: Record<string, unknown> = {};
     try {
       parsed = typeof n.data === "string" ? JSON.parse(n.data) : ((n.data as Record<string, unknown>) || {});
@@ -23,18 +23,53 @@ export async function GET() {
       parsed = {};
     }
     const inner = (parsed.data as Record<string, unknown>) || {};
+    const uid = Number(inner.user_id || inner.vendor_id || n.notifiable_id || 0);
+    return { raw: n, parsed, inner, uid };
+  });
+
+  const userIds = Array.from(new Set(parsedItems.map((p) => p.uid).filter(Boolean)));
+  const users = userIds.length
+    ? await User.find({ id: { $in: userIds } })
+        .select("id first_name last_name email profile_image")
+        .lean<Array<Record<string, unknown>>>()
+    : [];
+  const uMap = new Map(users.map((u) => [Number(u.id), u]));
+
+  const formatted = parsedItems.map(({ raw: n, parsed, inner, uid }) => {
+    const u = uMap.get(uid);
+    const notifType = String(inner.notification_type || "notification");
+    const targetId = inner.id ?? inner.request_id ?? inner.prescription_id ?? null;
+    const rawHref =
+      String(inner.notification_group || "") === "appointment" && targetId
+        ? `/app/appointments/clinicAppointmentDetail/${targetId}`
+        : String(inner.notification_group || "") === "requestservice"
+        ? "/app/requestservices"
+        : String(inner.notification_group || "") === "incidence" || notifType.includes("incidence")
+        ? "/app/incidence"
+        : "/app/notifications";
+
     return {
       id: String(n.id),
       notifiable_id: Number(n.notifiable_id || 0),
-      subject: String(parsed.subject || inner.notification_type || "Notification"),
-      message: String(inner.notification_msg || parsed.subject || ""),
+      subject: String(parsed.subject || notifType.replace(/_/g, " ") || "Notification"),
+      type_label: notifType.replace(/_/g, " "),
+      message: String(inner.notification_msg || inner.messages || parsed.subject || ""),
       group: String(inner.notification_group || "system"),
+      target_id: targetId ? String(targetId) : null,
+      href: rawHref,
+      user_name: String(
+        inner.user_name || (u ? `${u.first_name || ""} ${u.last_name || ""}`.trim() : "") || "System"
+      ),
+      user_email: String(u?.email || ""),
+      user_avatar: String(u?.profile_image || "/img/avatar/avatar.webp"),
       read_at: n.read_at || null,
       created_at: n.created_at,
     };
   });
 
-  return NextResponse.json({ status: true, data: formatted });
+  const unreadCount = formatted.filter((x) => !x.read_at).length;
+
+  return NextResponse.json({ status: true, data: formatted, unread_count: unreadCount });
 }
 
 export async function POST(request: NextRequest) {

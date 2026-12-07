@@ -24,7 +24,8 @@ import {
   BillingRecord,
   createWithAutoId,
 } from "@/models";
-import { getModelMediaList } from "@/lib/media";
+import { getMediaMap, getModelMediaList } from "@/lib/media";
+import { resolvePublicAssetUrl } from "@/lib/r2";
 
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();
@@ -64,8 +65,13 @@ export async function GET(request: NextRequest) {
         BedAllocation.find({ encounter_id: eid, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
       ]);
 
-      const bedMasterIds = beds.map((b) => Number(b.bed_master_id)).filter(Boolean);
-      const bedTypeIds = beds.map((b) => Number(b.bed_type_id)).filter(Boolean);
+      const [bedMasterIds, bedTypeIds, bcMedia] = [
+        beds.map((b) => Number(b.bed_master_id)).filter(Boolean),
+        beds.map((b) => Number(b.bed_type_id)).filter(Boolean),
+        bodycharts.length
+          ? await getMediaMap("AppointmentPatientBodychart", bodycharts.map((b) => Number(b.id)))
+          : new Map<number, string>(),
+      ];
       const [masters, types] = await Promise.all([
         BedMaster.find({ id: { $in: bedMasterIds } }).lean<Array<Record<string, unknown>>>(),
         BedType.find({ id: { $in: bedTypeIds } }).lean<Array<Record<string, unknown>>>(),
@@ -86,7 +92,17 @@ export async function GET(request: NextRequest) {
         reports,
         prescriptions,
         prescription_billing: rxBill,
-        bodycharts,
+        bodycharts: bodycharts.map((b, idx) => {
+          const rawName = String(b.name || "");
+          const rawDesc = String(b.description || "");
+          const rawImg = bcMedia.get(Number(b.id)) || resolvePublicAssetUrl(String(b.file_url || ""), "");
+          return {
+            ...b,
+            name: rawName.startsWith("eyJ") ? `Anatomical Body Chart #${b.id || idx + 1}` : rawName || "Body Chart",
+            description: rawDesc.startsWith("eyJ") ? "Clinical anatomical diagram" : rawDesc,
+            image_url: rawImg && !rawImg.includes("127.0.0.1") ? rawImg : "/dummy-images/body-chart/body_chart_4.png",
+          };
+        }),
         soap,
         billing,
       };
@@ -146,9 +162,20 @@ export async function GET(request: NextRequest) {
   const rows = list.map((a) => {
     const id = Number(a.id);
     const d = dMap.get(Number(a.doctor_id));
+    const tx = txMap.get(id) || null;
+    const paidAmount =
+      Number(tx?.payment_status) === 1
+        ? Number(a.total_amount || 0)
+        : Number(a.advance_paid_amount || 0);
+    const cancelCharge = Number(a.cancellation_charge_amount || 0);
+    const refundAmount =
+      a.status === "cancelled" && String(tx?.transaction_type || "cash") !== "cash" && paidAmount > 0
+        ? Math.round((paidAmount - cancelCharge) * 100) / 100
+        : null;
     return {
       ...a,
-      transaction: txMap.get(id) || null,
+      transaction: tx,
+      refund_amount: refundAmount,
       clinic_name: String(cMap.get(Number(a.clinic_id))?.name || ""),
       service_name: String(sMap.get(Number(a.service_id))?.name || ""),
       is_video_consultancy: Number(sMap.get(Number(a.service_id))?.is_video_consultancy || 0),
@@ -265,22 +292,37 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ status: payment.status, payment, message: payment.message });
   }
 
-  // Submit Doctor Review / Rating
+  // Submit / Update Doctor Review / Rating
   if (action === "review") {
     const doctorId = Number(body.doctor_id || 0);
     const serviceId = Number(body.service_id || 0);
+    const reviewId = body.id ? Number(body.id) : 0;
     const rating = Math.min(5, Math.max(1, Number(body.rating || 5)));
     const title = String(body.title || "").trim();
     const reviewMsg = String(body.review_msg || "").trim();
 
-    const existing = await DoctorRating.findOne({ doctor_id: doctorId, user_id: user.id }).lean<{ id: number }>();
+    if (!reviewMsg) {
+      return NextResponse.json({ status: false, message: "Please share your experience before submitting." }, { status: 422 });
+    }
+
+    const existing = reviewId
+      ? await DoctorRating.findOne({ id: reviewId, user_id: user.id }).lean<Record<string, unknown>>()
+      : await DoctorRating.findOne({ doctor_id: doctorId, user_id: user.id }).lean<Record<string, unknown>>();
+
+    let saved: Record<string, unknown> | null = null;
     if (existing) {
       await DoctorRating.updateOne(
-        { id: existing.id },
+        { _id: existing._id, user_id: user.id },
         { $set: { rating, title, review_msg: reviewMsg, service_id: serviceId, updated_at: new Date() } }
       );
+      saved = await DoctorRating.findOne({ _id: existing._id }).lean<Record<string, unknown>>();
+      return NextResponse.json({
+        status: true,
+        review: saved,
+        message: "Your review has been updated.",
+      });
     } else {
-      await createWithAutoId(DoctorRating, "doctor_ratings", {
+      saved = await createWithAutoId(DoctorRating, "doctor_ratings", {
         doctor_id: doctorId,
         user_id: user.id,
         service_id: serviceId,
@@ -288,8 +330,21 @@ export async function POST(request: NextRequest) {
         title,
         review_msg: reviewMsg,
       });
+      return NextResponse.json({
+        status: true,
+        review: saved,
+        message: "Thank you! Your review has been published.",
+      });
     }
-    return NextResponse.json({ status: true, message: "Thank you for your review!" });
+  }
+
+  if (action === "delete_review") {
+    const reviewId = Number(body.id || 0);
+    const deleted = await DoctorRating.deleteOne({ id: reviewId, user_id: user.id });
+    if (!deleted.deletedCount) {
+      return NextResponse.json({ status: false, message: "Review not found." }, { status: 404 });
+    }
+    return NextResponse.json({ status: true, message: "Your review has been removed." });
   }
 
   return NextResponse.json({ status: false, message: "Unsupported action." }, { status: 400 });

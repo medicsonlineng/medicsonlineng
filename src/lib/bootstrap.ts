@@ -1,0 +1,119 @@
+import { connectDB } from "@/lib/db";
+import { getSessionUser, type AuthSessionUser } from "@/lib/auth";
+import { getSettingsMap, getPrimaryCurrency, isMultiVendor, isPluginActive } from "@/lib/settings";
+import { type PrimaryCurrencyInfo } from "@/lib/currency";
+import { Notification, Wallet } from "@/models";
+
+export interface InitialAppBootstrap {
+  user: AuthSessionUser | null;
+  walletBalance: number;
+  unreadNotifications: number;
+  currency: PrimaryCurrencyInfo;
+  flags: {
+    multiVendor: boolean;
+    pharmaActive: boolean;
+    bodyChartEnabled: boolean;
+    soapEnabled: boolean;
+    telemedEnabled: boolean;
+    dummyCredentials: boolean;
+  };
+  branding: {
+    app_name: string;
+    logo: string;
+    dark_logo: string;
+    mini_logo: string;
+    dark_mini_logo: string;
+    favicon: string;
+    helpline_number: string;
+    inquriy_email: string;
+    short_description: string;
+  };
+}
+
+export async function getInitialAppBootstrap(): Promise<InitialAppBootstrap> {
+  try {
+    const [user, settings, currency, multiVendor, pharmaActive] = await Promise.all([
+      getSessionUser(),
+      getSettingsMap(),
+      getPrimaryCurrency(),
+      isMultiVendor(),
+      isPluginActive("pharma"),
+    ]);
+
+    let unreadNotifications = 0;
+    let walletBalance = 0;
+
+    if (user) {
+      await connectDB();
+      const isAdmin = user.roles.includes("admin") || user.roles.includes("demo_admin");
+      const [unread, wallet] = await Promise.all([
+        Notification.countDocuments(isAdmin ? { read_at: null } : { notifiable_id: user.id, read_at: null }),
+        Wallet.findOne({ user_id: user.id, deleted_at: null }).lean<{ amount?: number }>(),
+      ]);
+      unreadNotifications = unread;
+      walletBalance = Number(wallet?.amount || 0);
+    }
+
+    return {
+      user,
+      walletBalance,
+      unreadNotifications,
+      currency,
+      flags: {
+        multiVendor,
+        pharmaActive,
+        bodyChartEnabled: settings.is_body_chart === "1",
+        soapEnabled: settings.view_patient_soap === "1",
+        telemedEnabled: settings.is_telemed_setting === "1",
+        dummyCredentials: settings.is_dummy_credentials === "1",
+      },
+      branding: {
+        app_name: settings.app_name || "MedicsOnline",
+        logo: settings.logo || "/img/logo/logo.webp",
+        dark_logo: settings.dark_logo || "/img/logo/dark_logo.webp",
+        mini_logo: settings.mini_logo || "/img/logo/mini_logo.webp",
+        dark_mini_logo: settings.dark_mini_logo || "/img/logo/dark_mini_logo.webp",
+        favicon: settings.favicon || "/img/logo/favicon.webp",
+        helpline_number: settings.helpline_number || "+234 703 858 7375",
+        inquriy_email: settings.inquriy_email || "support@medicsonline.ng",
+        short_description: settings.short_description || "MedicsOnline: Simplifying online appointments.",
+      },
+    };
+  } catch {
+    return {
+      user: null,
+      walletBalance: 0,
+      unreadNotifications: 0,
+      currency: {
+        id: 1,
+        currency_name: "Nigerian Naira",
+        currency_symbol: "₦",
+        symbol: "₦",
+        currency_code: "NGN",
+        currency_position: "left",
+        no_of_decimal: 2,
+        thousand_separator: ",",
+        decimal_separator: ".",
+      },
+      flags: {
+        multiVendor: true,
+        pharmaActive: true,
+        bodyChartEnabled: true,
+        soapEnabled: true,
+        telemedEnabled: true,
+        dummyCredentials: true,
+      },
+      branding: {
+        app_name: "MedicsOnline",
+        logo: "/img/logo/logo.webp",
+        dark_logo: "/img/logo/dark_logo.webp",
+        mini_logo: "/img/logo/mini_logo.webp",
+        dark_mini_logo: "/img/logo/dark_mini_logo.webp",
+        favicon: "/img/logo/favicon.webp",
+        helpline_number: "+234 703 858 7375",
+        inquriy_email: "support@medicsonline.ng",
+        short_description: "MedicsOnline: Simplifying online appointments.",
+      },
+    };
+  }
+}

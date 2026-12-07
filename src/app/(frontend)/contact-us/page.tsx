@@ -27,7 +27,7 @@ export default async function ContactUsPage() {
                 <i className="ph ph-envelope-simple text-primary mb-3" style={{ fontSize: 40 }} />
                 <h5 className="fw-semibold">Email Support</h5>
                 <a href={`mailto:${settings.inquriy_email}`} className="text-secondary fw-semibold">
-                  {settings.inquriy_email || "support@medicsonline.com"}
+                  {settings.inquriy_email || "support@medicsonline.ng"}
                 </a>
               </div>
             </div>

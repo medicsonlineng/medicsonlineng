@@ -48,7 +48,7 @@ export function HomeBannerClient({
   paymentMethods: string[];
 }) {
   const router = useRouter();
-  const { user } = useApp();
+  const { user, walletBalance, formatCurrency, refreshAuth } = useApp();
   const [mounted, setMounted] = useState(false);
   const [slideIdx, setSlideIdx] = useState(0);
   const [searchQ, setSearchQ] = useState("");
@@ -129,6 +129,14 @@ export function HomeBannerClient({
       router.push(`/login?redirect=/booking/${selectedServiceId}?clinic_id=${selectedClinicId}&date=${appointmentDate}`);
       return;
     }
+    const selectedSvc = services.find((s) => String(s.id) === selectedServiceId);
+    const estPrice = Number(selectedSvc?.payable_amount || selectedSvc?.charges || 0);
+    if (payMethod.toLowerCase() === "wallet" && walletBalance < estPrice) {
+      toast.error(
+        `Insufficient wallet balance (${formatCurrency(walletBalance)}). Please top up your wallet or pick another method.`
+      );
+      return;
+    }
     setBookingBusy(true);
     try {
       const res = await fetch("/api/frontend/appointments/book", {
@@ -147,13 +155,14 @@ export function HomeBannerClient({
         toast.error(data.message || "Booking failed");
         return;
       }
+      await refreshAuth();
       setShowPayModal(false);
       if (data.payment?.redirectUrl) {
         window.location.href = data.payment.redirectUrl;
         return;
       }
       toast.success("Appointment booked successfully!");
-      router.push(`/appointment-details/${data.appointment_id}`);
+      router.push(`/appointment-details/${data.appointment_id}?payment=success`);
     } finally {
       setBookingBusy(false);
     }
@@ -211,6 +220,11 @@ export function HomeBannerClient({
                               />
                               <span className="fw-semibold">
                                 {GATEWAY_LABELS[key] || m}
+                                {key === "wallet" && user && (
+                                  <small className="text-success ms-2 fw-semibold">
+                                    (Balance: {formatCurrency(walletBalance)})
+                                  </small>
+                                )}
                               </span>
                             </span>
                             <input
@@ -279,9 +293,9 @@ export function HomeBannerClient({
         <div className="banner-content">
           <div className="container">
             <div className="row">
-              <div className="col-lg-8">
+              <div className="col-lg-7 col-xl-6">
                 <div className="banner-content-wrapper">
-                  <h2 className="banner-content-title mb-4 mb-md-5">
+                  <h2 className="banner-content-title mb-4">
                     {String(section1.title || "Your Health, Our Priority - Book An Appointment Today!")}
                   </h2>
 

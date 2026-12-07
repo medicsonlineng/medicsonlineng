@@ -5,6 +5,7 @@ import { connectDB } from "@/lib/db";
 import { getPrimaryCurrency } from "@/lib/settings";
 import { formatCurrencyAmount } from "@/lib/currency";
 import { User, Appointment, PatientEncounter, OtherPatient, Wallet } from "@/models";
+import { PatientWalletBox } from "@/components/backend/PatientWalletBox";
 
 export const dynamic = "force-dynamic";
 
@@ -49,8 +50,8 @@ export default async function PatientDetailAdminPage({
                 <div><strong>Gender:</strong> {String(patient.gender || "-")}</div>
                 <div><strong>DOB:</strong> {String(patient.date_of_birth || "-")}</div>
                 <div><strong>Address:</strong> {String(patient.address || "-")}</div>
-                <div><strong>Wallet Balance:</strong> {fmt(wallet?.amount)}</div>
               </div>
+              <PatientWalletBox userId={uid} initialBalance={Number(wallet?.amount || 0)} />
             </div>
           </div>
         </div>

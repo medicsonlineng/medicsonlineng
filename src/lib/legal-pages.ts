@@ -6,7 +6,7 @@ export interface LegalPageSeed {
 }
 
 export const MEDICS_HELPLINE = "+234 703 858 7375";
-export const MEDICS_SUPPORT_EMAIL = "support@medicsonline.com";
+export const MEDICS_SUPPORT_EMAIL = "support@medicsonline.ng";
 
 export const MEDICS_LEGAL_PAGES: LegalPageSeed[] = [
   {

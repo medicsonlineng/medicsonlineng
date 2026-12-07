@@ -46,7 +46,7 @@ function brandSwap(val: unknown): unknown {
   return val
     .replace(/KiviCare/g, "MedicsOnline")
     .replace(/Kivicare/g, "MedicsOnline")
-    .replace(/kivicare\.com/gi, "medicsonline.com")
+    .replace(/kivicare\.com/gi, "medicsonline.ng")
     .replace(/kivicare/g, "MedicsOnline");
 }
 
@@ -201,6 +201,18 @@ async function main() {
       groupedRows.model_has_roles = groupedRows.model_has_roles.filter((r) =>
         adminIds.has(Number(r.model_id))
       );
+    }
+  }
+
+  // Normalize user emails to @medicsonline.ng
+  if (groupedRows.users) {
+    for (const u of groupedRows.users) {
+      if (typeof u.email === "string") {
+        u.email = u.email
+          .replace(/^john@gmail\.com$/i, "patient@medicsonline.ng")
+          .replace(/@kivicare\.com$/i, "@medicsonline.ng")
+          .replace(/@gmail\.com$/i, "@medicsonline.ng");
+      }
     }
   }
 
@@ -523,12 +535,12 @@ async function main() {
   }
 
   console.log(`\n✅ Seeding complete! Total SQL rows imported: ${totalInserted}`);
-  console.log("Demo Accounts (all use KiviCare default password '12345678'):");
-  console.log("  - Admin       : admin@kivicare.com");
-  console.log("  - Demo Admin  : demo@kivicare.com");
-  console.log("  - Clinic Admin: vendor@kivicare.com");
-  console.log("  - Pharma      : pharma@kivicare.com");
-  console.log("  - Patient     : john@gmail.com (Email OTP in demo = 123456)");
+  console.log("Demo Accounts (all use MedicsOnline default password '12345678'):");
+  console.log("  - Admin       : admin@medicsonline.ng");
+  console.log("  - Demo Admin  : demo@medicsonline.ng");
+  console.log("  - Clinic Admin: vendor@medicsonline.ng");
+  console.log("  - Pharma      : pharma@medicsonline.ng");
+  console.log("  - Patient     : patient@medicsonline.ng (Email OTP in demo = 123456)");
   await mongoose.disconnect();
 }
 

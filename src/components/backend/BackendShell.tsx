@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -54,10 +54,75 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
     logs: pathname.includes("/backups"),
   });
   const [showGlobalBooking, setShowGlobalBooking] = useState(false);
+  const [showNotifMenu, setShowNotifMenu] = useState(false);
+  const [loadingNotifs, setLoadingNotifs] = useState(false);
+  const [notifItems, setNotifItems] = useState<Array<{
+    id: string;
+    subject: string;
+    message: string;
+    target_id?: string | null;
+    href: string;
+    user_name: string;
+    read_at: string | null;
+    created_at: string;
+  }>>([]);
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const notifBtnRef = useRef<HTMLButtonElement>(null);
   const langBtnRef = useRef<HTMLButtonElement>(null);
   const profileBtnRef = useRef<HTMLButtonElement>(null);
+
+  const fetchBackendNotifs = useCallback(async () => {
+    setLoadingNotifs(true);
+    try {
+      const res = await fetch("/api/backend/notifications?limit=6", { cache: "no-store" });
+      const d = await res.json();
+      if (d.status && Array.isArray(d.data)) {
+        setNotifItems(d.data.slice(0, 6));
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingNotifs(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchBackendNotifs();
+  }, [fetchBackendNotifs]);
+
+  const openBackendNotifMenu = async () => {
+    const next = !showNotifMenu;
+    setShowNotifMenu(next);
+    setShowLangMenu(false);
+    setShowProfileMenu(false);
+    if (next) {
+      await fetchBackendNotifs();
+    }
+  };
+
+  const markAllBackendNotifsRead = async () => {
+    await fetch("/api/backend/notifications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "mark_all_read" }),
+    });
+    setNotifItems((prev) => prev.map((x) => ({ ...x, read_at: new Date().toISOString() })));
+    await refreshAuth();
+  };
+
+  const handleOpenBackendNotif = async (n: { id: string; href: string; read_at: string | null }) => {
+    if (!n.read_at) {
+      await fetch("/api/backend/notifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "mark_read", id: n.id }),
+      });
+      await refreshAuth();
+    }
+    setShowNotifMenu(false);
+    router.push(n.href || "/app/notifications");
+  };
 
   const isAdmin = hasRole(["admin", "demo_admin"]);
   const isVendor = hasRole("vendor");
@@ -643,14 +708,122 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                 <i className={`ph ${theme === "dark" ? "ph-sun" : "ph-moon"}`} />
               </button>
 
-              <Link href="/app/notifications" className="btn btn-sm btn-light position-relative" title="Notifications">
-                <i className="ph ph-bell" />
-                {unreadNotifications > 0 && (
-                  <span className="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style={{ fontSize: 10 }}>
-                    {unreadNotifications > 99 ? "99+" : unreadNotifications}
-                  </span>
-                )}
-              </Link>
+              {/* Admin Notification Bell Dropdown matching PHP backend/includes/header.blade.php */}
+              <div className="position-relative">
+                <button
+                  ref={notifBtnRef}
+                  type="button"
+                  onClick={openBackendNotifMenu}
+                  className="btn btn-sm btn-primary btn-icon rounded-pill position-relative d-flex align-items-center justify-content-center"
+                  style={{ width: 34, height: 34 }}
+                  title="Notifications"
+                  aria-label="Admin Notifications"
+                  aria-expanded={showNotifMenu}
+                >
+                  <i className="ph ph-bell" />
+                  {unreadNotifications > 0 && (
+                    <span
+                      className="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-secondary"
+                      style={{ fontSize: 10 }}
+                    >
+                      {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                    </span>
+                  )}
+                </button>
+                <PortalDropdown
+                  open={showNotifMenu}
+                  onClose={() => setShowNotifMenu(false)}
+                  anchorRef={notifBtnRef}
+                  width={360}
+                  className="p-0 overflow-hidden"
+                >
+                  <div className="d-flex justify-content-between align-items-center p-3 border-bottom">
+                    <h6 className="mb-0 fw-semibold font-size-14">
+                      All Notifications ({unreadNotifications})
+                    </h6>
+                    {unreadNotifications > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllBackendNotifsRead}
+                        className="btn btn-link p-0 small text-primary fw-semibold text-decoration-none"
+                      >
+                        Mark all as read
+                      </button>
+                    )}
+                  </div>
+                  {loadingNotifs && notifItems.length === 0 ? (
+                    <div className="text-center py-4">
+                      <div className="spinner-border spinner-border-sm text-primary" />
+                    </div>
+                  ) : notifItems.length === 0 ? (
+                    <p className="text-muted small text-center py-4 mb-0">No notifications yet.</p>
+                  ) : (
+                    <div className="d-flex flex-column" style={{ maxHeight: 330, overflowY: "auto" }}>
+                      {notifItems.map((n) => {
+                        const isUnread = !n.read_at;
+                        return (
+                          <div
+                            key={n.id}
+                            onClick={() => handleOpenBackendNotif(n)}
+                            className={`p-3 border-bottom cursor-pointer ${isUnread ? "notify-list-bg" : ""}`}
+                          >
+                            <div className="d-flex justify-content-between align-items-center mb-1 gap-2">
+                              <h6 className={`mb-0 font-size-14 text-truncate ${isUnread ? "fw-bold notify-unread-title" : "fw-medium notify-read-title"}`}>
+                                {n.subject}
+                              </h6>
+                              {n.target_id && (
+                                <span className={`font-size-13 text-primary flex-shrink-0 ${isUnread ? "fw-bold" : "fw-normal"}`}>
+                                  #{n.target_id}
+                                </span>
+                              )}
+                            </div>
+                            <div className="d-flex align-items-start gap-2">
+                              <span
+                                className="rounded-pill bg-primary-subtle text-primary d-inline-flex align-items-center justify-content-center flex-shrink-0 fw-bold"
+                                style={{ width: 32, height: 32, fontSize: 13 }}
+                              >
+                                {(n.user_name || "U").charAt(0).toUpperCase()}
+                              </span>
+                              <div className="min-w-0 flex-grow-1">
+                                <p className={`mb-1 font-size-13 ${isUnread ? "fw-semibold notify-unread-body" : "notify-read-body"}`}>
+                                  {n.message}
+                                </p>
+                                <div className="d-flex justify-content-between font-size-11 text-muted">
+                                  <span>{n.created_at ? new Date(n.created_at).toLocaleDateString() : ""}</span>
+                                  <span>{n.created_at ? new Date(n.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="p-2 px-3 border-top d-flex align-items-center justify-content-between">
+                    {unreadNotifications > 0 ? (
+                      <button
+                        type="button"
+                        onClick={markAllBackendNotifsRead}
+                        className="btn btn-link p-0 small text-primary fw-semibold text-decoration-none"
+                      >
+                        Mark all read
+                      </button>
+                    ) : (
+                      <span className="small text-muted">All caught up</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowNotifMenu(false);
+                        router.push("/app/notifications");
+                      }}
+                      className="btn btn-sm btn-primary"
+                    >
+                      View All
+                    </button>
+                  </div>
+                </PortalDropdown>
+              </div>
 
               {/* Language Switcher */}
               <div className="position-relative">
@@ -661,6 +834,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                   onClick={() => {
                     setShowLangMenu((o) => !o);
                     setShowProfileMenu(false);
+                    setShowNotifMenu(false);
                   }}
                 >
                   <img src={`/flags/${locale}.png`} width={18} alt={locale} />
@@ -699,6 +873,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                   onClick={() => {
                     setShowProfileMenu((o) => !o);
                     setShowLangMenu(false);
+                    setShowNotifMenu(false);
                   }}
                 >
                   <img
