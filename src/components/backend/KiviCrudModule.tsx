@@ -1,0 +1,556 @@
+"use client";
+
+import React, { useState, useEffect, useCallback } from "react";
+import { toast } from "sonner";
+import Swal from "sweetalert2";
+
+export interface CrudColumn {
+  key: string;
+  label: string;
+  type?: "text" | "status" | "badge" | "currency" | "date" | "boolean";
+  render?: (row: Record<string, unknown>) => React.ReactNode;
+}
+
+export interface CrudField {
+  name: string;
+  label: string;
+  type?: "text" | "email" | "password" | "number" | "textarea" | "select" | "date" | "checkbox" | "file";
+  required?: boolean;
+  options?: Array<{ value: string | number; label: string }>;
+  optionsResource?: string; // Dynamic fetch from /api/backend/crud/{resource}
+  optionLabelKey?: string;
+  defaultValue?: string | number;
+  placeholder?: string;
+  col?: string; // e.g., 'col-md-6'
+}
+
+export interface ExtraRowAction {
+  label: string;
+  icon: string;
+  className?: string;
+  href?: (row: Record<string, unknown>) => string;
+  onClick?: (row: Record<string, unknown>, reload: () => void) => void;
+}
+
+export function KiviCrudModule({
+  resource,
+  title,
+  subtitle,
+  columns,
+  fields,
+  canCreate = true,
+  canEdit = true,
+  canDelete = true,
+  canExport = true,
+  extraActions = [],
+  headerExtra,
+}: {
+  resource: string;
+  title: string;
+  subtitle?: string;
+  columns: CrudColumn[];
+  fields: CrudField[];
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  canExport?: boolean;
+  extraActions?: ExtraRowAction[];
+  headerExtra?: React.ReactNode;
+}) {
+  const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [bulkAction, setBulkAction] = useState("");
+
+  // Offcanvas state
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingRow, setEditingRow] = useState<Record<string, unknown> | null>(null);
+  const [formState, setFormState] = useState<Record<string, unknown>>({});
+  const [saving, setSaving] = useState(false);
+  const [dynamicOptions, setDynamicOptions] = useState<Record<string, Array<{ value: number; label: string }>>>({});
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams({ page: String(page), limit: "15" });
+      if (search.trim()) qs.set("search", search.trim());
+      if (statusFilter !== "") qs.set("status", statusFilter);
+      const res = await fetch(`/api/backend/crud/${resource}?${qs.toString()}`);
+      const d = await res.json();
+      if (d.status) {
+        setRows(d.data || []);
+        setTotal(d.pagination?.total || 0);
+        setPages(Math.max(1, d.pagination?.pages || 1));
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [resource, page, search, statusFilter]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  // Load dynamic select options when drawer opens
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const needed = fields.filter((f) => f.optionsResource);
+    needed.forEach((f) => {
+      if (!f.optionsResource || dynamicOptions[f.name]) return;
+      fetch(`/api/backend/crud/${f.optionsResource}?limit=200`)
+        .then((r) => r.json())
+        .then((d) => {
+          const list = (d.data || []).map((item: Record<string, unknown>) => ({
+            value: Number(item.id),
+            label: f.optionLabelKey
+              ? String(item[f.optionLabelKey] || item.name || item.title || `#${item.id}`)
+              : item.first_name
+              ? `${item.first_name} ${item.last_name || ""}`.trim()
+              : String(item.name || item.title || item.type || `#${item.id}`),
+          }));
+          setDynamicOptions((prev) => ({ ...prev, [f.name]: list }));
+        });
+    });
+  }, [drawerOpen, fields, dynamicOptions]);
+
+  const openCreate = () => {
+    setEditingRow(null);
+    const defaults: Record<string, unknown> = {};
+    for (const f of fields) {
+      defaults[f.name] = f.defaultValue ?? (f.type === "checkbox" ? 1 : "");
+    }
+    setFormState(defaults);
+    setDrawerOpen(true);
+  };
+
+  const openEdit = (row: Record<string, unknown>) => {
+    setEditingRow(row);
+    const initial: Record<string, unknown> = { id: row.id };
+    for (const f of fields) {
+      initial[f.name] = f.type === "password" ? "" : row[f.name] ?? f.defaultValue ?? "";
+    }
+    setFormState(initial);
+    setDrawerOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const method = editingRow ? "PUT" : "POST";
+      const res = await fetch(`/api/backend/crud/${resource}`, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editingRow ? { ...formState, id: editingRow.id } : formState),
+      });
+      const d = await res.json();
+      if (!d.status) {
+        toast.error(d.message || "Operation failed.");
+        return;
+      }
+      toast.success(d.message || "Saved!");
+      setDrawerOpen(false);
+      loadData();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleStatus = async (row: Record<string, unknown>) => {
+    const next = Number(row.status) === 1 ? 0 : 1;
+    const res = await fetch(`/api/backend/crud/${resource}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ _action: "toggle_status", id: row.id, status: next }),
+    });
+    const d = await res.json();
+    if (d.status) {
+      toast.success("Status updated.");
+      loadData();
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    const result = await Swal.fire({
+      title: "Are you sure?",
+      text: "This record will be removed.",
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#5670CC",
+      cancelButtonColor: "#d33",
+      confirmButtonText: "Yes, delete it!",
+    });
+    if (!result.isConfirmed) return;
+    const res = await fetch(`/api/backend/crud/${resource}?id=${id}`, { method: "DELETE" });
+    const d = await res.json();
+    if (d.status) {
+      toast.success("Deleted.");
+      loadData();
+    }
+  };
+
+  const handleBulkApply = async () => {
+    if (!bulkAction || selectedIds.length === 0) return;
+    const payload =
+      bulkAction === "delete"
+        ? { _action: "bulk", bulk_type: "delete", ids: selectedIds }
+        : { _action: "bulk", bulk_type: "change-status", status: bulkAction === "active" ? 1 : 0, ids: selectedIds };
+    const res = await fetch(`/api/backend/crud/${resource}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const d = await res.json();
+    if (d.status) {
+      toast.success(d.message);
+      setSelectedIds([]);
+      setBulkAction("");
+      loadData();
+    }
+  };
+
+  const toggleAll = (checked: boolean) => {
+    setSelectedIds(checked ? rows.map((r) => Number(r.id)) : []);
+  };
+
+  return (
+    <div>
+      {/* Header Bar */}
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+        <div>
+          <h4 className="fw-bold mb-1">{title}</h4>
+          {subtitle && <p className="text-muted small mb-0">{subtitle}</p>}
+        </div>
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          {headerExtra}
+          {canExport && (
+            <>
+              <a href={`/api/backend/crud/${resource}?export=csv`} className="btn btn-sm btn-outline-secondary">
+                <i className="ph ph-download-simple me-1" /> CSV
+              </a>
+              <a href={`/api/backend/crud/${resource}?export=xlsx`} className="btn btn-sm btn-outline-secondary">
+                <i className="ph ph-file-xls me-1" /> Excel
+              </a>
+            </>
+          )}
+          {canCreate && (
+            <button type="button" onClick={openCreate} className="btn btn-sm btn-primary">
+              <i className="ph ph-plus-circle me-1" /> New
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* DataTable Card */}
+      <div className="card border-0 shadow-sm">
+        <div className="card-header bg-transparent border-bottom py-3">
+          <div className="row g-2 align-items-center">
+            <div className="col-md-4 d-flex gap-2">
+              <select
+                className="form-select form-select-sm"
+                value={bulkAction}
+                onChange={(e) => setBulkAction(e.target.value)}
+                disabled={selectedIds.length === 0}
+              >
+                <option value="">Quick Action ({selectedIds.length})</option>
+                <option value="active">Set Active</option>
+                <option value="inactive">Set Inactive</option>
+                {canDelete && <option value="delete">Delete Selected</option>}
+              </select>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={!bulkAction || selectedIds.length === 0}
+                onClick={handleBulkApply}
+              >
+                Apply
+              </button>
+            </div>
+            <div className="col-md-3">
+              <select
+                className="form-select form-select-sm"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All Status</option>
+                <option value="1">Active</option>
+                <option value="0">Inactive</option>
+              </select>
+            </div>
+            <div className="col-md-5">
+              <div className="input-group input-group-sm">
+                <span className="input-group-text"><i className="ph ph-magnifying-glass" /></span>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder={`Search ${title.toLowerCase()}...`}
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="table-responsive">
+          <table className="table table-hover align-middle mb-0">
+            <thead className="table-light">
+              <tr>
+                <th style={{ width: 38 }}>
+                  <input
+                    type="checkbox"
+                    className="form-check-input"
+                    checked={rows.length > 0 && selectedIds.length === rows.length}
+                    onChange={(e) => toggleAll(e.target.checked)}
+                  />
+                </th>
+                {columns.map((c) => (
+                  <th key={c.key}>{c.label}</th>
+                ))}
+                {(canEdit || canDelete || extraActions.length > 0) && (
+                  <th className="text-end">Action</th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={columns.length + 2} className="text-center py-4">
+                    <div className="spinner-border spinner-border-sm text-primary me-2" />
+                    Loading...
+                  </td>
+                </tr>
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan={columns.length + 2} className="text-center py-5 text-muted">
+                    No records found.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((row) => {
+                  const id = Number(row.id);
+                  return (
+                    <tr key={id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          className="form-check-input"
+                          checked={selectedIds.includes(id)}
+                          onChange={(e) =>
+                            setSelectedIds((prev) =>
+                              e.target.checked ? [...prev, id] : prev.filter((x) => x !== id)
+                            )
+                          }
+                        />
+                      </td>
+                      {columns.map((c) => (
+                        <td key={c.key}>
+                          {c.render ? (
+                            c.render(row)
+                          ) : c.type === "status" ? (
+                            <div className="form-check form-switch m-0">
+                              <input
+                                type="checkbox"
+                                className="form-check-input cursor-pointer"
+                                checked={Number(row[c.key]) === 1}
+                                onChange={() => handleToggleStatus(row)}
+                              />
+                            </div>
+                          ) : c.type === "badge" ? (
+                            <span className="badge bg-primary-subtle text-primary text-capitalize">
+                              {String(row[c.key] ?? "-")}
+                            </span>
+                          ) : (
+                            <span>{String(row[c.key] ?? "-")}</span>
+                          )}
+                        </td>
+                      ))}
+                      {(canEdit || canDelete || extraActions.length > 0) && (
+                        <td className="text-end">
+                          <div className="d-inline-flex gap-1">
+                            {extraActions.map((act, idx) =>
+                              act.href ? (
+                                <a
+                                  key={idx}
+                                  href={act.href(row)}
+                                  className={`btn btn-sm ${act.className || "btn-outline-info"}`}
+                                  title={act.label}
+                                >
+                                  <i className={act.icon} />
+                                </a>
+                              ) : (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() => act.onClick?.(row, loadData)}
+                                  className={`btn btn-sm ${act.className || "btn-outline-info"}`}
+                                  title={act.label}
+                                >
+                                  <i className={act.icon} />
+                                </button>
+                              )
+                            )}
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => openEdit(row)}
+                                className="btn btn-sm btn-outline-primary"
+                                title="Edit"
+                              >
+                                <i className="ph ph-pencil-simple" />
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(id)}
+                                className="btn btn-sm btn-outline-danger"
+                                title="Delete"
+                              >
+                                <i className="ph ph-trash" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Footer */}
+        <div className="card-footer bg-transparent d-flex flex-wrap justify-content-between align-items-center py-3">
+          <small className="text-muted">
+            Showing {rows.length} of {total} entries (Page {page} of {pages})
+          </small>
+          <div className="btn-group btn-group-sm">
+            <button
+              type="button"
+              className="btn btn-outline-secondary"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline-secondary"
+              disabled={page >= pages}
+              onClick={() => setPage((p) => Math.min(pages, p + 1))}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Offcanvas Form Drawer (Exact KiviCare FormOffcanvas UX) */}
+      {drawerOpen && (
+        <>
+          <div className="react-offcanvas-backdrop" onClick={() => setDrawerOpen(false)} />
+          <div className="offcanvas offcanvas-end show" style={{ width: 540 }}>
+            <div className="offcanvas-header border-bottom">
+              <h5 className="offcanvas-title fw-semibold">
+                {editingRow ? `Edit ${title}` : `New ${title}`}
+              </h5>
+              <button type="button" className="btn-close" onClick={() => setDrawerOpen(false)} />
+            </div>
+            <form onSubmit={handleSave} className="offcanvas-body d-flex flex-column">
+              <div className="row g-3 flex-grow-1">
+                {fields.map((f) => {
+                  const opts = f.options || dynamicOptions[f.name] || [];
+                  return (
+                    <div key={f.name} className={f.col || "col-12"}>
+                      {f.type === "checkbox" ? (
+                        <div className="form-check form-switch mt-2">
+                          <input
+                            type="checkbox"
+                            className="form-check-input"
+                            id={`field-${f.name}`}
+                            checked={Number(formState[f.name]) === 1}
+                            onChange={(e) =>
+                              setFormState({ ...formState, [f.name]: e.target.checked ? 1 : 0 })
+                            }
+                          />
+                          <label className="form-check-label" htmlFor={`field-${f.name}`}>
+                            {f.label}
+                          </label>
+                        </div>
+                      ) : (
+                        <>
+                          <label className="form-label small fw-semibold">
+                            {f.label} {f.required && !editingRow && <span className="text-danger">*</span>}
+                          </label>
+                          {f.type === "textarea" ? (
+                            <textarea
+                              className="form-control"
+                              rows={3}
+                              required={f.required && !editingRow}
+                              placeholder={f.placeholder}
+                              value={String(formState[f.name] ?? "")}
+                              onChange={(e) => setFormState({ ...formState, [f.name]: e.target.value })}
+                            />
+                          ) : f.type === "select" ? (
+                            <select
+                              className="form-select"
+                              required={f.required && !editingRow}
+                              value={String(formState[f.name] ?? "")}
+                              onChange={(e) => setFormState({ ...formState, [f.name]: e.target.value })}
+                            >
+                              <option value="">Select {f.label}</option>
+                              {opts.map((o) => (
+                                <option key={String(o.value)} value={String(o.value)}>
+                                  {o.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type={f.type || "text"}
+                              className="form-control"
+                              required={f.required && !editingRow}
+                              placeholder={f.placeholder}
+                              value={String(formState[f.name] ?? "")}
+                              onChange={(e) =>
+                                setFormState({
+                                  ...formState,
+                                  [f.name]: f.type === "number" ? Number(e.target.value) : e.target.value,
+                                })
+                              }
+                            />
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="pt-3 mt-4 border-top d-flex justify-content-end gap-2">
+                <button type="button" className="btn btn-light" onClick={() => setDrawerOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={saving} className="btn btn-primary px-4">
+                  {saving ? "Saving..." : "Save"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

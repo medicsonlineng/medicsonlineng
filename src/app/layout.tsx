@@ -1,105 +1,55 @@
-import type { Metadata, Viewport } from "next";
-import { Suspense } from "react";
-import { Montserrat, Outfit, Inter, Karla, Josefin_Sans } from "next/font/google";
+import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { Toaster } from "sonner";
-import { getTranslator } from "@/lib/i18n";
-import { getBasicSettings, getSetupSeo } from "@/lib/data/site-data";
-import { getPublicAssetUrl } from "@/lib/storage/r2";
-import { I18nProvider } from "@/components/shared/I18nContext";
-import NavigationProgress from "@/components/shared/NavigationProgress";
+import { AppProvider } from "@/components/providers/AppProvider";
+import { LOCALE_COOKIE_NAME } from "@/lib/auth";
+import { normalizeLocale, isRtlLocale } from "@/lib/i18n";
+import { BRAND_NAME } from "@/lib/settings";
+import "./globals.css";
 
-export const dynamic = "force-dynamic";
-
-export const viewport: Viewport = {
-  width: "device-width",
-  initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+export const metadata: Metadata = {
+  title: {
+    default: `${BRAND_NAME} — Complete Clinic Management System`,
+    template: `%s | ${BRAND_NAME}`,
+  },
+  description:
+    "MedicsOnline: Simplifying online appointments, clinical encounters, telemedicine, bed management, and pharmacy care.",
+  icons: {
+    icon: "/img/logo/favicon.webp",
+    apple: "/img/logo/favicon.png",
+  },
 };
-
-const montserrat = Montserrat({
-  subsets: ["latin"],
-  variable: "--font-montserrat",
-  display: "swap",
-});
-
-const outfit = Outfit({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700", "800"],
-  variable: "--font-outfit",
-  display: "swap",
-  preload: false,
-});
-
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-inter",
-  display: "swap",
-});
-
-const karla = Karla({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-karla",
-  display: "swap",
-  preload: false,
-});
-
-const josefin = Josefin_Sans({
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
-  variable: "--font-josefin",
-  display: "swap",
-  preload: false,
-});
-
-export async function generateMetadata(): Promise<Metadata> {
-  const [settings, seo, { t }] = await Promise.all([
-    getBasicSettings(),
-    getSetupSeo(),
-    getTranslator(),
-  ]);
-  const fav = getPublicAssetUrl(settings.site_fav, "image-assets");
-  const title: string =
-    (seo?.title && String(seo.title).trim()) ||
-    `${t(settings.site_name)} - ${t(settings.site_title)}`;
-  const description: string =
-    (seo?.desc && String(seo.desc).trim()) || t(settings.site_title);
-  const keywords =
-    Array.isArray(seo?.tags) && seo.tags.length > 0
-      ? seo.tags.map((tag) => String(tag))
-      : undefined;
-  return {
-    title,
-    description,
-    ...(keywords ? { keywords } : {}),
-    icons: { icon: fav },
-  };
-}
 
 export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const { locale, clientMessages } = await getTranslator();
-  const fontClasses = `${montserrat.variable} ${outfit.variable} ${inter.variable} ${karla.variable} ${josefin.variable}`;
-  const r2Origin = process.env.R2_PUBLIC_URL?.replace(/\/+$/, "");
+  const cookieStore = await cookies();
+  const locale = normalizeLocale(cookieStore.get(LOCALE_COOKIE_NAME)?.value);
+  const dir = isRtlLocale(locale) ? "rtl" : "ltr";
 
   return (
-    <html lang={locale.code} dir={locale.dir} className={fontClasses}>
+    <html lang={locale} dir={dir} data-bs-theme="light" className="theme-fs-md" suppressHydrationWarning>
       <head>
-        {r2Origin ? <link rel="preconnect" href={r2Origin} crossOrigin="anonymous" /> : null}
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,100..900;1,100..900&family=Jaldi:wght@400;700&family=Kalam:wght@300;400;700&display=swap"
+          rel="stylesheet"
+        />
+        <link rel="stylesheet" href="/iconly/css/style.css" />
+        <link rel="stylesheet" href="/phosphor-icons/style.css" />
+        <link rel="stylesheet" href="/phosphor-icons/regular/style.css" />
+        <link rel="stylesheet" href="/phosphor-icons/fill/style.css" />
+        <link rel="stylesheet" href="/css/icon.min.css" />
+        {dir === "rtl" && <link rel="stylesheet" href="/css/rtl.css" />}
       </head>
-      <body className={locale.dir === "rtl" ? "rtl" : ""}>
-        <Suspense fallback={null}>
-          <NavigationProgress />
-        </Suspense>
-        <I18nProvider locale={locale.code} dir={locale.dir} messages={clientMessages}>
+      <body>
+        <AppProvider initialLocale={locale} initialDir={dir}>
           {children}
-        </I18nProvider>
-        <Toaster position="top-right" richColors duration={5000} />
+          <Toaster position="top-right" richColors closeButton />
+        </AppProvider>
       </body>
     </html>
   );

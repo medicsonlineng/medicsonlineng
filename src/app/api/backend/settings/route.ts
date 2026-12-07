@@ -1,0 +1,160 @@
+import { NextRequest, NextResponse } from "next/server";
+import { connectDB } from "@/lib/db";
+import { getSessionUser } from "@/lib/auth";
+import { getSettingsMap, upsertSettings, invalidateSettingsCache, BRAND_NAME } from "@/lib/settings";
+import { sendMail } from "@/lib/mail";
+import { logActivity } from "@/lib/notifications";
+import {
+  Holiday,
+  DoctorHoliday,
+  BodychartSetting,
+  Clinic,
+  User,
+  Language,
+  createWithAutoId,
+} from "@/models";
+
+export async function GET() {
+  const session = await getSessionUser();
+  if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+
+  await connectDB();
+  const [settings, holidays, doctorHolidays, bodychart, clinics, doctors, languages] = await Promise.all([
+    getSettingsMap(),
+    Holiday.find({}).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
+    DoctorHoliday.find({}).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
+    BodychartSetting.findOne({}).lean<Record<string, unknown>>(),
+    Clinic.find({ deleted_at: null }).lean<Array<Record<string, unknown>>>(),
+    User.find({ user_type: "doctor", deleted_at: null }).lean<Array<Record<string, unknown>>>(),
+    Language.find({}).sort({ id: -1 }).limit(300).lean<Array<Record<string, unknown>>>(),
+  ]);
+
+  return NextResponse.json({
+    status: true,
+    settings,
+    holidays,
+    doctorHolidays,
+    bodychart: bodychart || { full_name: 1, image_handling: "auto", default_width: 760, default_height: 480 },
+    clinics: clinics.map((c) => ({ id: Number(c.id), name: String(c.name) })),
+    doctors: doctors.map((d) => ({
+      id: Number(d.id),
+      name: `${d.first_name || ""} ${d.last_name || ""}`.trim(),
+    })),
+    languages,
+  });
+}
+
+export async function POST(request: NextRequest) {
+  const session = await getSessionUser();
+  if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+
+  await connectDB();
+  const body = await request.json();
+  const action = String(body.action || "save_settings");
+
+  if (action === "clear_cache") {
+    invalidateSettingsCache();
+    return NextResponse.json({ status: true, message: "Application & settings cache cleared." });
+  }
+
+  if (action === "verify_email") {
+    const to = String(body.email || session.email || "");
+    if (!to) return NextResponse.json({ status: false, message: "Recipient email required." }, { status: 422 });
+    const settings = await getSettingsMap();
+    const ok = await sendMail({
+      to,
+      subject: `${BRAND_NAME} — SMTP Verification Test Email`,
+      html: `<p>Your SMTP mail settings for <strong>${BRAND_NAME}</strong> are working properly!</p>`,
+      overrideConfig: settings.mail_host
+        ? {
+            host: settings.mail_host,
+            port: Number(settings.mail_port || 465),
+            user: settings.mail_username,
+            pass: settings.mail_password,
+            fromEmail: settings.mail_from_address,
+            fromName: settings.mail_from_name || BRAND_NAME,
+          }
+        : undefined,
+    });
+    return NextResponse.json({
+      status: ok,
+      message: ok ? `Test email sent to ${to}!` : "SMTP connection failed — verify credentials.",
+    });
+  }
+
+  if (action === "save_bodychart") {
+    const existing = await BodychartSetting.findOne({}).lean<{ id: number }>();
+    const payload = {
+      full_name: Number(body.full_name ?? 1),
+      image_handling: String(body.image_handling || "auto"),
+      default_width: Number(body.default_width || 760),
+      default_height: Number(body.default_height || 480),
+      updated_at: new Date(),
+    };
+    if (existing) {
+      await BodychartSetting.updateOne({ id: existing.id }, { $set: payload });
+    } else {
+      await createWithAutoId(BodychartSetting, "bodychart_setting", payload);
+    }
+    return NextResponse.json({ status: true, message: "Body chart settings saved." });
+  }
+
+  if (action === "add_holiday") {
+    await createWithAutoId(Holiday, "holidays", {
+      clinic_id: Number(body.clinic_id || 1),
+      date: String(body.date),
+      start_time: String(body.start_time || "00:00"),
+      end_time: String(body.end_time || "23:59"),
+    });
+    return NextResponse.json({ status: true, message: "Clinic holiday added." });
+  }
+
+  if (action === "delete_holiday") {
+    await Holiday.deleteOne({ id: Number(body.id) });
+    return NextResponse.json({ status: true, message: "Holiday deleted." });
+  }
+
+  if (action === "add_doctor_holiday") {
+    await createWithAutoId(DoctorHoliday, "doctor_holidays", {
+      doctor_id: Number(body.doctor_id),
+      date: String(body.date),
+      start_time: String(body.start_time || "00:00"),
+      end_time: String(body.end_time || "23:59"),
+    });
+    return NextResponse.json({ status: true, message: "Doctor holiday added." });
+  }
+
+  if (action === "delete_doctor_holiday") {
+    await DoctorHoliday.deleteOne({ id: Number(body.id) });
+    return NextResponse.json({ status: true, message: "Doctor holiday deleted." });
+  }
+
+  if (action === "save_language") {
+    const { language, file, key, value } = body;
+    if (!language || !key) return NextResponse.json({ status: false, message: "Language and key required." }, { status: 422 });
+    const existing = await Language.findOne({ language, file: file || "messages", key }).lean<{ id: number }>();
+    if (existing) {
+      await Language.updateOne({ id: existing.id }, { $set: { value: String(value || ""), updated_at: new Date() } });
+    } else {
+      await createWithAutoId(Language, "languages", {
+        language: String(language),
+        file: String(file || "messages"),
+        key: String(key),
+        value: String(value || ""),
+      });
+    }
+    return NextResponse.json({ status: true, message: "Translation override saved." });
+  }
+
+  // Standard settings key-value save
+  const pairs: Record<string, string | number | boolean> = body.settings || {};
+  await upsertSettings(pairs, session.id);
+  await logActivity({
+    logName: "settings",
+    event: "updated",
+    description: `Updated ${Object.keys(pairs).length} setting(s)`,
+    causerId: session.id,
+  });
+
+  return NextResponse.json({ status: true, message: "Settings saved successfully." });
+}

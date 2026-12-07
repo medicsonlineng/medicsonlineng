@@ -1,0 +1,725 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { useApp } from "@/components/providers/AppProvider";
+import { AVAILABLE_LOCALES, type LocaleCode } from "@/lib/i18n";
+import { GlobalBookingOffcanvas } from "./GlobalBookingOffcanvas";
+
+interface NavChild {
+  title: string;
+  href: string;
+  icon: string;
+  show: boolean;
+}
+
+interface NavGroup {
+  section?: string;
+  title?: string;
+  href?: string;
+  icon?: string;
+  show: boolean;
+  blurred?: boolean;
+  children?: NavChild[];
+}
+
+export function BackendShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const {
+    user,
+    unreadNotifications,
+    locale,
+    theme,
+    branding,
+    flags,
+    toggleTheme,
+    setLocale,
+    hasRole,
+    hasPermission,
+    refreshAuth,
+  } = useApp();
+
+  const [sidebarMini, setSidebarMini] = useState(false);
+  const [mobileSidebar, setMobileSidebar] = useState(false);
+  const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({
+    bed: pathname.includes("/bed-"),
+    encounter: pathname.includes("/encounter") || pathname.includes("/problems") || pathname.includes("/observation"),
+    doctor: pathname.includes("/doctor"),
+    location: pathname.includes("/city") || pathname.includes("/state") || pathname.includes("/country"),
+    notifications: pathname.includes("/notification"),
+    logs: pathname.includes("/backups"),
+  });
+  const [showGlobalBooking, setShowGlobalBooking] = useState(false);
+  const [showLangMenu, setShowLangMenu] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+
+  const isAdmin = hasRole(["admin", "demo_admin"]);
+  const isVendor = hasRole("vendor");
+  const isDoctor = hasRole("doctor");
+  const isReceptionist = hasRole("receptionist");
+  const isPharma = hasRole("pharma");
+
+  const dashboardHref = isDoctor
+    ? "/app/doctor-dashboard"
+    : isReceptionist
+    ? "/app/receptionist-dashboard"
+    : isVendor
+    ? "/app/vendor-dashboard"
+    : isPharma
+    ? "/app/pharma-dashboard"
+    : "/app";
+
+  const toggleGroup = (key: string) => {
+    setOpenMenus((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    await refreshAuth();
+    toast.success("Logged out.");
+    router.push("/admin/login");
+  };
+
+  // Exact GenerateMenus.php Sidebar Hierarchy
+  const menuItems: Array<NavGroup & { key: string }> = [
+    { key: "sec_main", section: "MAIN", show: true },
+    { key: "dashboard", title: "Dashboard", href: dashboardHref, icon: "ph ph-squares-four", show: true },
+    {
+      key: "appointments",
+      title: "Appointments",
+      href: "/app/appointments",
+      icon: "ph ph-sliders-horizontal",
+      show: isAdmin || hasPermission("view_clinic_appointment_list") || isDoctor || isReceptionist || isVendor,
+    },
+    {
+      key: "bed",
+      title: "Bed Management",
+      icon: "ph ph-bed",
+      show: isAdmin || isVendor || isReceptionist || isDoctor || isPharma || hasPermission(["view_bed_master", "view_bed_type", "view_allocations", "view_bed_status"]),
+      children: [
+        { title: "Bed Allocation", href: "/app/bed-allocation", icon: "ph ph-bed", show: true },
+        { title: "All Beds", href: "/app/bed-master", icon: "ph ph-bed", show: true },
+        { title: "Bed Type", href: "/app/bed-type", icon: "ph ph-squares-four", show: !isDoctor },
+        { title: "Bed Status", href: "/app/bed-status", icon: "ph ph-calendar-check", show: true },
+      ],
+    },
+    {
+      key: "encounter",
+      title: "Encounter",
+      icon: "ph ph-clock-counter-clockwise",
+      show: isAdmin || isVendor || isDoctor || isReceptionist,
+      children: [
+        { title: "Encounter List", href: "/app/encounter", icon: "ph ph-list-bullets", show: true },
+        { title: "Encounter Template", href: "/app/encounter-template", icon: "ph ph-layout", show: isAdmin || isDoctor },
+        { title: "Problems", href: "/app/problems", icon: "ph ph-warning-diamond", show: isAdmin },
+        { title: "Observations", href: "/app/observation", icon: "ph ph-eye", show: isAdmin },
+      ],
+    },
+
+    // CLINIC CENTER
+    { key: "sec_clinic", section: "CLINIC CENTER", show: !isPharma },
+    {
+      key: "clinics",
+      title: "Clinics",
+      href: "/app/clinics",
+      icon: "ph ph-hospital",
+      show: !isReceptionist && !isPharma && (isAdmin || isVendor || isDoctor),
+    },
+    {
+      key: "categories",
+      title: "Categories",
+      href: "/app/category",
+      icon: "ph ph-list-bullets",
+      show: isAdmin || isVendor,
+    },
+    {
+      key: "services",
+      title: "Services",
+      href: "/app/services",
+      icon: "ph ph-first-aid-kit",
+      show: !isPharma && (isAdmin || isVendor || isDoctor || isReceptionist),
+    },
+    {
+      key: "doctor",
+      title: "Doctor",
+      icon: "ph ph-stethoscope",
+      show: !isDoctor && !isPharma,
+      children: [
+        { title: "Doctors", href: "/app/doctor", icon: "ph ph-stethoscope", show: true },
+        { title: "Doctor Sessions", href: "/app/doctor-session", icon: "ph ph-clock", show: true },
+      ],
+    },
+    {
+      key: "doc_session_self",
+      title: "My Sessions",
+      href: "/app/doctor-session",
+      icon: "ph ph-clock",
+      show: isDoctor,
+    },
+    {
+      key: "specializations",
+      title: "Specializations",
+      href: "/app/specializations",
+      icon: "ph ph-calendar-heart",
+      show: isAdmin,
+    },
+    {
+      key: "reviews",
+      title: "Reviews",
+      href: "/app/doctors-review",
+      icon: "ph ph-star",
+      show: !isPharma && (isAdmin || isVendor || isDoctor),
+    },
+
+    // USERS
+    { key: "sec_user", section: "USER", show: !isPharma },
+    { key: "customers", title: "Patients", href: "/app/customers", icon: "ph ph-users", show: !isPharma },
+    {
+      key: "receptionist",
+      title: "Receptionists",
+      href: "/app/receptionist",
+      icon: "ph ph-user-circle-gear",
+      show: isAdmin || isVendor,
+    },
+    {
+      key: "multivendors",
+      title: "Clinic Admins",
+      href: "/app/multivendors",
+      icon: "ph ph-user-square",
+      show: flags.multiVendor && isAdmin,
+    },
+
+    // PHARMA ADDON
+    { key: "sec_pharma", section: "PHARMA", show: isAdmin || isVendor || isPharma || isReceptionist },
+    {
+      key: "pharma_users",
+      title: "Pharma Staff",
+      href: "/app/pharma",
+      icon: "ph ph-asclepius",
+      show: isAdmin || isVendor || isReceptionist,
+      blurred: !flags.pharmaActive,
+    },
+    {
+      key: "prescriptions",
+      title: "Prescriptions",
+      href: "/app/prescription",
+      icon: "ph ph-notepad",
+      show: (isAdmin || isVendor || isPharma) && flags.pharmaActive,
+    },
+    {
+      key: "medicines",
+      title: "All Medicines",
+      href: "/app/medicine",
+      icon: "ph ph-pill",
+      show: isAdmin || isVendor || isPharma,
+      blurred: !flags.pharmaActive,
+    },
+    {
+      key: "expired_meds",
+      title: "Expired Medicines",
+      href: "/app/expired-medicine",
+      icon: "ph ph-clock-countdown",
+      show: isAdmin || isVendor || isPharma,
+      blurred: !flags.pharmaActive,
+    },
+    {
+      key: "order_medicine",
+      title: "Purchase Orders",
+      href: "/app/order-medicine",
+      icon: "ph ph-shopping-cart",
+      show: isAdmin || isVendor || isPharma,
+      blurred: !flags.pharmaActive,
+    },
+    {
+      key: "suppliers",
+      title: "Suppliers",
+      href: "/app/suppliers",
+      icon: "ph ph-handshake",
+      show: isAdmin || isVendor || isPharma,
+      blurred: !flags.pharmaActive,
+    },
+    {
+      key: "supplier_type",
+      title: "Supplier Types",
+      href: "/app/supplier-type",
+      icon: "ph ph-tag",
+      show: isAdmin,
+      blurred: !flags.pharmaActive,
+    },
+    {
+      key: "med_cat",
+      title: "Medicine Category",
+      href: "/app/medicine-category",
+      icon: "ph ph-list-bullets",
+      show: isAdmin,
+      blurred: !flags.pharmaActive,
+    },
+    {
+      key: "med_form",
+      title: "Medicine Form",
+      href: "/app/medicine-form",
+      icon: "ph ph-syringe",
+      show: isAdmin,
+      blurred: !flags.pharmaActive,
+    },
+
+    // FINANCE
+    { key: "sec_finance", section: "FINANCE", show: isAdmin || isVendor || isPharma || isDoctor },
+    { key: "tax", title: "Taxes", href: "/app/tax", icon: "ph ph-percent", show: isAdmin },
+    {
+      key: "billing",
+      title: "Billing Records",
+      href: isPharma ? "/app/pharma/billing-records" : "/app/billing-record",
+      icon: "ph ph-invoice",
+      show: isAdmin || isVendor || isReceptionist || isPharma,
+    },
+    {
+      key: "doctor_earnings",
+      title: "Doctor Earnings",
+      href: "/app/earnings",
+      icon: "ph ph-currency-dollar",
+      show: isAdmin || isVendor || isDoctor,
+    },
+    {
+      key: "pharma_earnings",
+      title: "Pharma Earnings",
+      href: "/app/earning",
+      icon: "ph ph-credit-card",
+      show: isAdmin && flags.pharmaActive,
+    },
+    {
+      key: "vendor_earnings",
+      title: "Vendor Earnings",
+      href: "/app/vendor-earnings",
+      icon: "ph ph-user-circle-check",
+      show: isAdmin && flags.multiVendor,
+    },
+
+    // REPORTS
+    { key: "sec_reports", section: "REPORTS", show: isAdmin || isVendor || isPharma },
+    {
+      key: "rev_breakdown",
+      title: "Revenue Breakdown",
+      href: "/app/commission-revenue",
+      icon: "ph ph-percent",
+      show: isVendor || isAdmin,
+    },
+    {
+      key: "appt_overview",
+      title: "Appointment Overview",
+      href: "/app/appointment-overview",
+      icon: "ph ph-file-magnifying-glass",
+      show: isAdmin || isVendor,
+    },
+    {
+      key: "clinic_overview",
+      title: "Clinic Overview",
+      href: "/app/clinic-overview",
+      icon: "ph ph-map-pin-plus",
+      show: isAdmin || isVendor,
+    },
+    {
+      key: "req_service",
+      title: "Request Service",
+      href: "/app/requestservices",
+      icon: "ph ph-share",
+      show: flags.multiVendor && (isAdmin || isVendor),
+    },
+    {
+      key: "doc_payout",
+      title: "Doctor Payout",
+      href: "/app/doctor-payout-report",
+      icon: "ph ph-hand-coins",
+      show: isAdmin || isVendor,
+    },
+    {
+      key: "pharma_payout",
+      title: "Pharma Payout",
+      href: "/app/payout/pharma-payout-report",
+      icon: "ph ph-currency-circle-dollar",
+      show: (isAdmin || isPharma) && flags.pharmaActive,
+    },
+    {
+      key: "vendor_payout",
+      title: "Vendor Payout",
+      href: "/app/vendor-payout-report",
+      icon: "ph ph-currency-dollar-simple",
+      show: isAdmin && flags.multiVendor,
+    },
+
+    // SYSTEM
+    { key: "sec_system", section: "SYSTEM", show: isAdmin || isVendor || isDoctor },
+    {
+      key: "sys_svc",
+      title: "System Services",
+      href: "/app/system-service",
+      icon: "ph ph-airplay",
+      show: isAdmin && flags.multiVendor,
+    },
+    { key: "plugins", title: "Plugins", href: "/app/plugins", icon: "ph ph-puzzle-piece", show: isAdmin },
+    { key: "incidence", title: "Incidence Reports", href: "/app/incidence", icon: "ph ph-warning-circle", show: isAdmin },
+    {
+      key: "settings",
+      title: "Settings",
+      href: "/app/settings",
+      icon: "ph ph-gear-six",
+      show: isAdmin || isVendor || isDoctor,
+    },
+    { key: "blog", title: "Blogs", href: "/app/blog", icon: "ph ph-pencil-simple", show: isAdmin },
+    {
+      key: "location",
+      title: "Locations",
+      icon: "ph ph-map-pin-line",
+      show: isAdmin,
+      children: [
+        { title: "Cities", href: "/app/city", icon: "ph ph-city", show: true },
+        { title: "States", href: "/app/state", icon: "ph ph-map-trifold", show: true },
+        { title: "Countries", href: "/app/country", icon: "ph ph-globe-hemisphere-east", show: true },
+      ],
+    },
+    { key: "pages", title: "Pages", href: "/app/pages", icon: "ph ph-note", show: isAdmin },
+    { key: "app_banners", title: "App Banners", href: "/app/app-banners", icon: "ph ph-exam", show: isAdmin },
+    { key: "custom_forms", title: "Custom Forms", href: "/app/settings/customform", icon: "ph ph-table", show: isAdmin },
+    {
+      key: "notifications",
+      title: "Notifications",
+      icon: "ph ph-bell",
+      show: isAdmin || isVendor || isDoctor,
+      children: [
+        { title: "Notification List", href: "/app/notifications", icon: "ph ph-list-bullets", show: true },
+        { title: "Templates", href: "/app/notification-templates", icon: "ph ph-layout", show: isAdmin },
+      ],
+    },
+    {
+      key: "frontend_setting",
+      title: "Frontend Setting",
+      href: "/app/frontend-setting",
+      icon: "ph ph-layout",
+      show: isAdmin,
+    },
+    { key: "faqs", title: "FAQs", href: "/app/faqs", icon: "ph ph-question", show: isAdmin },
+    {
+      key: "logs",
+      title: "Backups & Logs",
+      icon: "ph ph-database",
+      show: isAdmin,
+      children: [
+        { title: "DB Backups", href: "/app/backups", icon: "ph ph-cloud-arrow-down", show: true },
+        { title: "Activity Logs", href: "/app/backups/logs", icon: "ph ph-clock-clockwise", show: true },
+      ],
+    },
+    {
+      key: "access_control",
+      title: "Access Control",
+      href: "/app/permission-role",
+      icon: "ph ph-shield-check",
+      show: hasRole("admin"),
+    },
+  ];
+
+  return (
+    <div className={`backend-wrapper ${sidebarMini ? "sidebar-mini" : ""}`}>
+      {/* Hope UI Left Sidebar */}
+      <aside
+        className={`sidebar sidebar-default sidebar-base navs-rounded-all ${
+          sidebarMini ? "sidebar-mini" : ""
+        } ${mobileSidebar ? "sidebar-open" : ""}`}
+        style={{
+          position: "fixed",
+          top: 0,
+          bottom: 0,
+          left: 0,
+          width: sidebarMini ? 78 : 256,
+          zIndex: 1030,
+          overflowY: "auto",
+          transition: "width 0.2s ease",
+        }}
+      >
+        <div className="sidebar-header d-flex align-items-center justify-content-between px-3 py-3 border-bottom">
+          <Link href={dashboardHref} className="navbar-brand d-flex align-items-center gap-2 m-0">
+            <img
+              src={
+                sidebarMini
+                  ? theme === "dark"
+                    ? branding.dark_mini_logo
+                    : branding.mini_logo
+                  : theme === "dark"
+                  ? branding.dark_logo
+                  : branding.logo
+              }
+              height={34}
+              alt={branding.app_name}
+            />
+          </Link>
+          <button
+            type="button"
+            onClick={() => setSidebarMini((m) => !m)}
+            className="btn btn-sm btn-primary rounded-circle p-1 d-none d-xl-flex align-items-center justify-content-center"
+            style={{ width: 26, height: 26 }}
+            title="Toggle Sidebar"
+          >
+            <i className={`ph ${sidebarMini ? "ph-arrow-right" : "ph-arrow-left"}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileSidebar(false)}
+            className="btn btn-sm btn-light d-xl-none"
+          >
+            <i className="ph ph-x" />
+          </button>
+        </div>
+
+        <div className="sidebar-body pt-2 pb-5 px-2">
+          <ul className="navbar-nav iq-main-menu list-unstyled" id="sidebar-menu">
+            {menuItems
+              .filter((m) => m.show)
+              .map((item) => {
+                if (item.section) {
+                  return sidebarMini ? null : (
+                    <li key={item.key} className="nav-item static-item mt-3 mb-1 px-3">
+                      <span className="default-icon text-uppercase text-muted fw-bold" style={{ fontSize: 11, letterSpacing: "0.06em" }}>
+                        {item.section}
+                      </span>
+                    </li>
+                  );
+                }
+
+                if (item.children) {
+                  const isOpen = Boolean(openMenus[item.key]);
+                  const visibleChildren = item.children.filter((c) => c.show);
+                  if (visibleChildren.length === 0) return null;
+                  return (
+                    <li key={item.key} className="nav-item mb-1">
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(item.key)}
+                        className="nav-link w-100 d-flex align-items-center justify-content-between border-0 bg-transparent text-start px-3 py-2 rounded"
+                      >
+                        <span className="d-flex align-items-center gap-2">
+                          <i className={`${item.icon} fs-5`} />
+                          {!sidebarMini && <span className="item-name">{item.title}</span>}
+                        </span>
+                        {!sidebarMini && (
+                          <i className={`ph ${isOpen ? "ph-caret-down" : "ph-caret-right"} small`} />
+                        )}
+                      </button>
+                      {isOpen && !sidebarMini && (
+                        <ul className="sub-nav list-unstyled ps-4 mt-1">
+                          {visibleChildren.map((ch) => {
+                            const active = pathname === ch.href || pathname.startsWith(`${ch.href}/`);
+                            return (
+                              <li key={ch.href} className="nav-item mb-1">
+                                <Link
+                                  href={ch.href}
+                                  className={`nav-link d-flex align-items-center gap-2 px-3 py-1 rounded ${
+                                    active ? "active bg-primary text-white" : ""
+                                  }`}
+                                >
+                                  <i className={ch.icon} />
+                                  <span className="small">{ch.title}</span>
+                                </Link>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                }
+
+                const active =
+                  item.href === "/app"
+                    ? pathname === "/app" || pathname === "/app/dashboard"
+                    : Boolean(item.href && (pathname === item.href || pathname.startsWith(`${item.href}/`)));
+
+                return (
+                  <li key={item.key} className={`nav-item mb-1 ${item.blurred ? "blurred-menu" : ""}`}>
+                    <Link
+                      href={item.href || "#"}
+                      title={item.blurred ? "Pharma plugin deactivated" : item.title}
+                      className={`nav-link d-flex align-items-center gap-2 px-3 py-2 rounded ${
+                        active ? "active bg-primary text-white" : ""
+                      }`}
+                    >
+                      <i className={`${item.icon} fs-5`} />
+                      {!sidebarMini && <span className="item-name">{item.title}</span>}
+                    </Link>
+                  </li>
+                );
+              })}
+          </ul>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div
+        className="main-content"
+        style={{
+          marginLeft: sidebarMini ? 78 : 256,
+          minHeight: "100vh",
+          display: "flex",
+          flexDirection: "column",
+          transition: "margin-left 0.2s ease",
+        }}
+      >
+        {/* Top Hope UI Navbar */}
+        <nav className="nav navbar navbar-expand-lg navbar-light iq-navbar border-bottom px-4 py-2 sticky-top bg-body">
+          <div className="container-fluid p-0 d-flex align-items-center justify-content-between gap-3">
+            <div className="d-flex align-items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMobileSidebar(true)}
+                className="btn btn-sm btn-primary d-xl-none"
+              >
+                <i className="ph ph-list" />
+              </button>
+
+              {/* Horizontal Quick Links (GenerateHorizontalMenus.php parity) */}
+              <div className="d-none d-lg-flex align-items-center gap-2">
+                <Link href={dashboardHref} className={`btn btn-sm ${pathname === dashboardHref ? "btn-primary" : "btn-light"}`}>
+                  <i className="ph ph-squares-four me-1" /> Dashboard
+                </Link>
+                {!isReceptionist && !isPharma && (
+                  <Link href="/app/clinics" className={`btn btn-sm ${pathname.startsWith("/app/clinics") ? "btn-primary" : "btn-light"}`}>
+                    <i className="ph ph-hospital me-1" /> Clinics
+                  </Link>
+                )}
+                <Link href="/app/appointments" className={`btn btn-sm ${pathname.startsWith("/app/appointments") ? "btn-primary" : "btn-light"}`}>
+                  <i className="ph ph-sliders-horizontal me-1" /> Appointments
+                </Link>
+                <Link href="/app/encounter" className={`btn btn-sm ${pathname.startsWith("/app/encounter") ? "btn-primary" : "btn-light"}`}>
+                  <i className="ph ph-clock-counter-clockwise me-1" /> Encounters
+                </Link>
+              </div>
+            </div>
+
+            <div className="d-flex align-items-center gap-2">
+              {!isPharma && (
+                <button
+                  type="button"
+                  onClick={() => setShowGlobalBooking(true)}
+                  className="btn btn-sm btn-secondary d-flex align-items-center gap-1"
+                >
+                  <i className="ph ph-plus-circle" />
+                  <span className="d-none d-sm-inline">Appointment</span>
+                </button>
+              )}
+
+              <Link href="/" target="_blank" className="btn btn-sm btn-light" title="View Public Site">
+                <i className="ph ph-globe" />
+              </Link>
+
+              <button type="button" onClick={toggleTheme} className="btn btn-sm btn-light" title="Toggle Theme">
+                <i className={`ph ${theme === "dark" ? "ph-sun" : "ph-moon"}`} />
+              </button>
+
+              <Link href="/app/notifications" className="btn btn-sm btn-light position-relative" title="Notifications">
+                <i className="ph ph-bell" />
+                {unreadNotifications > 0 && (
+                  <span className="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style={{ fontSize: 10 }}>
+                    {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                  </span>
+                )}
+              </Link>
+
+              {/* Language Switcher */}
+              <div className="dropdown position-relative">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-light d-flex align-items-center gap-1"
+                  onClick={() => {
+                    setShowLangMenu((o) => !o);
+                    setShowProfileMenu(false);
+                  }}
+                >
+                  <img src={`/flags/${locale}.png`} width={18} alt={locale} />
+                  <span className="d-none d-md-inline">{locale.toUpperCase()}</span>
+                </button>
+                {showLangMenu && (
+                  <div className="dropdown-menu dropdown-menu-end show mt-1">
+                    {(Object.keys(AVAILABLE_LOCALES) as LocaleCode[]).map((loc) => (
+                      <button
+                        key={loc}
+                        type="button"
+                        className="dropdown-item d-flex align-items-center gap-2"
+                        onClick={() => {
+                          setShowLangMenu(false);
+                          setLocale(loc);
+                        }}
+                      >
+                        <img src={AVAILABLE_LOCALES[loc].flag} width={18} alt={loc} />
+                        <span>{AVAILABLE_LOCALES[loc].title}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Profile Menu */}
+              <div className="dropdown position-relative">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-light d-flex align-items-center gap-2"
+                  onClick={() => {
+                    setShowProfileMenu((o) => !o);
+                    setShowLangMenu(false);
+                  }}
+                >
+                  <img
+                    src={user?.profile_image || "/img/avatar/avatar.webp"}
+                    width={28}
+                    height={28}
+                    className="rounded-circle object-fit-cover"
+                    alt="User"
+                  />
+                  <div className="d-none d-md-block text-start lh-1">
+                    <div className="small fw-semibold">{user?.full_name || "Staff"}</div>
+                    <small className="text-muted text-capitalize" style={{ fontSize: 11 }}>
+                      {user?.roles[0] || user?.user_type || ""}
+                    </small>
+                  </div>
+                </button>
+                {showProfileMenu && (
+                  <div className="dropdown-menu dropdown-menu-end show mt-1">
+                    <Link href="/app/my-profile" onClick={() => setShowProfileMenu(false)} className="dropdown-item">
+                      <i className="ph ph-user me-2" /> My Profile
+                    </Link>
+                    {(isAdmin || isVendor || isDoctor) && (
+                      <Link href="/app/settings" onClick={() => setShowProfileMenu(false)} className="dropdown-item">
+                        <i className="ph ph-gear-six me-2" /> Settings
+                      </Link>
+                    )}
+                    <div className="dropdown-divider" />
+                    <button type="button" onClick={handleLogout} className="dropdown-item text-danger">
+                      <i className="ph ph-sign-out me-2" /> Logout
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </nav>
+
+        <div className="container-fluid content-inner py-4 flex-grow-1" id="page_layout">
+          {children}
+        </div>
+
+        <footer className="footer border-top py-3 px-4 bg-body mt-auto">
+          <div className="d-flex justify-content-between align-items-center small text-muted">
+            <span>© {new Date().getFullYear()} {branding.app_name}. All Rights Reserved.</span>
+            <span>MedicsOnline Clinic Management System v1.9.1</span>
+          </div>
+        </footer>
+      </div>
+
+      {/* Global "+ Appointment" Slide-Over Booking Drawer */}
+      <GlobalBookingOffcanvas
+        open={showGlobalBooking}
+        onClose={() => setShowGlobalBooking(false)}
+      />
+    </div>
+  );
+}

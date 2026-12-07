@@ -1,0 +1,199 @@
+import { NextRequest, NextResponse } from "next/server";
+import { connectDB } from "@/lib/db";
+import { getSessionUser } from "@/lib/auth";
+import { calculateExclusiveTaxes, recordPharmaEncounterCommissions } from "@/lib/pricing";
+import { getPrimaryCurrency } from "@/lib/settings";
+import {
+  PatientEncounter,
+  EncounterPrescription,
+  EncounterPrescriptionBillingDetail,
+  Medicine,
+  StockLog,
+  User,
+  Clinic,
+  createWithAutoId,
+} from "@/models";
+
+export async function GET(request: NextRequest) {
+  const session = await getSessionUser();
+  if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+
+  await connectDB();
+  const search = (request.nextUrl.searchParams.get("search") || "").trim().toLowerCase();
+
+  const [prescriptions, billingDetails, currency, medicines] = await Promise.all([
+    EncounterPrescription.find({ deleted_at: null }).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
+    EncounterPrescriptionBillingDetail.find({}).lean<Array<Record<string, unknown>>>(),
+    getPrimaryCurrency(),
+    Medicine.find({ deleted_at: null }).sort({ name: 1 }).lean<Array<Record<string, unknown>>>(),
+  ]);
+
+  const encounterIds = Array.from(new Set(prescriptions.map((p) => Number(p.encounter_id)).filter(Boolean)));
+  const encounters = encounterIds.length
+    ? await PatientEncounter.find({ id: { $in: encounterIds }, deleted_at: null })
+        .sort({ id: -1 })
+        .lean<Array<Record<string, unknown>>>()
+    : [];
+
+  const userIds = Array.from(
+    new Set(encounters.flatMap((e) => [Number(e.user_id || 0), Number(e.doctor_id || 0)]).filter(Boolean))
+  );
+  const clinicIds = Array.from(new Set(encounters.map((e) => Number(e.clinic_id || 0)).filter(Boolean)));
+
+  const [users, clinics] = await Promise.all([
+    userIds.length ? User.find({ id: { $in: userIds } }).lean<Array<Record<string, unknown>>>() : [],
+    clinicIds.length ? Clinic.find({ id: { $in: clinicIds } }).lean<Array<Record<string, unknown>>>() : [],
+  ]);
+
+  const userMap = new Map(users.map((u) => [Number(u.id), `${u.first_name || ""} ${u.last_name || ""}`.trim()]));
+  const clinicMap = new Map(clinics.map((c) => [Number(c.id), String(c.name || "")]));
+  const billMap = new Map(billingDetails.map((b) => [Number(b.encounter_id), b]));
+
+  let rows = encounters.map((enc) => {
+    const eid = Number(enc.id);
+    const items = prescriptions.filter((p) => Number(p.encounter_id) === eid);
+    const bill = billMap.get(eid);
+    const subtotal = items.reduce((s, i) => s + Number(i.total_amount || 0), 0);
+    return {
+      encounter_id: eid,
+      encounter_date: enc.encounter_date,
+      patient_id: Number(enc.user_id),
+      patient_name: userMap.get(Number(enc.user_id)) || `Patient #${enc.user_id}`,
+      doctor_id: Number(enc.doctor_id),
+      doctor_name: userMap.get(Number(enc.doctor_id)) || `Doctor #${enc.doctor_id}`,
+      clinic_name: clinicMap.get(Number(enc.clinic_id)) || `Clinic #${enc.clinic_id}`,
+      prescription_status: Number(enc.prescription_status ?? 0),
+      prescription_payment_status: Number(bill?.payment_status ?? enc.prescription_payment_status ?? 0),
+      subtotal,
+      exclusive_tax_amount: Number(bill?.exclusive_tax_amount || 0),
+      total_amount: Number(bill?.total_amount || subtotal),
+      items,
+    };
+  });
+
+  if (search) {
+    rows = rows.filter(
+      (r) =>
+        r.patient_name.toLowerCase().includes(search) ||
+        r.doctor_name.toLowerCase().includes(search) ||
+        String(r.encounter_id).includes(search)
+    );
+  }
+
+  return NextResponse.json({
+    status: true,
+    currency,
+    data: rows,
+    medicines: medicines.map((m) => ({
+      id: Number(m.id),
+      name: String(m.name),
+      quntity: Number(m.quntity || 0),
+      selling_price: Number(m.selling_price || 0),
+    })),
+  });
+}
+
+export async function POST(request: NextRequest) {
+  const session = await getSessionUser();
+  if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+
+  await connectDB();
+  const body = await request.json();
+  const action = String(body.action || "");
+  const encounterId = Number(body.encounter_id || 0);
+
+  if (action === "update_status") {
+    const prescriptionStatus = Number(body.prescription_status ?? 1);
+    const paymentStatus = Number(body.payment_status ?? 1);
+
+    await PatientEncounter.updateOne(
+      { id: encounterId },
+      {
+        $set: {
+          prescription_status: prescriptionStatus,
+          prescription_payment_status: paymentStatus,
+          updated_at: new Date(),
+        },
+      }
+    );
+
+    const items = await EncounterPrescription.find({ encounter_id: encounterId, deleted_at: null }).lean<
+      Array<Record<string, unknown>>
+    >();
+    const subtotal = items.reduce((s, i) => s + Number(i.total_amount || 0), 0);
+    const exc = await calculateExclusiveTaxes(subtotal, "pharma");
+    const total = Math.round((subtotal + exc.total_exclusive_tax) * 100) / 100;
+
+    const existing = await EncounterPrescriptionBillingDetail.findOne({ encounter_id: encounterId }).lean<{
+      id: number;
+    }>();
+    if (existing) {
+      await EncounterPrescriptionBillingDetail.updateOne(
+        { id: existing.id },
+        {
+          $set: {
+            payment_status: paymentStatus,
+            exclusive_tax_amount: exc.total_exclusive_tax,
+            total_amount: total,
+            updated_at: new Date(),
+          },
+        }
+      );
+    } else {
+      await createWithAutoId(EncounterPrescriptionBillingDetail, "encounter_prescription_billing_details", {
+        encounter_id: encounterId,
+        exclusive_tax: JSON.stringify(exc.taxes),
+        exclusive_tax_amount: exc.total_exclusive_tax,
+        total_amount: total,
+        payment_status: paymentStatus,
+        created_by: session.id,
+      });
+    }
+
+    if (paymentStatus === 1) {
+      await recordPharmaEncounterCommissions(encounterId, session.roles.includes("pharma") ? session.id : null);
+    }
+
+    return NextResponse.json({ status: true, message: "Prescription fulfillment updated." });
+  }
+
+  if (action === "add_extra_medicine") {
+    const medId = Number(body.medicine_id || 0);
+    const qty = Math.max(1, Number(body.quantity || 1));
+    const med = await Medicine.findOne({ id: medId, deleted_at: null }).lean<Record<string, unknown>>();
+    if (!med) return NextResponse.json({ status: false, message: "Medicine not found." }, { status: 404 });
+    if (Number(med.quntity || 0) < qty) {
+      return NextResponse.json({ status: false, message: "Insufficient stock." }, { status: 422 });
+    }
+
+    const enc = await PatientEncounter.findOne({ id: encounterId }).lean<Record<string, unknown>>();
+    if (!enc) return NextResponse.json({ status: false, message: "Encounter not found." }, { status: 404 });
+
+    const price = Number(med.selling_price || 0);
+    await Medicine.updateOne({ id: medId }, { $inc: { quntity: -qty } });
+    await createWithAutoId(StockLog, "stock_logs", {
+      medicine_id: medId,
+      quantity: -qty,
+      action: "dispensed",
+      note: `Added by pharmacy for Encounter #${encounterId}`,
+      created_by: session.id,
+    });
+    await createWithAutoId(EncounterPrescription, "encounter_prescription", {
+      encounter_id: encounterId,
+      user_id: Number(enc.user_id),
+      medicine_id: medId,
+      name: String(med.name),
+      frequency: String(body.frequency || "1-0-1"),
+      duration: String(body.duration || "5"),
+      quantity: qty,
+      medicine_price: price,
+      total_amount: Math.round(price * qty * 100) / 100,
+      instruction: String(body.instruction || "Dispensed by pharmacy"),
+      created_by: session.id,
+    });
+
+    return NextResponse.json({ status: true, message: "Extra medicine added & stock deducted." });
+  }
+
+  return NextResponse.json({ status: false, message: "Unknown action" }, { status: 400 });
+}

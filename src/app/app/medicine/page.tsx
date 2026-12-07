@@ -1,0 +1,81 @@
+"use client";
+
+import React from "react";
+import { toast } from "sonner";
+import Swal from "sweetalert2";
+import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+
+export default function MedicinesPage() {
+  return (
+    <KiviCrudModule
+      resource="medicines"
+      title="All Medicines"
+      subtitle="Pharmacy inventory, batch tracking, purchase/selling pricing & stock replenishment"
+      columns={[
+        { key: "id", label: "ID" },
+        { key: "name", label: "Medicine Name", render: (r) => <strong>{String(r.name)}</strong> },
+        { key: "dosage", label: "Dosage" },
+        { key: "batch_no", label: "Batch #" },
+        {
+          key: "quntity",
+          label: "Stock",
+          render: (r) => {
+            const q = Number(r.quntity || 0);
+            const low = Number(r.re_order_level || 10);
+            return (
+              <span className={`badge ${q <= low ? "bg-danger-subtle text-danger" : "bg-success-subtle text-success"}`}>
+                {q} units
+              </span>
+            );
+          },
+        },
+        { key: "purchase_price", label: "Purchase", render: (r) => `$${Number(r.purchase_price || 0).toFixed(2)}` },
+        { key: "selling_price", label: "Selling", render: (r) => `$${Number(r.selling_price || 0).toFixed(2)}` },
+        { key: "expiry_date", label: "Expiry" },
+      ]}
+      fields={[
+        { name: "name", label: "Medicine Name", required: true, col: "col-md-6" },
+        { name: "dosage", label: "Dosage (e.g. 500mg)", col: "col-md-6" },
+        { name: "category", label: "Category", type: "select", optionsResource: "medicine-categories", col: "col-md-6" },
+        { name: "form", label: "Medicine Form", type: "select", optionsResource: "medicine-forms", col: "col-md-6" },
+        { name: "manufacturer", label: "Manufacturer", type: "select", optionsResource: "manufacturers", col: "col-md-6" },
+        { name: "supplier", label: "Supplier", type: "select", optionsResource: "suppliers", optionLabelKey: "first_name", col: "col-md-6" },
+        { name: "batch_no", label: "Batch Number", col: "col-md-4" },
+        { name: "quntity", label: "Quantity", type: "number", required: true, defaultValue: 50, col: "col-md-4" },
+        { name: "re_order_level", label: "Low Stock Alert Level", type: "number", defaultValue: 10, col: "col-md-4" },
+        { name: "purchase_price", label: "Purchase Price", type: "number", required: true, col: "col-md-4" },
+        { name: "selling_price", label: "Selling Price", type: "number", required: true, col: "col-md-4" },
+        { name: "expiry_date", label: "Expiry Date", type: "date", required: true, col: "col-md-4" },
+        { name: "note", label: "Notes / Storage Instructions", type: "textarea", col: "col-12" },
+      ]}
+      extraActions={[
+        {
+          label: "Add Stock",
+          icon: "ph ph-plus-circle",
+          className: "btn-outline-success",
+          onClick: async (row, reload) => {
+            const res = await Swal.fire({
+              title: `Add Stock: ${row.name}`,
+              input: "number",
+              inputLabel: "Quantity to add",
+              inputValue: 20,
+              showCancelButton: true,
+              confirmButtonColor: "#5670CC",
+            });
+            if (!res.isConfirmed || !res.value) return;
+            const r = await fetch("/api/backend/crud/medicines", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ _action: "add_stock", id: row.id, quantity: Number(res.value) }),
+            });
+            const d = await r.json();
+            if (d.status) {
+              toast.success(d.message);
+              reload();
+            }
+          },
+        },
+      ]}
+    />
+  );
+}

@@ -1,0 +1,614 @@
+import { connectDB } from "@/lib/db";
+import { getSetting, isMultiVendor } from "@/lib/settings";
+import {
+  ClinicsService,
+  DoctorServiceMapping,
+  Tax,
+  Clinic,
+  Doctor,
+  DoctorSession,
+  Holiday,
+  DoctorHoliday,
+  Appointment,
+  Commission,
+  EmployeeCommission,
+  CommissionEarning,
+  User,
+  EncounterPrescription,
+  Medicine,
+  createWithAutoId,
+} from "@/models";
+
+export interface TaxItemBreakdown {
+  title: string;
+  type: "percent" | "fixed" | string;
+  value: number;
+  amount: number;
+  tax_scope: string;
+}
+
+export interface ServicePricingResult {
+  service_price: number;
+  doctor_price_with_inclusive: number;
+  service_amount: number;
+  total_amount: number;
+  duration: number;
+  discount_type: string | null;
+  discount_value: number;
+  discount_amount: number;
+  service_name: string;
+  is_inclusive_tax: number;
+  total_inclusive_tax: number;
+  inclusive_tax_data: TaxItemBreakdown[];
+  total_exclusive_tax: number;
+  exclusive_tax_data: TaxItemBreakdown[];
+  is_enable_advance_payment: number;
+  advance_payment_percentage: number;
+  advance_payable_amount: number;
+}
+
+function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+export function calculateInclusiveTax(
+  baseAmount: number,
+  inclusiveTaxRaw: unknown
+): { taxes: TaxItemBreakdown[]; total_inclusive_tax: number } {
+  if (!inclusiveTaxRaw) return { taxes: [], total_inclusive_tax: 0 };
+  let parsed: Array<Record<string, unknown>> = [];
+  if (typeof inclusiveTaxRaw === "string") {
+    try {
+      const tmp = JSON.parse(inclusiveTaxRaw);
+      if (Array.isArray(tmp)) parsed = tmp;
+    } catch {
+      return { taxes: [], total_inclusive_tax: 0 };
+    }
+  } else if (Array.isArray(inclusiveTaxRaw)) {
+    parsed = inclusiveTaxRaw as Array<Record<string, unknown>>;
+  }
+
+  let total = 0;
+  const taxes: TaxItemBreakdown[] = [];
+  for (const t of parsed) {
+    if (t.status !== undefined && Number(t.status) !== 1) continue;
+    const val = Number(t.value || 0);
+    const type = String(t.type || "percent");
+    const amt = type === "percent" ? (baseAmount * val) / 100 : val;
+    if (amt > 0) {
+      total += amt;
+      taxes.push({
+        title: String(t.title || "Tax"),
+        type,
+        value: val,
+        amount: round2(amt),
+        tax_scope: String(t.tax_scope || t.tax_type || "inclusive"),
+      });
+    }
+  }
+  return { taxes, total_inclusive_tax: round2(total) };
+}
+
+export async function calculateExclusiveTaxes(
+  subtotal: number,
+  moduleType: "services" | "pharma" = "services"
+): Promise<{ taxes: TaxItemBreakdown[]; total_exclusive_tax: number }> {
+  await connectDB();
+  if (subtotal <= 0) return { taxes: [], total_exclusive_tax: 0 };
+  const taxDocs = await Tax.find({
+    status: 1,
+    deleted_at: null,
+    tax_type: "exclusive",
+    $or: [{ module_type: null }, { module_type: "" }, { module_type: moduleType }],
+  }).lean<Array<Record<string, unknown>>>();
+
+  let total = 0;
+  const taxes: TaxItemBreakdown[] = [];
+  for (const t of taxDocs) {
+    const val = Number(t.value || 0);
+    const type = String(t.type || "percent");
+    const amt = type === "percent" ? (subtotal * val) / 100 : val;
+    total += amt;
+    taxes.push({
+      title: String(t.title || "Tax"),
+      type,
+      value: val,
+      amount: round2(amt),
+      tax_scope: String(t.tax_type || "exclusive"),
+    });
+  }
+  return { taxes, total_exclusive_tax: round2(total) };
+}
+
+/**
+ * Exact KiviCare AppointmentTrait::getServiceAmount calculation flow:
+ * Base Price -> + Inclusive Tax -> - Discount -> + Exclusive Tax -> Advance %
+ */
+export async function calculateServicePricing(
+  serviceId: number,
+  doctorUserId?: number | null,
+  clinicId?: number | null
+): Promise<ServicePricingResult> {
+  await connectDB();
+  const service = await ClinicsService.findOne({ id: serviceId, deleted_at: null }).lean<Record<string, unknown>>();
+  if (!service) {
+    return {
+      service_price: 0,
+      doctor_price_with_inclusive: 0,
+      service_amount: 0,
+      total_amount: 0,
+      duration: 30,
+      discount_type: null,
+      discount_value: 0,
+      discount_amount: 0,
+      service_name: "",
+      is_inclusive_tax: 0,
+      total_inclusive_tax: 0,
+      inclusive_tax_data: [],
+      total_exclusive_tax: 0,
+      exclusive_tax_data: [],
+      is_enable_advance_payment: 0,
+      advance_payment_percentage: 0,
+      advance_payable_amount: 0,
+    };
+  }
+
+  let baseCharges = Number(service.charges || 0);
+  if (doctorUserId) {
+    const mapQuery: Record<string, unknown> = {
+      service_id: serviceId,
+      doctor_id: doctorUserId,
+      deleted_at: null,
+    };
+    if (clinicId) mapQuery.clinic_id = clinicId;
+    const mapping = await DoctorServiceMapping.findOne(mapQuery).lean<{ charges?: number }>();
+    if (mapping && mapping.charges !== undefined && mapping.charges !== null) {
+      baseCharges = Number(mapping.charges);
+    }
+  }
+
+  // Step 1: Inclusive Tax on base charges
+  let amount = baseCharges;
+  let totalInclusive = 0;
+  let inclusiveTaxes: TaxItemBreakdown[] = [];
+  if (Number(service.is_inclusive_tax) === 1) {
+    const inc = calculateInclusiveTax(baseCharges, service.inclusive_tax);
+    totalInclusive = inc.total_inclusive_tax;
+    inclusiveTaxes = inc.taxes;
+    amount = round2(amount + totalInclusive);
+  }
+  const doctorPriceWithInclusive = amount;
+
+  // Step 2: Discount on (Base + Inclusive Tax)
+  let discountAmount = 0;
+  const discountType = service.discount_type ? String(service.discount_type) : null;
+  const discountValue = Number(service.discount_value || 0);
+  if (Number(service.discount) === 1 && discountValue > 0) {
+    discountAmount =
+      discountType === "percentage"
+        ? round2((amount * discountValue) / 100)
+        : round2(discountValue);
+    amount = Math.max(0, round2(amount - discountAmount));
+  }
+
+  // Step 3: Exclusive Tax on subtotal after discount
+  const exc = await calculateExclusiveTaxes(amount, "services");
+  const totalAmount = round2(amount + exc.total_exclusive_tax);
+
+  // Step 4: Advance payment percentage
+  const isAdvanceEnabled = Number(service.is_enable_advance_payment || 0);
+  const advancePct = Number(service.advance_payment_amount || 0);
+  const advancePayable = isAdvanceEnabled === 1 ? round2((totalAmount * advancePct) / 100) : 0;
+
+  return {
+    service_price: round2(baseCharges),
+    doctor_price_with_inclusive: doctorPriceWithInclusive,
+    service_amount: amount,
+    total_amount: totalAmount,
+    duration: Number(service.duration_min || 30),
+    discount_type: discountType,
+    discount_value: discountValue,
+    discount_amount: discountAmount,
+    service_name: String(service.name || ""),
+    is_inclusive_tax: Number(service.is_inclusive_tax || 0),
+    total_inclusive_tax: totalInclusive,
+    inclusive_tax_data: inclusiveTaxes,
+    total_exclusive_tax: exc.total_exclusive_tax,
+    exclusive_tax_data: exc.taxes,
+    is_enable_advance_payment: isAdvanceEnabled,
+    advance_payment_percentage: advancePct,
+    advance_payable_amount: advancePayable,
+  };
+}
+
+/**
+ * Exact KiviCare slot generator honoring DoctorSession, Breaks, Clinic Holidays,
+ * Doctor Holidays, and existing non-cancelled Appointments.
+ */
+function parseTimeToMinutes(t: string): number {
+  const parts = String(t || "00:00").trim().split(":");
+  return Number(parts[0] || 0) * 60 + Number(parts[1] || 0);
+}
+
+function minutesToHHMM(mins: number): string {
+  const h = Math.floor(mins / 60) % 24;
+  const m = mins % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export function formatTimeDisplay(hhmm: string, format = "h:i A"): string {
+  const [hStr, mStr] = hhmm.split(":");
+  const h = Number(hStr || 0);
+  const m = Number(mStr || 0);
+  if (format.includes("H")) {
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${period}`;
+}
+
+export async function generateAvailableTimeSlots(opts: {
+  appointmentDate: string; // YYYY-MM-DD
+  clinicId: number;
+  doctorId: number; // Accepts either Doctor.id or User.id (doctor_id)
+  serviceId?: number | null;
+}): Promise<{ rawSlots: string[]; formattedSlots: string[] }> {
+  await connectDB();
+
+  // Resolve doctor user_id
+  let doctorUserId = opts.doctorId;
+  const docRecord = await Doctor.findOne({
+    $or: [{ id: opts.doctorId }, { doctor_id: opts.doctorId }],
+    deleted_at: null,
+  }).lean<{ doctor_id?: number }>();
+  if (docRecord?.doctor_id) {
+    doctorUserId = Number(docRecord.doctor_id);
+  }
+
+  let slotDuration = 15;
+  if (opts.serviceId) {
+    const svc = await ClinicsService.findOne({ id: opts.serviceId }).lean<{ time_slot?: string; duration_min?: number }>();
+    if (svc?.time_slot && svc.time_slot !== "clinic_slot" && Number(svc.time_slot) > 0) {
+      slotDuration = Number(svc.time_slot);
+    } else {
+      const clinic = await Clinic.findOne({ id: opts.clinicId }).lean<{ time_slot?: number }>();
+      slotDuration = Number(clinic?.time_slot || svc?.duration_min || 15);
+    }
+  } else {
+    const clinic = await Clinic.findOne({ id: opts.clinicId }).lean<{ time_slot?: number }>();
+    slotDuration = Number(clinic?.time_slot || 15);
+  }
+  if (slotDuration <= 0) slotDuration = 15;
+
+  const dateObj = new Date(`${opts.appointmentDate}T12:00:00Z`);
+  if (isNaN(dateObj.getTime())) return { rawSlots: [], formattedSlots: [] };
+
+  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const dayName = days[dateObj.getUTCDay()];
+
+  const session = await DoctorSession.findOne({
+    clinic_id: opts.clinicId,
+    doctor_id: doctorUserId,
+    day: new RegExp(`^${dayName}$`, "i"),
+    deleted_at: null,
+  }).lean<Record<string, unknown>>();
+
+  if (!session || Number(session.is_holiday) === 1) {
+    return { rawSlots: [], formattedSlots: [] };
+  }
+
+  const startMin = parseTimeToMinutes(String(session.start_time || "09:00"));
+  const endMin = parseTimeToMinutes(String(session.end_time || "18:00"));
+
+  let breaks: Array<{ start_break: string; end_break: string }> = [];
+  if (typeof session.breaks === "string") {
+    try {
+      const parsed = JSON.parse(session.breaks);
+      if (Array.isArray(parsed)) breaks = parsed;
+    } catch {
+      breaks = [];
+    }
+  } else if (Array.isArray(session.breaks)) {
+    breaks = session.breaks as Array<{ start_break: string; end_break: string }>;
+  }
+
+  let candidateMinutes: number[] = [];
+  for (let cur = startMin; cur < endMin; cur += slotDuration) {
+    const inBreak = breaks.some((b) => {
+      const bs = parseTimeToMinutes(b.start_break);
+      const be = parseTimeToMinutes(b.end_break);
+      return cur >= bs && cur < be;
+    });
+    if (!inBreak) candidateMinutes.push(cur);
+  }
+
+  // Filter clinic holiday
+  const clinicHoliday = await Holiday.findOne({
+    clinic_id: opts.clinicId,
+    date: opts.appointmentDate,
+  }).lean<{ start_time?: string; end_time?: string }>();
+  if (clinicHoliday) {
+    const hs = parseTimeToMinutes(clinicHoliday.start_time || "00:00");
+    const he = parseTimeToMinutes(clinicHoliday.end_time || "23:59");
+    candidateMinutes = candidateMinutes.filter((m) => !(m >= hs && m <= he));
+  }
+
+  // Filter doctor holiday
+  const doctorHoliday = await DoctorHoliday.findOne({
+    doctor_id: doctorUserId,
+    date: opts.appointmentDate,
+  }).lean<{ start_time?: string; end_time?: string }>();
+  if (doctorHoliday) {
+    const hs = parseTimeToMinutes(doctorHoliday.start_time || "00:00");
+    const he = parseTimeToMinutes(doctorHoliday.end_time || "23:59");
+    candidateMinutes = candidateMinutes.filter((m) => !(m >= hs && m <= he));
+  }
+
+  // Filter already booked slots for this doctor on appointmentDate
+  const existingAppts = await Appointment.find({
+    appointment_date: opts.appointmentDate,
+    doctor_id: doctorUserId,
+    status: { $ne: "cancelled" },
+    deleted_at: null,
+  }).lean<Array<{ appointment_time?: string; duration?: number }>>();
+
+  const blockedRanges = existingAppts.map((a) => {
+    const s = parseTimeToMinutes(String(a.appointment_time || "00:00"));
+    const dur = Number(a.duration || slotDuration);
+    return [s, s + dur] as const;
+  });
+
+  candidateMinutes = candidateMinutes.filter(
+    (m) => !blockedRanges.some(([bs, be]) => m >= bs && m < be)
+  );
+
+  // Filter past slots if appointmentDate === today
+  const todayStr = new Date().toISOString().slice(0, 10);
+  if (opts.appointmentDate === todayStr) {
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    candidateMinutes = candidateMinutes.filter((m) => m > nowMin);
+  }
+
+  const timeFormat = await getSetting("time_formate", "g:i A");
+  const rawSlots = candidateMinutes.map(minutesToHHMM);
+  const formattedSlots = rawSlots.map((s) => formatTimeDisplay(s, timeFormat));
+
+  return { rawSlots, formattedSlots };
+}
+
+/**
+ * Exact KiviCare Cancellation Charge calculator
+ */
+export async function calculateCancellationCharge(
+  appointmentTotal: number,
+  startDateTime: string | Date
+): Promise<{ chargeAmount: number; chargeType: string; chargeValue: number; refundAmount: number }> {
+  const isEnabled = (await getSetting("is_cancellation_charge", "0")) === "1";
+  if (!isEnabled) {
+    return { chargeAmount: 0, chargeType: "percentage", chargeValue: 0, refundAmount: round2(appointmentTotal) };
+  }
+
+  const chargeType = await getSetting("cancellation_type", "percentage");
+  const chargeValue = Number(await getSetting("cancellation_charge", "0"));
+  const chargeHours = Number(await getSetting("cancellation_charge_hours", "0"));
+
+  const startMs = new Date(startDateTime).getTime();
+  const hoursUntil = (startMs - Date.now()) / (1000 * 60 * 60);
+
+  if (chargeHours > 0 && hoursUntil > chargeHours) {
+    return { chargeAmount: 0, chargeType, chargeValue: 0, refundAmount: round2(appointmentTotal) };
+  }
+
+  const chargeAmount =
+    chargeType === "percentage"
+      ? round2((appointmentTotal * chargeValue) / 100)
+      : round2(Math.min(appointmentTotal, chargeValue));
+
+  return {
+    chargeAmount,
+    chargeType,
+    chargeValue,
+    refundAmount: Math.max(0, round2(appointmentTotal - chargeAmount)),
+  };
+}
+
+/**
+ * Exact CommissionCalculationService parity for Appointments & Billing Records
+ */
+export async function recordAppointmentCommissions(opts: {
+  appointmentId: number;
+  doctorId: number;
+  clinicId: number;
+  finalTotalAmount: number;
+  bedCharges?: number;
+  exclusiveTaxAmount?: number;
+  paymentStatus: number; // 1 = paid -> 'unpaid' commission; 0 -> 'pending'
+}): Promise<void> {
+  await connectDB();
+  const status = opts.paymentStatus === 1 ? "unpaid" : "pending";
+  const baseServiceRevenue = Math.max(
+    0,
+    round2(opts.finalTotalAmount - (opts.bedCharges || 0) - (opts.exclusiveTaxAmount || 0))
+  );
+
+  // Clear previous un-paid auto commission records for this appointment so re-calculation is idempotent
+  await CommissionEarning.deleteMany({
+    commissionable_id: opts.appointmentId,
+    commissionable_type: "Modules\\Appointment\\Models\\Appointment",
+    commission_status: { $ne: "paid" },
+  });
+
+  // 1. Doctor commission
+  let doctorCommissionAmt = 0;
+  const empCommRows = await EmployeeCommission.find({
+    employee_id: opts.doctorId,
+    deleted_at: null,
+  }).lean<Array<{ commission_id: number }>>();
+  const empCommIds = empCommRows.map((e) => Number(e.commission_id));
+  const docCommissions = empCommIds.length
+    ? await Commission.find({ id: { $in: empCommIds }, status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+    : await Commission.find({ type: "doctor_commission", status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>();
+
+  for (const c of docCommissions) {
+    const val = Number(c.commission_value || 0);
+    doctorCommissionAmt +=
+      c.commission_type === "fixed" ? val : (val * baseServiceRevenue) / 100;
+  }
+  doctorCommissionAmt = round2(doctorCommissionAmt);
+
+  if (opts.doctorId && doctorCommissionAmt > 0) {
+    await createWithAutoId(CommissionEarning, "commission_earnings", {
+      employee_id: opts.doctorId,
+      commissionable_id: opts.appointmentId,
+      commissionable_type: "Modules\\Appointment\\Models\\Appointment",
+      commission_amount: doctorCommissionAmt,
+      commission_status: status,
+      commissions: JSON.stringify(docCommissions),
+      user_type: "doctor",
+    });
+  }
+
+  // 2. Identify clinic vendor & admin
+  const clinic = await Clinic.findOne({ id: opts.clinicId }).lean<{ vendor_id?: number }>();
+  const vendor = clinic?.vendor_id
+    ? await User.findOne({ id: clinic.vendor_id, user_type: "vendor" }).lean<{ id: number }>()
+    : null;
+  const adminUser = await User.findOne({
+    user_type: { $in: ["admin", "demo_admin"] },
+  })
+    .sort({ id: 1 })
+    .lean<{ id: number }>();
+  const adminId = adminUser?.id || 1;
+  const multiVendorOn = await isMultiVendor();
+
+  if (multiVendorOn && vendor) {
+    const adminComms = await Commission.find({
+      type: "admin_fees",
+      status: 1,
+      deleted_at: null,
+    }).lean<Array<Record<string, unknown>>>();
+
+    let adminFee = 0;
+    for (const c of adminComms) {
+      const val = Number(c.commission_value || 0);
+      adminFee += c.commission_type === "fixed" ? val : (val * baseServiceRevenue) / 100;
+    }
+    adminFee = round2(adminFee);
+
+    await createWithAutoId(CommissionEarning, "commission_earnings", {
+      employee_id: adminId,
+      commissionable_id: opts.appointmentId,
+      commissionable_type: "Modules\\Appointment\\Models\\Appointment",
+      commission_amount: adminFee,
+      commission_status: status,
+      commissions: JSON.stringify(adminComms),
+      user_type: "admin",
+    });
+
+    const vendorShare = Math.max(0, round2(baseServiceRevenue - doctorCommissionAmt - adminFee));
+    await createWithAutoId(CommissionEarning, "commission_earnings", {
+      employee_id: vendor.id,
+      commissionable_id: opts.appointmentId,
+      commissionable_type: "Modules\\Appointment\\Models\\Appointment",
+      commission_amount: vendorShare,
+      commission_status: status,
+      commissions: JSON.stringify({ note: "Remaining Profit/Revenue" }),
+      user_type: "vendor",
+    });
+  } else {
+    const adminShare = Math.max(0, round2(baseServiceRevenue - doctorCommissionAmt));
+    await createWithAutoId(CommissionEarning, "commission_earnings", {
+      employee_id: adminId,
+      commissionable_id: opts.appointmentId,
+      commissionable_type: "Modules\\Appointment\\Models\\Appointment",
+      commission_amount: adminShare,
+      commission_status: status,
+      commissions: JSON.stringify({ note: "Remaining Profit/Revenue" }),
+      user_type: "admin",
+    });
+  }
+}
+
+/**
+ * Exact Profit-Based Pharma Commission distribution
+ */
+export async function recordPharmaEncounterCommissions(
+  encounterId: number,
+  pharmaUserId?: number | null
+): Promise<void> {
+  await connectDB();
+  const prescriptions = await EncounterPrescription.find({
+    encounter_id: encounterId,
+    deleted_at: null,
+  }).lean<Array<Record<string, unknown>>>();
+
+  let totalProfit = 0;
+  for (const p of prescriptions) {
+    if (!p.medicine_id) continue;
+    const med = await Medicine.findOne({ id: p.medicine_id }).lean<{
+      selling_price?: number;
+      purchase_price?: number;
+    }>();
+    if (!med) continue;
+    const profitPerUnit = Number(med.selling_price || 0) - Number(med.purchase_price || 0);
+    totalProfit += profitPerUnit * Number(p.quantity || 1);
+  }
+  totalProfit = round2(Math.max(0, totalProfit));
+  if (totalProfit <= 0) return;
+
+  await CommissionEarning.deleteMany({
+    commissionable_id: encounterId,
+    commissionable_type: "Modules\\Appointment\\Models\\PatientEncounter",
+    commission_status: { $ne: "paid" },
+  });
+
+  let pharmaAmt = 0;
+  if (pharmaUserId) {
+    const empIds = (
+      await EmployeeCommission.find({ employee_id: pharmaUserId }).lean<Array<{ commission_id: number }>>()
+    ).map((r) => Number(r.commission_id));
+
+    const pharmaComms = await Commission.find({
+      type: "pharma_commission",
+      status: 1,
+      deleted_at: null,
+      ...(empIds.length ? { id: { $in: empIds } } : {}),
+    }).lean<Array<Record<string, unknown>>>();
+
+    for (const c of pharmaComms) {
+      const val = Number(c.commission_value || 0);
+      pharmaAmt += c.commission_type === "fixed" ? val : (totalProfit * val) / 100;
+    }
+    pharmaAmt = round2(pharmaAmt);
+
+    if (pharmaAmt > 0) {
+      await createWithAutoId(CommissionEarning, "commission_earnings", {
+        employee_id: pharmaUserId,
+        commissionable_id: encounterId,
+        commissionable_type: "Modules\\Appointment\\Models\\PatientEncounter",
+        commission_amount: pharmaAmt,
+        commission_status: "unpaid",
+        commissions: JSON.stringify(pharmaComms),
+        user_type: "pharma",
+      });
+    }
+  }
+
+  const adminRem = Math.max(0, round2(totalProfit - pharmaAmt));
+  const adminUser = await User.findOne({ user_type: { $in: ["admin", "demo_admin"] } })
+    .sort({ id: 1 })
+    .lean<{ id: number }>();
+  if (adminUser && adminRem > 0) {
+    await createWithAutoId(CommissionEarning, "commission_earnings", {
+      employee_id: adminUser.id,
+      commissionable_id: encounterId,
+      commissionable_type: "Modules\\Appointment\\Models\\PatientEncounter",
+      commission_amount: adminRem,
+      commission_status: "unpaid",
+      commissions: JSON.stringify({ note: "Remaining Profit after Pharma Commission" }),
+      user_type: "admin",
+    });
+  }
+}

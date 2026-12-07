@@ -1,0 +1,52 @@
+import React from "react";
+import { notFound } from "next/navigation";
+import { getEnrichedClinics, getEnrichedDoctors, getEnrichedServices } from "@/lib/frontend-data";
+import { Breadcrumb } from "@/components/frontend/Cards";
+import { BookingWizardClient } from "@/components/frontend/BookingWizardClient";
+
+export const dynamic = "force-dynamic";
+
+export default async function BookingPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ clinic_id?: string; doctor_id?: string }>;
+}) {
+  const { id } = await params;
+  const sp = await searchParams;
+  const serviceId = Number(id);
+
+  const [services, clinics, doctors] = await Promise.all([
+    getEnrichedServices({ ids: [serviceId] }),
+    getEnrichedClinics({ serviceId }),
+    getEnrichedDoctors({ serviceId }),
+  ]);
+
+  const service = services[0];
+  if (!service) notFound();
+
+  // Fallback to all active clinics/doctors if service mapping table is sparse
+  const finalClinics = clinics.length > 0 ? clinics : await getEnrichedClinics({ limit: 20 });
+  const finalDoctors = doctors.length > 0 ? doctors : await getEnrichedDoctors({ limit: 20 });
+
+  return (
+    <div>
+      <Breadcrumb
+        title="Book Appointment"
+        items={[
+          { label: "Services", href: "/services" },
+          { label: service.name, href: `/service-details/${service.id}` },
+          { label: "Booking" },
+        ]}
+      />
+      <BookingWizardClient
+        service={service}
+        clinics={finalClinics}
+        doctors={finalDoctors}
+        initialClinicId={sp.clinic_id ? Number(sp.clinic_id) : undefined}
+        initialDoctorId={sp.doctor_id ? Number(sp.doctor_id) : undefined}
+      />
+    </div>
+  );
+}

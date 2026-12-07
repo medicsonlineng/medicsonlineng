@@ -1,0 +1,311 @@
+import bcrypt from "bcryptjs";
+import { SignJWT, jwtVerify } from "jose";
+import { cookies, headers } from "next/headers";
+import { NextResponse } from "next/server";
+import { connectDB } from "@/lib/db";
+import {
+  User,
+  Role,
+  Permission,
+  ModelHasRole,
+  RoleHasPermission,
+  ModelHasPermission,
+  PersonalAccessToken,
+  Media,
+} from "@/models";
+import crypto from "crypto";
+import { resolvePublicAssetUrl } from "@/lib/r2";
+
+export const SESSION_COOKIE_NAME = "medicsonline_session";
+export const PENDING_2FA_COOKIE = "medicsonline_2fa_pending";
+export const LOCALE_COOKIE_NAME = "medicsonline_locale";
+export const PASSWORD_CONFIRMED_COOKIE = "medicsonline_pwd_confirmed";
+
+export type KiviRoleName =
+  | "admin"
+  | "demo_admin"
+  | "vendor"
+  | "doctor"
+  | "receptionist"
+  | "pharma"
+  | "user"
+  | "shopmanager";
+
+export interface AuthSessionUser {
+  id: number;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  email: string;
+  mobile: string | null;
+  gender: string | null;
+  date_of_birth: string | null;
+  address: string | null;
+  user_type: KiviRoleName | string;
+  status: number;
+  is_banned: number;
+  profile_image: string;
+  roles: string[];
+  permissions: string[];
+  email_verified_at: string | null;
+}
+
+function getSecret(kind: "user" | "admin" | "api" | "2fa"): Uint8Array {
+  const raw =
+    kind === "admin"
+      ? process.env.JWT_ADMIN_SECRET
+      : kind === "api"
+      ? process.env.JWT_API_SECRET
+      : kind === "2fa"
+      ? process.env.JWT_HOSPITAL_SECRET
+      : process.env.JWT_USER_SECRET;
+  return new TextEncoder().encode(raw || "medicsonline-fallback-secret-key-change-me");
+}
+
+export async function hashPassword(plain: string): Promise<string> {
+  return bcrypt.hash(plain, 10);
+}
+
+/**
+ * Verifies plaintext against both bcryptjs ($2a$/$2b$) and Laravel PHP password_hash ($2y$).
+ */
+export async function verifyPassword(plain: string, hash?: string | null): Promise<boolean> {
+  if (!hash || !plain) return false;
+  const normalized = hash.startsWith("$2y$") ? "$2a$" + hash.slice(4) : hash;
+  try {
+    return await bcrypt.compare(plain, normalized);
+  } catch {
+    return false;
+  }
+}
+
+export async function signSessionToken(
+  payload: { uid: number; role: string; kind: "user" | "admin" },
+  expiresIn = "7d"
+): Promise<string> {
+  return new SignJWT(payload)
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(expiresIn)
+    .sign(getSecret(payload.kind));
+}
+
+export async function signPending2FAToken(payload: {
+  uid: number;
+  email: string;
+  mode: "email" | "google2fa";
+}): Promise<string> {
+  return new SignJWT(payload)
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("15m")
+    .sign(getSecret("2fa"));
+}
+
+export async function verifyPending2FAToken(
+  token: string
+): Promise<{ uid: number; email: string; mode: "email" | "google2fa" } | null> {
+  try {
+    const { payload } = await jwtVerify(token, getSecret("2fa"));
+    return {
+      uid: Number(payload.uid),
+      email: String(payload.email || ""),
+      mode: (payload.mode as "email" | "google2fa") || "email",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function createSanctumApiToken(userId: number, name = "MedicsOnline"): Promise<string> {
+  await connectDB();
+  const plain = crypto.randomBytes(32).toString("hex");
+  const hashed = crypto.createHash("sha256").update(plain).digest("hex");
+  const now = new Date();
+  const count = await PersonalAccessToken.countDocuments();
+  const tokenId = count + 1 + Math.floor(Math.random() * 1000);
+  await PersonalAccessToken.create({
+    id: tokenId,
+    tokenable_type: "App\\Models\\User",
+    tokenable_id: userId,
+    name,
+    token: hashed,
+    abilities: '["*"]',
+    created_at: now,
+    updated_at: now,
+  });
+  return `${tokenId}|${plain}`;
+}
+
+export async function hydrateAuthUser(userId: number): Promise<AuthSessionUser | null> {
+  await connectDB();
+  const user = await User.findOne({ id: userId, deleted_at: null }).lean<Record<string, unknown>>();
+  if (!user) return null;
+
+  const modelRoles = await ModelHasRole.find({ model_id: userId }).lean<Array<{ role_id: number }>>();
+  const roleIds = modelRoles.map((r) => Number(r.role_id));
+
+  let roleDocs: Array<{ id: number; name: string }> = [];
+  if (roleIds.length > 0) {
+    roleDocs = await Role.find({ id: { $in: roleIds } }).lean<Array<{ id: number; name: string }>>();
+  } else if (user.user_type) {
+    roleDocs = await Role.find({ name: String(user.user_type) }).lean<Array<{ id: number; name: string }>>();
+  }
+
+  const roles = roleDocs.map((r) => r.name);
+  if (roles.length === 0 && user.user_type) {
+    roles.push(String(user.user_type));
+  }
+
+  const permIdSet = new Set<number>();
+  const resolvedRoleIds = roleDocs.map((r) => Number(r.id));
+  if (resolvedRoleIds.length > 0) {
+    const rps = await RoleHasPermission.find({
+      role_id: { $in: resolvedRoleIds },
+    }).lean<Array<{ permission_id: number }>>();
+    for (const rp of rps) permIdSet.add(Number(rp.permission_id));
+  }
+  const directPerms = await ModelHasPermission.find({
+    model_id: userId,
+  }).lean<Array<{ permission_id: number }>>();
+  for (const dp of directPerms) permIdSet.add(Number(dp.permission_id));
+
+  let permissions: string[] = [];
+  if (roles.includes("admin")) {
+    const allPerms = await Permission.find({}).lean<Array<{ name: string }>>();
+    permissions = allPerms.map((p) => p.name);
+  } else if (permIdSet.size > 0) {
+    const perms = await Permission.find({
+      id: { $in: Array.from(permIdSet) },
+    }).lean<Array<{ name: string }>>();
+    permissions = perms.map((p) => p.name);
+  }
+
+  // Resolve profile image from media table or user field
+  let profileImage = "/img/avatar/avatar.webp";
+  if (typeof user.profile_image === "string" && user.profile_image) {
+    profileImage = resolvePublicAssetUrl(user.profile_image, "/img/avatar/avatar.webp");
+  } else {
+    const media = await Media.findOne({
+      model_id: userId,
+      model_type: /User$/i,
+      collection_name: "profile_image",
+    })
+      .sort({ id: -1 })
+      .lean<{ custom_properties?: unknown; file_name?: string; url?: string }>();
+    if (media?.url) {
+      profileImage = resolvePublicAssetUrl(media.url, "/img/avatar/avatar.webp");
+    }
+  }
+
+  const first = String(user.first_name || "");
+  const last = String(user.last_name || "");
+
+  return {
+    id: Number(user.id),
+    first_name: first,
+    last_name: last,
+    full_name: `${first} ${last}`.trim() || String(user.email || "User"),
+    email: String(user.email || ""),
+    mobile: user.mobile ? String(user.mobile) : null,
+    gender: user.gender ? String(user.gender) : null,
+    date_of_birth: user.date_of_birth ? String(user.date_of_birth) : null,
+    address: user.address ? String(user.address) : null,
+    user_type: String(user.user_type || roles[0] || "user"),
+    status: Number(user.status ?? 1),
+    is_banned: Number(user.is_banned ?? 0),
+    profile_image: profileImage,
+    roles,
+    permissions,
+    email_verified_at: user.email_verified_at ? String(user.email_verified_at) : null,
+  };
+}
+
+export async function getSessionUser(): Promise<AuthSessionUser | null> {
+  try {
+    // 1. Check Bearer token for API calls first
+    const hdrs = await headers();
+    const authHeader = hdrs.get("authorization");
+    if (authHeader && authHeader.toLowerCase().startsWith("bearer ")) {
+      const rawToken = authHeader.slice(7).trim();
+      const pipeIdx = rawToken.indexOf("|");
+      const plain = pipeIdx > -1 ? rawToken.slice(pipeIdx + 1) : rawToken;
+      const hashed = crypto.createHash("sha256").update(plain).digest("hex");
+      await connectDB();
+      const pat = await PersonalAccessToken.findOne({ token: hashed }).lean<{
+        tokenable_id: number;
+      }>();
+      if (pat?.tokenable_id) {
+        return hydrateAuthUser(Number(pat.tokenable_id));
+      }
+      // Fallback: JWT API token
+      try {
+        const { payload } = await jwtVerify(rawToken, getSecret("api"));
+        if (payload.uid) return hydrateAuthUser(Number(payload.uid));
+      } catch {
+        // ignore
+      }
+    }
+
+    // 2. Check HTTP-only session cookie
+    const cookieStore = await cookies();
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (!token) return null;
+
+    for (const kind of ["admin", "user"] as const) {
+      try {
+        const { payload } = await jwtVerify(token, getSecret(kind));
+        if (payload.uid) {
+          return hydrateAuthUser(Number(payload.uid));
+        }
+      } catch {
+        // try next secret
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function getRoleDashboardPath(roles: string[], userType?: string): string {
+  const roleSet = new Set([...roles, ...(userType ? [userType] : [])]);
+  if (roleSet.has("admin") || roleSet.has("demo_admin")) return "/app";
+  if (roleSet.has("vendor")) return "/app/vendor-dashboard";
+  if (roleSet.has("doctor")) return "/app/doctor-dashboard";
+  if (roleSet.has("receptionist")) return "/app/receptionist-dashboard";
+  if (roleSet.has("pharma")) return "/app/pharma-dashboard";
+  return "/";
+}
+
+export function hasRole(user: AuthSessionUser | null, allowed: string | string[]): boolean {
+  if (!user) return false;
+  const list = Array.isArray(allowed) ? allowed : [allowed];
+  return list.some((r) => user.roles.includes(r) || user.user_type === r);
+}
+
+export function hasPermission(user: AuthSessionUser | null, perm: string | string[]): boolean {
+  if (!user) return false;
+  if (user.roles.includes("admin")) return true;
+  const list = Array.isArray(perm) ? perm : [perm];
+  return list.some((p) => user.permissions.includes(p));
+}
+
+export function setSessionCookie(response: NextResponse, token: string, remember = true): void {
+  response.cookies.set(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: remember ? 60 * 60 * 24 * 30 : 60 * 60 * 24,
+  });
+}
+
+export function clearSessionCookie(response: NextResponse): void {
+  response.cookies.set(SESSION_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
+}

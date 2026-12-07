@@ -1,0 +1,228 @@
+"use client";
+
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import type { AuthSessionUser } from "@/lib/auth";
+import type { PrimaryCurrencyInfo } from "@/lib/settings";
+import { translate, type LocaleCode, AVAILABLE_LOCALES } from "@/lib/i18n";
+
+export interface AppBranding {
+  app_name: string;
+  logo: string;
+  dark_logo: string;
+  mini_logo: string;
+  dark_mini_logo: string;
+  favicon: string;
+  helpline_number: string;
+  inquriy_email: string;
+  short_description: string;
+}
+
+export interface AppFlags {
+  multiVendor: boolean;
+  pharmaActive: boolean;
+  bodyChartEnabled: boolean;
+  soapEnabled: boolean;
+  telemedEnabled: boolean;
+  dummyCredentials: boolean;
+}
+
+export interface AppContextValue {
+  user: AuthSessionUser | null;
+  walletBalance: number;
+  unreadNotifications: number;
+  locale: LocaleCode;
+  dir: "ltr" | "rtl";
+  theme: "light" | "dark";
+  currency: PrimaryCurrencyInfo;
+  branding: AppBranding;
+  flags: AppFlags;
+  loading: boolean;
+  refreshAuth: () => Promise<void>;
+  toggleTheme: () => void;
+  setLocale: (loc: LocaleCode) => Promise<void>;
+  t: (key: string, fallback?: string, replacements?: Record<string, string | number>) => string;
+  formatCurrency: (amount: number | string | null | undefined) => string;
+  hasPermission: (perm: string | string[]) => boolean;
+  hasRole: (role: string | string[]) => boolean;
+}
+
+const DEFAULT_CURRENCY: PrimaryCurrencyInfo = {
+  id: 1,
+  currency_name: "United States Dollar",
+  currency_symbol: "$",
+  currency_code: "USD",
+  currency_position: "left",
+  no_of_decimal: 2,
+  thousand_separator: ",",
+  decimal_separator: ".",
+};
+
+const DEFAULT_BRANDING: AppBranding = {
+  app_name: "MedicsOnline",
+  logo: "/img/logo/logo.webp",
+  dark_logo: "/img/logo/dark_logo.webp",
+  mini_logo: "/img/logo/mini_logo.webp",
+  dark_mini_logo: "/img/logo/dark_mini_logo.webp",
+  favicon: "/img/logo/favicon.webp",
+  helpline_number: "+234 800 633 4276",
+  inquriy_email: "support@medicsonline.com",
+  short_description: "MedicsOnline: Simplifying online appointments.",
+};
+
+const DEFAULT_FLAGS: AppFlags = {
+  multiVendor: true,
+  pharmaActive: true,
+  bodyChartEnabled: true,
+  soapEnabled: true,
+  telemedEnabled: true,
+  dummyCredentials: true,
+};
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppProvider({
+  children,
+  initialLocale = "en",
+  initialDir = "ltr",
+}: {
+  children: React.ReactNode;
+  initialLocale?: LocaleCode;
+  initialDir?: "ltr" | "rtl";
+}) {
+  const [user, setUser] = useState<AuthSessionUser | null>(null);
+  const [walletBalance, setWalletBalance] = useState<number>(0);
+  const [unreadNotifications, setUnreadNotifications] = useState<number>(0);
+  const [locale, setLocaleState] = useState<LocaleCode>(initialLocale);
+  const [dir, setDir] = useState<"ltr" | "rtl">(initialDir);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [currency, setCurrency] = useState<PrimaryCurrencyInfo>(DEFAULT_CURRENCY);
+  const [branding, setBranding] = useState<AppBranding>(DEFAULT_BRANDING);
+  const [flags, setFlags] = useState<AppFlags>(DEFAULT_FLAGS);
+  const [loading, setLoading] = useState<boolean>(true);
+
+  const refreshAuth = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setUser(data.user || null);
+      setWalletBalance(Number(data.wallet_balance || 0));
+      setUnreadNotifications(Number(data.unread_notifications || 0));
+      if (data.locale) {
+        setLocaleState(data.locale);
+        const nextDir = AVAILABLE_LOCALES[data.locale as LocaleCode]?.dir || "ltr";
+        setDir(nextDir);
+        document.documentElement.setAttribute("dir", nextDir);
+        document.documentElement.setAttribute("lang", data.locale);
+      }
+      if (data.currency) setCurrency(data.currency);
+      if (data.branding) setBranding(data.branding);
+      if (data.flags) setFlags(data.flags);
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const saved = (localStorage.getItem("data-bs-theme") as "light" | "dark") || "light";
+    setTheme(saved);
+    document.documentElement.setAttribute("data-bs-theme", saved);
+    refreshAuth();
+  }, [refreshAuth]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      localStorage.setItem("data-bs-theme", next);
+      document.documentElement.setAttribute("data-bs-theme", next);
+      return next;
+    });
+  }, []);
+
+  const setLocale = useCallback(async (loc: LocaleCode) => {
+    await fetch(`/api/language/${loc}`, { method: "POST" });
+    setLocaleState(loc);
+    const nextDir = AVAILABLE_LOCALES[loc]?.dir || "ltr";
+    setDir(nextDir);
+    document.documentElement.setAttribute("dir", nextDir);
+    document.documentElement.setAttribute("lang", loc);
+    window.location.reload();
+  }, []);
+
+  const t = useCallback(
+    (key: string, fallback?: string, replacements?: Record<string, string | number>) => {
+      return translate(locale, key, replacements, fallback);
+    },
+    [locale]
+  );
+
+  const formatCurrency = useCallback(
+    (amount: number | string | null | undefined) => {
+      const num = Number(amount || 0);
+      const dec = Number(currency.no_of_decimal ?? 2);
+      const fixed = num.toFixed(dec);
+      const [intP, decP] = fixed.split(".");
+      const formattedInt = intP.replace(/\B(?=(\d{3})+(?!\d))/g, currency.thousand_separator || ",");
+      const numberStr = decP !== undefined ? `${formattedInt}${currency.decimal_separator || "."}${decP}` : formattedInt;
+      const sym = currency.currency_symbol || "$";
+      if (currency.currency_position === "right") return `${numberStr}${sym}`;
+      if (currency.currency_position === "left_with_space") return `${sym} ${numberStr}`;
+      if (currency.currency_position === "right_with_space") return `${numberStr} ${sym}`;
+      return `${sym}${numberStr}`;
+    },
+    [currency]
+  );
+
+  const hasRole = useCallback(
+    (role: string | string[]) => {
+      if (!user) return false;
+      const arr = Array.isArray(role) ? role : [role];
+      return arr.some((r) => user.roles.includes(r) || user.user_type === r);
+    },
+    [user]
+  );
+
+  const hasPermission = useCallback(
+    (perm: string | string[]) => {
+      if (!user) return false;
+      if (user.roles.includes("admin")) return true;
+      const arr = Array.isArray(perm) ? perm : [perm];
+      return arr.some((p) => user.permissions.includes(p));
+    },
+    [user]
+  );
+
+  return (
+    <AppContext.Provider
+      value={{
+        user,
+        walletBalance,
+        unreadNotifications,
+        locale,
+        dir,
+        theme,
+        currency,
+        branding,
+        flags,
+        loading,
+        refreshAuth,
+        toggleTheme,
+        setLocale,
+        t,
+        formatCurrency,
+        hasPermission,
+        hasRole,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error("useApp must be used inside AppProvider");
+  return ctx;
+}

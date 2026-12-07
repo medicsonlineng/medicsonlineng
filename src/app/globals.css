@@ -1,0 +1,78 @@
+/* MedicsOnline (KiviCare v1.9.1 Exact Parity) Global Bridge Helpers */
+:root {
+  --kivi-primary: #5670cc;
+  --kivi-secondary: #f67e7d;
+}
+
+body {
+  font-family: "Inter Tight", sans-serif;
+  margin: 0;
+}
+
+.cursor-pointer {
+  cursor: pointer;
+}
+
+.blurred-menu {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* Smooth React Bootstrap Modal & Offcanvas Backdrop */
+.react-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  z-index: 1045;
+}
+
+.react-offcanvas-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  z-index: 1044;
+}
+
+.offcanvas.show {
+  visibility: visible !important;
+  transform: none !important;
+  z-index: 1050;
+}
+
+.modal.show {
+  z-index: 1055;
+}
+
+/* Line clamp utilities used across KiviCare cards */
+.line-count-1 {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.line-count-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.line-count-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Shimmer animations matching KiviCare frontend cards */
+@keyframes kiviShimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+
+.kivi-shimmer {
+  background: linear-gradient(90deg, rgba(130, 138, 144, 0.12) 25%, rgba(130, 138, 144, 0.22) 50%, rgba(130, 138, 144, 0.12) 75%);
+  background-size: 800px 100%;
+  animation: kiviShimmer 1.4s infinite linear;
+}

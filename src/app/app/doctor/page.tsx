@@ -1,0 +1,60 @@
+"use client";
+import { toast } from "sonner";
+import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+
+export default function DoctorsAdminPage() {
+  const changePwd = async (row: Record<string, unknown>, reload: () => void) => {
+    const pwd = window.prompt(`Enter new password for Dr. ${row.first_name} (min 8 chars):`);
+    if (!pwd) return;
+    const res = await fetch("/api/backend/crud/doctors", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ _action: "change_password", id: row.id, password: pwd }),
+    });
+    const d = await res.json();
+    if (d.status) { toast.success(d.message); reload(); } else toast.error(d.message);
+  };
+
+  const verifyUser = async (row: Record<string, unknown>, reload: () => void) => {
+    const res = await fetch("/api/backend/crud/doctors", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ _action: "verify_user", id: row.id }),
+    });
+    const d = await res.json();
+    if (d.status) { toast.success(d.message); reload(); }
+  };
+
+  return (
+    <KiviCrudModule
+      resource="doctors"
+      title="Doctors"
+      subtitle="Manage medical practitioners, clinic assignments, verification, and passwords."
+      columns={[
+        { key: "id", label: "ID" },
+        { key: "first_name", label: "Doctor", render: (r) => <strong>Dr. {String(r.first_name || "")} {String(r.last_name || "")}</strong> },
+        { key: "email", label: "Email" },
+        { key: "mobile", label: "Mobile" },
+        { key: "gender", label: "Gender", type: "badge" },
+        { key: "email_verified_at", label: "Verified", render: (r) => (r.email_verified_at ? <span className="badge bg-success">Verified</span> : <span className="badge bg-warning text-dark">Pending</span>) },
+        { key: "status", label: "Status", type: "status" },
+      ]}
+      fields={[
+        { name: "first_name", label: "First Name", required: true, col: "col-md-6" },
+        { name: "last_name", label: "Last Name", required: true, col: "col-md-6" },
+        { name: "email", label: "Email", type: "email", required: true, col: "col-md-6" },
+        { name: "mobile", label: "Mobile", required: true, col: "col-md-6" },
+        { name: "password", label: "Password (blank = unchanged)", type: "password", col: "col-md-6" },
+        { name: "gender", label: "Gender", type: "select", defaultValue: "male", options: [{ value: "male", label: "Male" }, { value: "female", label: "Female" }, { value: "other", label: "Other" }], col: "col-md-6" },
+        { name: "clinic_id", label: "Assign Clinic", type: "select", optionsResource: "clinics", col: "col-md-6" },
+        { name: "experience", label: "Experience / Qualification", col: "col-md-6" },
+        { name: "description", label: "About Doctor", type: "textarea" },
+        { name: "status", label: "Active", type: "checkbox", defaultValue: 1 },
+      ]}
+      extraActions={[
+        { label: "Verify Doctor", icon: "ph ph-check-circle", className: "btn-outline-success", onClick: verifyUser },
+        { label: "Change Password", icon: "ph ph-key", className: "btn-outline-warning", onClick: changePwd },
+      ]}
+    />
+  );
+}
