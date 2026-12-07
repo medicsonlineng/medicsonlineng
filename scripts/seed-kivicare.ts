@@ -8,6 +8,7 @@ dotenv.config({ path: path.resolve(process.cwd(), ".env.local") });
 
 import { connectDB, syncSequence } from "../src/lib/db";
 import { uploadToR2 } from "../src/lib/r2";
+import { MEDICS_LEGAL_PAGES, MEDICS_HELPLINE, MEDICS_SUPPORT_EMAIL } from "../src/lib/legal-pages";
 import { MODELS_BY_TABLE, Plugin, Currency, BedType, BedMaster, MedicineCategory, MedicineForm, Manufacturer, SupplierType, Supplier, Medicine, Blog } from "../src/models";
 
 const KIVI_ROOT =
@@ -226,7 +227,8 @@ async function main() {
       ["dark_mini_logo", "/img/logo/dark_mini_logo.webp", "bussiness"],
       ["favicon", "/img/logo/favicon.webp", "bussiness"],
       ["site_description", "MedicsOnline Complete Clinic Management System", "bussiness"],
-      ["inquriy_email", "support@medicsonline.com", "bussiness"],
+      ["inquriy_email", MEDICS_SUPPORT_EMAIL, "bussiness"],
+      ["helpline_number", MEDICS_HELPLINE, "bussiness"],
       ["is_multi_vendor", "1", "module_settings"],
       ["is_cancellation_charge", "1", "cancellation_charge"],
       ["cancellation_type", "percentage", "cancellation_charge"],
@@ -259,6 +261,20 @@ async function main() {
         if (typeof row[k] === "string") {
           row[k] = brandSwap(row[k]);
         }
+      }
+    }
+  }
+
+  // Override seeded `pages` with clean MedicsOnline Nigeria legal & support copy
+  if (groupedRows.pages) {
+    const pageBySlug = new Map(MEDICS_LEGAL_PAGES.map((p) => [p.slug, p]));
+    for (const row of groupedRows.pages) {
+      const rep = pageBySlug.get(String(row.slug || ""));
+      if (rep) {
+        row.name = rep.name;
+        row.description = rep.description;
+        row.sequence = rep.sequence;
+        row.status = 1;
       }
     }
   }

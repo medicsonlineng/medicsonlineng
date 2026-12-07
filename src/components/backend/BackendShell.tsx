@@ -440,28 +440,39 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
           sidebarMini ? "sidebar-mini" : ""
         } ${mobileSidebar ? "sidebar-open" : ""}`}
       >
-        <div className="sidebar-header d-flex align-items-center justify-content-between px-3 py-3 border-bottom">
-          <Link href={dashboardHref} className="navbar-brand d-flex align-items-center gap-2 m-0">
-            <img
-              src={
-                sidebarMini
-                  ? theme === "dark"
-                    ? branding.dark_mini_logo
-                    : branding.mini_logo
-                  : theme === "dark"
-                  ? branding.dark_logo
-                  : branding.logo
-              }
-              height={34}
-              alt={branding.app_name}
-            />
+        <div
+          className={`sidebar-header position-relative d-flex align-items-center border-bottom ${
+            sidebarMini ? "justify-content-center px-2 py-3" : "justify-content-between px-3 py-3"
+          }`}
+        >
+          <Link
+            href={dashboardHref}
+            className="navbar-brand d-flex align-items-center justify-content-center m-0 p-0"
+            title={branding.app_name}
+          >
+            {sidebarMini ? (
+              <img
+                src={theme === "dark" ? branding.dark_mini_logo : branding.mini_logo}
+                width={32}
+                height={32}
+                style={{ width: 32, height: 32, objectFit: "contain" }}
+                alt={branding.app_name}
+              />
+            ) : (
+              <img
+                src={theme === "dark" ? branding.dark_logo : branding.logo}
+                height={34}
+                style={{ height: 34, width: "auto", objectFit: "contain" }}
+                alt={branding.app_name}
+              />
+            )}
           </Link>
           <button
             type="button"
             onClick={() => setSidebarMini((m) => !m)}
-            className="btn btn-sm btn-primary rounded-circle p-1 d-none d-xl-flex align-items-center justify-content-center"
-            style={{ width: 26, height: 26 }}
-            title="Toggle Sidebar"
+            className="kivi-sidebar-toggle-btn btn btn-sm btn-primary rounded-circle p-0 d-none d-xl-flex align-items-center justify-content-center shadow-sm"
+            title={sidebarMini ? "Expand Sidebar" : "Collapse Sidebar"}
+            aria-label={sidebarMini ? "Expand Sidebar" : "Collapse Sidebar"}
           >
             <i className={`ph ${sidebarMini ? "ph-arrow-right" : "ph-arrow-left"}`} />
           </button>
@@ -469,20 +480,28 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
             type="button"
             onClick={() => setMobileSidebar(false)}
             className="btn btn-sm btn-light d-xl-none"
+            aria-label="Close Sidebar"
           >
             <i className="ph ph-x" />
           </button>
         </div>
 
-        <div className="sidebar-body pt-2 pb-5 px-2">
+        <div className={`sidebar-body pt-2 pb-5 ${sidebarMini ? "px-1" : "px-2"}`}>
           <ul className="navbar-nav iq-main-menu list-unstyled" id="sidebar-menu">
             {menuItems
               .filter((m) => m.show)
               .map((item) => {
                 if (item.section) {
-                  return sidebarMini ? null : (
+                  return sidebarMini ? (
+                    <li key={item.key} className="nav-item my-2 px-3">
+                      <hr className="my-1 opacity-25" />
+                    </li>
+                  ) : (
                     <li key={item.key} className="nav-item static-item mt-3 mb-1 px-3">
-                      <span className="default-icon text-uppercase text-muted fw-bold" style={{ fontSize: 11, letterSpacing: "0.06em" }}>
+                      <span
+                        className="default-icon text-uppercase text-muted fw-bold"
+                        style={{ fontSize: 11, letterSpacing: "0.06em" }}
+                      >
                         {item.section}
                       </span>
                     </li>
@@ -493,19 +512,32 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                   const isOpen = Boolean(openMenus[item.key]);
                   const visibleChildren = item.children.filter((c) => c.show);
                   if (visibleChildren.length === 0) return null;
+                  const groupHasActive = visibleChildren.some(
+                    (ch) => pathname === ch.href || pathname.startsWith(`${ch.href}/`)
+                  );
                   return (
                     <li key={item.key} className="nav-item mb-1">
                       <button
                         type="button"
-                        onClick={() => toggleGroup(item.key)}
-                        className="nav-link w-100 d-flex align-items-center justify-content-between border-0 bg-transparent text-start px-3 py-2 rounded"
+                        title={item.title}
+                        onClick={() => {
+                          if (sidebarMini) {
+                            setSidebarMini(false);
+                            setOpenMenus((prev) => ({ ...prev, [item.key]: true }));
+                          } else {
+                            toggleGroup(item.key);
+                          }
+                        }}
+                        className={`nav-link w-100 d-flex align-items-center border-0 bg-transparent text-start rounded ${
+                          sidebarMini ? "justify-content-center px-0 py-2" : "justify-content-between px-3 py-2"
+                        } ${groupHasActive ? "active text-primary fw-semibold" : ""}`}
                       >
-                        <span className="d-flex align-items-center gap-2">
-                          <i className={`${item.icon} fs-5`} />
-                          {!sidebarMini && <span className="item-name">{item.title}</span>}
-                        </span>
+                        <i className={`${item.icon} fs-5 kivi-nav-icon flex-shrink-0`} />
                         {!sidebarMini && (
-                          <i className={`ph ${isOpen ? "ph-caret-down" : "ph-caret-right"} small`} />
+                          <>
+                            <span className="item-name ms-2 me-auto">{item.title}</span>
+                            <i className={`ph ${isOpen ? "ph-caret-down" : "ph-caret-right"} small kivi-nav-icon`} />
+                          </>
                         )}
                       </button>
                       {isOpen && !sidebarMini && (
@@ -521,7 +553,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                                     active ? "active bg-primary text-white" : ""
                                   }`}
                                 >
-                                  <i className={ch.icon} />
+                                  <i className={`${ch.icon} kivi-nav-icon flex-shrink-0`} />
                                   <span className="small">{ch.title}</span>
                                 </Link>
                               </li>
@@ -544,11 +576,11 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                       href={item.href || "#"}
                       onClick={() => setMobileSidebar(false)}
                       title={item.blurred ? "Pharma plugin deactivated" : item.title}
-                      className={`nav-link d-flex align-items-center gap-2 px-3 py-2 rounded ${
-                        active ? "active bg-primary text-white" : ""
-                      }`}
+                      className={`nav-link d-flex align-items-center rounded ${
+                        sidebarMini ? "justify-content-center px-0 py-2" : "gap-2 px-3 py-2"
+                      } ${active ? "active bg-primary text-white" : ""}`}
                     >
-                      <i className={`${item.icon} fs-5`} />
+                      <i className={`${item.icon} fs-5 kivi-nav-icon flex-shrink-0`} />
                       {!sidebarMini && <span className="item-name">{item.title}</span>}
                     </Link>
                   </li>

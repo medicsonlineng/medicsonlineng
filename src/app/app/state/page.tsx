@@ -12,7 +12,7 @@ export default function StatePage() {
       columns={[
         { key: "id", label: "ID" },
         { key: "name", label: "State Name" },
-        { key: "country_id", label: "Country ID" },
+        { key: "country_name", label: "Country", render: (r) => <span>{String(r.country_name || `Country #${r.country_id}`)}</span> },
         { key: "status", label: "Active", type: "status" },
       ]}
       fields={[

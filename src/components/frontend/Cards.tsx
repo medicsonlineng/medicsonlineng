@@ -38,19 +38,23 @@ export function Breadcrumb({
 
 export function CategoryCard({ category }: { category: EnrichedCategory }) {
   return (
-    <Link href={`/services?category_id=${category.id}`} className="text-decoration-none d-block h-100">
-      <div className="category-card section-bg rounded p-4 text-center h-100">
-        <div className="category-img mb-3 mx-auto" style={{ width: 84, height: 84 }}>
+    <div className="category-card text-center rounded h-100 d-flex flex-column">
+      <Link href={`/services?category_id=${category.id}`} className="d-block text-decoration-none flex-grow-1">
+        <div className="category-img d-inline-block">
           <img
             src={category.file_url}
             alt={category.name}
-            className="w-100 h-100 rounded-circle object-fit-cover"
+            className="img-fluid rounded-circle object-fit-cover"
           />
         </div>
-        <h6 className="category-title line-count-1 mb-1">{category.name}</h6>
-        <span className="font-size-12 text-muted">{category.service_count} Services</span>
-      </div>
-    </Link>
+        <h6 className="category-content text-capitalize fw-bold mt-4 mb-0 line-count-1">
+          {category.name}
+        </h6>
+        <p className="mb-0 mt-2 line-count-2 text-muted font-size-14">
+          {category.description || `${category.service_count} Available Services`}
+        </p>
+      </Link>
+    </div>
   );
 }
 

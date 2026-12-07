@@ -432,21 +432,31 @@ export async function getHomeLandingData() {
   }));
 
   const rUserIds = ratingsRaw.map((r) => Number(r.user_id)).filter(Boolean);
-  const [rUsers, rUserMedia] = await Promise.all([
+  const rDoctorUserIds = ratingsRaw.map((r) => Number(r.doctor_id)).filter(Boolean);
+  const [rUsers, rDocUsers, rDocRows, rUserMedia] = await Promise.all([
     User.find({ id: { $in: rUserIds } }).lean<Array<Record<string, unknown>>>(),
+    User.find({ id: { $in: rDoctorUserIds } }).lean<Array<Record<string, unknown>>>(),
+    Doctor.find({ doctor_id: { $in: rDoctorUserIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     getMediaMap("User", rUserIds),
   ]);
   const rUserMap = new Map(rUsers.map((u) => [Number(u.id), `${u.first_name || ""} ${u.last_name || ""}`.trim()]));
+  const rDocUserMap = new Map(rDocUsers.map((u) => [Number(u.id), `Dr. ${u.first_name || ""} ${u.last_name || ""}`.trim()]));
+  const rDocRowMap = new Map(rDocRows.map((d) => [Number(d.doctor_id), Number(d.id)]));
 
-  const ratings = ratingsRaw.map((r) => ({
-    id: Number(r.id),
-    title: String(r.title || ""),
-    review_msg: String(r.review_msg || ""),
-    rating: Number(r.rating || 5),
-    user_name: rUserMap.get(Number(r.user_id)) || "Verified Patient",
-    user_image: rUserMedia.get(Number(r.user_id)) || "/img/avatar/avatar.webp",
-    created_at: r.created_at ? String(r.created_at) : "",
-  }));
+  const ratings = ratingsRaw.map((r) => {
+    const docUserId = Number(r.doctor_id || 0);
+    return {
+      id: Number(r.id),
+      title: String(r.title || ""),
+      review_msg: String(r.review_msg || ""),
+      rating: Number(r.rating || 5),
+      user_name: rUserMap.get(Number(r.user_id)) || "Verified Patient",
+      user_image: rUserMedia.get(Number(r.user_id)) || "/img/avatar/avatar.webp",
+      doctor_id: rDocRowMap.get(docUserId) || null,
+      doctor_name: rDocUserMap.get(docUserId) || "",
+      created_at: r.created_at ? String(r.created_at) : "",
+    };
+  });
 
   return {
     sectionData,

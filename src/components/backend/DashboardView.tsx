@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useApp } from "@/components/providers/AppProvider";
 
@@ -19,6 +19,31 @@ interface DashboardPayload {
   recent_vendors: Array<Record<string, unknown>>;
 }
 
+function getGreeting(): string {
+  const h = new Date().getHours();
+  if (h < 12) return "Good Morning";
+  if (h < 17) return "Good Afternoon";
+  return "Good Evening";
+}
+
+function formatPaymentMethod(key: string): string {
+  const map: Record<string, string> = {
+    razor_payment_method: "Razorpay",
+    str_payment_method: "Stripe",
+    paystack_payment_method: "Paystack",
+    paypal_payment_method: "PayPal",
+    flutterwave_payment_method: "Flutterwave",
+    airtel_payment_method: "Airtel",
+    phonepay_payment_method: "PhonePe",
+    midtrans_payment_method: "Midtrans",
+    cinet_payment_method: "CinetPay",
+    sadad_payment_method: "Sadad",
+    wallet: "Wallet",
+    cash: "Cash",
+  };
+  return map[key] || key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 export function DashboardView({
   roleOverride,
   heading,
@@ -26,38 +51,53 @@ export function DashboardView({
   roleOverride?: string;
   heading?: string;
 }) {
-  const { user, theme, formatCurrency } = useApp();
+  const { user, theme, flags, formatCurrency } = useApp();
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [statusPeriod, setStatusPeriod] = useState<"year" | "month" | "week">("year");
+  const [revenuePeriod, setRevenuePeriod] = useState<"year" | "month" | "week">("year");
   const [loading, setLoading] = useState(true);
 
   const revChartRef = useRef<HTMLDivElement>(null);
   const statusChartRef = useRef<HTMLDivElement>(null);
 
-  const load = async (from = dateFrom, to = dateTo) => {
-    setLoading(true);
-    try {
-      const qs = new URLSearchParams();
-      if (roleOverride) qs.set("role", roleOverride);
-      if (from && to) {
-        qs.set("from", from);
-        qs.set("to", to);
+  const load = useCallback(
+    async (
+      from = dateFrom,
+      to = dateTo,
+      sPeriod = statusPeriod,
+      rPeriod = revenuePeriod
+    ) => {
+      setLoading(true);
+      try {
+        const qs = new URLSearchParams();
+        if (roleOverride) qs.set("role", roleOverride);
+        if (from && to) {
+          qs.set("from", from);
+          qs.set("to", to);
+        }
+        qs.set("status_period", sPeriod);
+        qs.set("revenue_period", rPeriod);
+        const res = await fetch(`/api/backend/dashboard?${qs.toString()}`, {
+          credentials: "include",
+          cache: "no-store",
+        });
+        const json = await res.json();
+        if (json.status) setData(json);
+      } finally {
+        setLoading(false);
       }
-      const res = await fetch(`/api/backend/dashboard?${qs.toString()}`);
-      const json = await res.json();
-      if (json.status) setData(json);
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [dateFrom, dateTo, statusPeriod, revenuePeriod, roleOverride]
+  );
 
   useEffect(() => {
-    load();
+    load(dateFrom, dateTo, statusPeriod, revenuePeriod);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roleOverride]);
+  }, [roleOverride, statusPeriod, revenuePeriod]);
 
-  // Mount ApexCharts cleanly on client
+  // Mount ApexCharts cleanly on client matching KiviCare colors
   useEffect(() => {
     if (!data?.charts) return;
     let cancelled = false;
@@ -74,18 +114,24 @@ export function DashboardView({
         if (revChartRef.current) {
           revChartRef.current.innerHTML = "";
           const chart = new ApexCharts(revChartRef.current, {
-            chart: { type: "area", height: 290, toolbar: { show: false }, foreColor: chartTextColor, background: "transparent" },
+            chart: {
+              type: "area",
+              height: 310,
+              toolbar: { show: false },
+              foreColor: chartTextColor,
+              background: "transparent",
+            },
             theme: { mode: isDark ? "dark" : "light" },
             colors: ["#5670CC", "#F67E7D"],
             dataLabels: { enabled: false },
             stroke: { curve: "smooth", width: 2.5 },
-            grid: { borderColor: chartGridColor },
+            grid: { borderColor: chartGridColor, strokeDashArray: 4 },
             series: [
-              { name: "Revenue", data: data.charts.revenue_values || [] },
+              { name: "Total Revenue", data: data.charts.revenue_values || [] },
               { name: "Appointments", data: data.charts.booking_counts || [] },
             ],
             xaxis: { categories: data.charts.revenue_months || [] },
-            fill: { type: "gradient", gradient: { opacityFrom: 0.35, opacityTo: 0.05 } },
+            fill: { type: "gradient", gradient: { opacityFrom: 0.35, opacityTo: 0.04 } },
           });
           chart.render();
           revChart = chart;
@@ -95,12 +141,30 @@ export function DashboardView({
           statusChartRef.current.innerHTML = "";
           const st = data.charts.appointment_status || {};
           const chart = new ApexCharts(statusChartRef.current, {
-            chart: { type: "donut", height: 290, foreColor: chartTextColor, background: "transparent" },
+            chart: {
+              type: "donut",
+              height: 300,
+              foreColor: chartTextColor,
+              background: "transparent",
+            },
             theme: { mode: isDark ? "dark" : "light" },
             labels: ["Pending", "Confirmed", "Check In", "Checkout", "Cancelled"],
-            colors: ["#e5a900", "#6E6EEF", "#D68AF1", "#3ABA61", "#9CA3AF"],
-            series: [st.pending || 0, st.confirmed || 0, st.check_in || 0, st.checkout || 0, st.cancelled || 0],
+            colors: ["#e5a900", "#5670CC", "#D68AF1", "#3ABA61", "#F67E7D"],
+            series: [
+              st.pending || 0,
+              st.confirmed || 0,
+              st.check_in || 0,
+              st.checkout || 0,
+              st.cancelled || 0,
+            ],
             legend: { position: "bottom", labels: { colors: chartTextColor } },
+            plotOptions: {
+              pie: {
+                donut: {
+                  size: "66%",
+                },
+              },
+            },
           });
           chart.render();
           statusChart = chart;
@@ -110,50 +174,117 @@ export function DashboardView({
 
     return () => {
       cancelled = true;
-      try { revChart?.destroy(); } catch {}
-      try { statusChart?.destroy(); } catch {}
+      try {
+        revChart?.destroy();
+      } catch {}
+      try {
+        statusChart?.destroy();
+      } catch {}
     };
   }, [data, theme]);
 
   const role = roleOverride || data?.role || "admin";
   const k = data?.kpis || {};
+  const isAdmin = role === "admin" || role === "demo_admin";
+  const isVendor = role === "vendor";
+  const isDoctor = role === "doctor";
+  const isReceptionist = role === "receptionist";
+  const isPharma = role === "pharma";
 
-  const kpiCards =
-    role === "pharma"
-      ? [
-          { title: "Total Medicines", value: k.total_medicines ?? 0, icon: "ph-pill", color: "primary" },
-          { title: "Low Stock", value: k.low_stock_medicines ?? 0, icon: "ph-warning", color: "warning" },
-          { title: "Expired Medicines", value: k.expired_medicines ?? 0, icon: "ph-clock-countdown", color: "danger" },
-          { title: "Prescriptions", value: k.total_prescriptions ?? 0, icon: "ph-notepad", color: "info" },
-          { title: "Total Suppliers", value: k.total_suppliers ?? 0, icon: "ph-handshake", color: "secondary" },
-          { title: "Pharma Earnings", value: formatCurrency(k.pharma_earning ?? 0), icon: "ph-money", color: "success" },
-        ]
-      : [
-          { title: "Total Appointments", value: k.total_appointments ?? 0, icon: "ph-calendar-check", color: "primary" },
-          { title: "Total Revenue", value: formatCurrency(k.total_revenue ?? 0), icon: "ph-money", color: "success" },
-          { title: "Total Patients", value: k.total_users ?? 0, icon: "ph-users", color: "info" },
-          { title: "Total Doctors", value: k.total_doctors ?? 0, icon: "ph-stethoscope", color: "secondary" },
-          { title: "Total Clinics", value: k.total_clinics ?? 0, icon: "ph-hospital", color: "warning" },
-          { title: "Total Services", value: k.total_services ?? 0, icon: "ph-first-aid-kit", color: "primary" },
-          { title: "Admin Earning", value: formatCurrency(k.admin_earning ?? 0), icon: "ph-chart-line-up", color: "success" },
-          { title: "Doctor Earning", value: formatCurrency(k.doctor_earning ?? 0), icon: "ph-hand-coins", color: "info" },
-        ];
+  const kpiCards: Array<{
+    title: string;
+    value: string | number;
+    img: string;
+    href?: string;
+    bgCls?: string;
+  }> = isPharma
+    ? [
+        { title: "TOTAL MEDICINE", value: k.total_medicines ?? 0, img: "/img/dashboard/medicine.png", href: "/app/medicine" },
+        { title: "LOW STOCK MEDICINE", value: k.low_stock_medicines ?? 0, img: "/img/dashboard/product.png", href: "/app/medicine", bgCls: "bg-danger-subtle" },
+        { title: "EXPIRED MEDICINE", value: k.expired_medicines ?? 0, img: "/img/dashboard/expired-medicine.png", href: "/app/expired-medicine", bgCls: "bg-warning-subtle" },
+        { title: "TOTAL PRESCRIPTIONS", value: k.total_prescriptions ?? 0, img: "/img/dashboard/clender.png", href: "/app/prescription" },
+        { title: "TOTAL SUPPLIER", value: k.total_suppliers ?? 0, img: "/img/dashboard/supplier.png", href: "/app/suppliers" },
+        { title: "PHARMA EARNING", value: formatCurrency(k.pharma_earning ?? 0), img: "/img/dashboard/revenue.png", href: "/app/earning", bgCls: "bg-success-subtle" },
+      ]
+    : isVendor
+    ? [
+        { title: "TOTAL CLINICS", value: k.total_clinics ?? 0, img: "/img/dashboard/location.png", href: "/app/clinics" },
+        { title: "TOTAL ACTIVE SERVICE", value: k.total_services ?? 0, img: "/img/dashboard/services.png", href: "/app/services" },
+        { title: "TOTAL APPOINTMENTS", value: k.total_appointments ?? 0, img: "/img/dashboard/appointment.png", href: "/app/appointments" },
+        { title: "TOTAL DOCTORS", value: k.total_doctors ?? 0, img: "/img/dashboard/total_doctor.png", href: "/app/doctor" },
+        { title: "TOTAL PATIENTS", value: k.total_users ?? 0, img: "/img/dashboard/users.png", href: "/app/customers" },
+        { title: "TOTAL REVENUE", value: formatCurrency(k.total_revenue ?? 0), img: "/img/dashboard/revenue.png", href: "/app/billing-record" },
+      ]
+    : isDoctor
+    ? [
+        { title: "TOTAL APPOINTMENTS", value: k.total_appointments ?? 0, img: "/img/dashboard/appointment.png", href: "/app/appointments" },
+        { title: "TOTAL PATIENTS", value: k.total_users ?? 0, img: "/img/dashboard/users.png", href: "/app/customers" },
+        { title: "TOTAL SERVICES", value: k.total_services ?? 0, img: "/img/dashboard/services.png", href: "/app/services" },
+        { title: "DOCTOR EARNING", value: formatCurrency(k.doctor_earning ?? 0), img: "/img/dashboard/revenue.png", href: "/app/earnings" },
+      ]
+    : isReceptionist
+    ? [
+        { title: "TOTAL APPOINTMENTS", value: k.total_appointments ?? 0, img: "/img/dashboard/appointment.png", href: "/app/appointments" },
+        { title: "TOTAL PATIENTS", value: k.total_users ?? 0, img: "/img/dashboard/users.png", href: "/app/customers" },
+        { title: "TOTAL DOCTORS", value: k.total_doctors ?? 0, img: "/img/dashboard/active-vendor.png", href: "/app/doctor" },
+      ]
+    : [
+        // Exact Laravel Admin Dashboard (index.blade.php) cards
+        { title: "TOTAL APPOINTMENTS", value: k.total_appointments ?? 0, img: "/img/dashboard/clender.png", href: "/app/appointments" },
+        { title: "TOTAL ACTIVE SERVICE", value: k.total_services ?? 0, img: "/img/dashboard/services.png", href: "/app/services" },
+        ...(flags.multiVendor
+          ? [{ title: "TOTAL ACTIVE CLINIC ADMIN", value: k.total_vendors ?? 0, img: "/img/dashboard/active-vendor.png", href: "/app/multivendors" }]
+          : []),
+        { title: "TOTAL CLINICS", value: k.total_clinics ?? 0, img: "/img/dashboard/product-sale.png", href: "/app/clinics" },
+        { title: "TOTAL PATIENTS", value: k.total_users ?? 0, img: "/img/dashboard/users.png", href: "/app/customers" },
+        {
+          title: flags.pharmaActive ? "TOTAL PHARMA" : "TOTAL RECEPTIONIST",
+          value: flags.pharmaActive ? k.total_pharma ?? 0 : k.total_receptionists ?? 0,
+          img: "/img/dashboard/total_pharma.png",
+          href: flags.pharmaActive ? "/app/pharma" : "/app/receptionist",
+        },
+        { title: "TOTAL DOCTORS", value: k.total_doctors ?? 0, img: "/img/dashboard/total_doctor.png", href: "/app/doctor" },
+        {
+          title: flags.pharmaActive ? "TOTAL MEDICINE" : "ADMIN EARNING",
+          value: flags.pharmaActive ? k.total_medicines ?? 0 : formatCurrency(k.admin_earning ?? 0),
+          img: flags.pharmaActive ? "/img/dashboard/total_medicine.png" : "/img/dashboard/total-revenue.png",
+          href: flags.pharmaActive ? "/app/medicine" : "/app/commission-revenue",
+        },
+        {
+          title: flags.pharmaActive ? "TOTAL SUPPLIER" : "DOCTOR EARNING",
+          value: flags.pharmaActive ? k.total_suppliers ?? 0 : formatCurrency(k.doctor_earning ?? 0),
+          img: flags.pharmaActive ? "/img/dashboard/supplier.png" : "/img/dashboard/withdrawal.png",
+          href: flags.pharmaActive ? "/app/suppliers" : "/app/earnings",
+        },
+        { title: "CLINIC EARNING", value: formatCurrency(k.clinic_earning ?? 0), img: "/img/dashboard/profit.png", href: "/app/vendor-earnings" },
+        { title: "TOTAL REVENUE", value: formatCurrency(k.total_revenue ?? 0), img: "/img/dashboard/revenue.png", href: "/app/billing-record" },
+      ];
 
   return (
     <div>
-      {/* Welcome & Date-Range Header */}
+      {/* Exact Laravel KiviCare Greeting */}
+      <div className="user-info mb-4 pb-2">
+        <h1 className="fs-37 fw-bold">
+          <span className="left-text text-capitalize fw-light">{getGreeting()} </span>
+          <span className="right-text text-capitalize">
+            {heading ? heading.replace(/Dashboard/i, "").trim() || user?.full_name : user?.full_name || "Admin"}
+          </span>
+        </h1>
+      </div>
+
+      {/* Performance Header + Date Filter (Matches index.blade.php L17-42) */}
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-        <div>
-          <h4 className="fw-bold mb-1">
-            {heading || `Welcome back, ${user?.full_name || "Admin"}!`}
-          </h4>
-          <p className="text-muted small mb-0">
-            Real-time operational overview for your {role.replace("_", " ")} portal.
-          </p>
-        </div>
-        <div className="d-flex flex-wrap align-items-center gap-2">
+        <h3 className="mb-0 fw-semibold">{isPharma ? "Insights" : "Performance"}</h3>
+        <form
+          className="d-flex flex-wrap align-items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            load(dateFrom, dateTo, statusPeriod, revenuePeriod);
+          }}
+        >
           <input
             type="date"
+            aria-label="From Date"
             className="form-control form-control-sm"
             style={{ width: 150 }}
             value={dateFrom}
@@ -161,134 +292,304 @@ export function DashboardView({
           />
           <input
             type="date"
+            aria-label="To Date"
             className="form-control form-control-sm"
             style={{ width: 150 }}
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
           />
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => load()}>
-            Apply
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            title="Reset Date Filter"
+            onClick={() => {
+              setDateFrom("");
+              setDateTo("");
+              load("", "", statusPeriod, revenuePeriod);
+            }}
+          >
+            <i className="ph ph-arrow-counter-clockwise" />
           </button>
-          {(dateFrom || dateTo) && (
-            <button
-              type="button"
-              className="btn btn-sm btn-light"
-              onClick={() => {
-                setDateFrom("");
-                setDateTo("");
-                load("", "");
-              }}
-            >
-              Reset
-            </button>
-          )}
-        </div>
+          <button
+            type="submit"
+            className="btn btn-sm btn-secondary px-3"
+            disabled={!dateFrom || !dateTo}
+          >
+            Submit
+          </button>
+        </form>
       </div>
 
       {loading && !data ? (
-        <div className="text-center py-5"><div className="spinner-border text-primary" /></div>
+        <div className="text-center py-5">
+          <div className="spinner-border text-primary" />
+        </div>
       ) : (
         <>
-          {/* KPI Cards */}
-          <div className="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4">
-            {kpiCards.map((card) => (
-              <div key={card.title} className="col">
+          {/* Row 1: KPI Cards (col-lg-8) + Distribution/Age Chart (col-lg-4) */}
+          <div className="row g-4 mb-4">
+            <div className={isDoctor || isReceptionist ? "col-12" : "col-lg-8"}>
+              <div className={`row g-3 g-md-4 ${isDoctor ? "row-cols-1 row-cols-sm-2 row-cols-xl-4" : isReceptionist ? "row-cols-1 row-cols-md-3" : ""}`}>
+                {kpiCards.map((card) => (
+                  <div
+                    key={card.title}
+                    className={isDoctor || isReceptionist ? "col" : "col-sm-6 col-lg-4"}
+                  >
+                    <div className="card dashboard-card border-0 shadow-sm position-relative h-100 mb-0">
+                      {card.href && <Link href={card.href} className="stretched-link" aria-label={card.title} />}
+                      <div className="card-body p-4">
+                        <div className="d-flex justify-content-between align-items-start gap-2">
+                          <div className="min-w-0">
+                            <h6 className="text-muted text-uppercase font-size-12 fw-semibold mb-2">
+                              {card.title}
+                            </h6>
+                            <h2 className="mb-0 fw-bold fs-4 text-truncate">{card.value}</h2>
+                          </div>
+                          <div className={`card-icon ${card.bgCls || "bg-primary-subtle"} p-3 rounded-3 flex-shrink-0`}>
+                            <img
+                              src={card.img}
+                              alt={card.title}
+                              width={40}
+                              height={40}
+                              className="object-fit-contain"
+                              style={{ width: 40, height: 40, objectFit: "contain" }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {!isDoctor && !isReceptionist && (
+              <div className="col-lg-4">
                 <div className="card border-0 shadow-sm h-100">
-                  <div className="card-body d-flex align-items-center justify-content-between">
-                    <div>
-                      <span className="text-muted small d-block mb-1">{card.title}</span>
-                      <h4 className="fw-bold mb-0">{card.value}</h4>
-                    </div>
-                    <div className={`bg-${card.color}-subtle text-${card.color} rounded-circle p-3`}>
-                      <i className={`ph ${card.icon} fs-4`} />
-                    </div>
+                  <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
+                    <h5 className="card-title mb-0 fw-semibold">
+                      {isVendor ? "Visited Patients" : "Appointment Status Distribution"}
+                    </h5>
+                    {!isVendor && (
+                      <select
+                        aria-label="Status period"
+                        className="form-select form-select-sm w-auto"
+                        value={statusPeriod}
+                        onChange={(e) => setStatusPeriod(e.target.value as "year" | "month" | "week")}
+                      >
+                        <option value="year">Year</option>
+                        <option value="month">Month</option>
+                        <option value="week">Week</option>
+                      </select>
+                    )}
+                  </div>
+                  <div className="card-body d-flex align-items-center justify-content-center">
+                    {isVendor ? (
+                      <div className="d-flex align-items-end justify-content-around w-100 py-3">
+                        {[
+                          { label: "0-25 age", val: data?.charts.age_groups?.child ?? 0, img: "/img/dashboard/girl-and-boy-age-0-20.png" },
+                          { label: "26-50 age", val: data?.charts.age_groups?.adult ?? 0, img: "/img/dashboard/girl-and-boy-age-20-40.png" },
+                          { label: "50+ age", val: data?.charts.age_groups?.old ?? 0, img: "/img/dashboard/girl-and-boy-age-40-80.png" },
+                        ].map((g) => (
+                          <div key={g.label} className="text-center px-2 flex-grow-1">
+                            <img src={g.img} alt={g.label} className="img-fluid" style={{ maxHeight: 110, objectFit: "contain" }} />
+                            <h6 className="mb-0 mt-2 fw-normal small">{g.label}</h6>
+                            <div className="mt-3 pt-2 border-top">
+                              <h5 className="mb-0 fw-bold">{g.val}</h5>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div ref={statusChartRef} className="w-100" />
+                    )}
                   </div>
                 </div>
               </div>
-            ))}
+            )}
           </div>
 
-          {/* Charts Row */}
+          {/* Row 2: Total Revenue Chart + Upcoming Appointments (Exact index.blade.php L461-569) */}
           <div className="row g-4 mb-4">
-            <div className="col-lg-8">
+            <div className="col-xxl-8 col-lg-7">
               <div className="card border-0 shadow-sm h-100">
-                <div className="card-header bg-transparent border-bottom py-3">
-                  <h6 className="fw-semibold mb-0">Total Revenue &amp; Bookings Trend</h6>
+                <div className="card-header bg-transparent border-bottom d-flex align-items-center justify-content-between flex-wrap gap-2 py-3">
+                  <h5 className="card-title mb-0 fw-semibold">Total Revenue</h5>
+                  <select
+                    aria-label="Revenue period"
+                    className="form-select form-select-sm w-auto"
+                    value={revenuePeriod}
+                    onChange={(e) => setRevenuePeriod(e.target.value as "year" | "month" | "week")}
+                  >
+                    <option value="year">Year</option>
+                    <option value="month">Month</option>
+                    <option value="week">Week</option>
+                  </select>
                 </div>
                 <div className="card-body">
                   <div ref={revChartRef} />
                 </div>
               </div>
             </div>
-            <div className="col-lg-4">
+
+            <div className="col-xxl-4 col-lg-5">
               <div className="card border-0 shadow-sm h-100">
-                <div className="card-header bg-transparent border-bottom py-3">
-                  <h6 className="fw-semibold mb-0">Appointment Status Distribution</h6>
+                <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
+                  <h5 className="card-title mb-0 fw-semibold">Upcoming Appointments</h5>
+                  <Link href="/app/appointments" className="text-secondary small fw-semibold text-decoration-none">
+                    View All
+                  </Link>
                 </div>
                 <div className="card-body">
-                  <div ref={statusChartRef} />
+                  <ul className="list-unstyled m-0 p-0 d-flex flex-column gap-3">
+                    {(data?.upcoming_appointments || []).map((a) => (
+                      <li key={Number(a.id)} className="bg-body p-3 rounded-3 border">
+                        <div className="row align-items-center g-2">
+                          <div className="col-4">
+                            <p className="mb-0 text-primary fw-semibold small">{String(a.appointment_date)}</p>
+                            <span className="mb-0 text-primary font-size-12">{String(a.appointment_time)}</span>
+                          </div>
+                          <div className="col-7">
+                            <div className="border-start ps-3">
+                              <h6 className="mb-1 fw-semibold line-count-1">{String(a.patient_name)}</h6>
+                              <p className="mb-1 small text-muted line-count-1">
+                                Clinic: {String(a.clinic_name)}
+                              </p>
+                              <span className="font-size-12 d-block line-count-1">
+                                {String(a.service_name)} By <b>{String(a.doctor_name)}</b>
+                              </span>
+                            </div>
+                          </div>
+                          <div className="col-1 text-end px-0">
+                            <Link
+                              href={`/app/appointments/clinicAppointmentDetail/${a.id}`}
+                              className="text-body"
+                              title="View Appointment"
+                            >
+                              <i className="ph ph-caret-right" />
+                            </Link>
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                    {(data?.upcoming_appointments || []).length === 0 && (
+                      <li className="text-center py-4 text-muted small">No upcoming appointments available.</li>
+                    )}
+                  </ul>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Tables Row */}
+          {/* Row 3: Register Vendors / Clinic Admins + Payment History (Exact index.blade.php L570-723) */}
           <div className="row g-4">
-            <div className="col-lg-6">
-              <div className="card border-0 shadow-sm h-100">
-                <div className="card-header bg-transparent border-bottom py-3 d-flex justify-content-between align-items-center">
-                  <h6 className="fw-semibold mb-0">Upcoming Appointments</h6>
-                  <Link href="/app/appointments" className="small text-primary">View All</Link>
-                </div>
-                <div className="table-responsive">
-                  <table className="table table-sm align-middle mb-0">
-                    <thead className="table-light">
-                      <tr><th>ID</th><th>Patient</th><th>Doctor</th><th>Date</th><th>Status</th></tr>
-                    </thead>
-                    <tbody>
-                      {(data?.upcoming_appointments || []).map((a) => (
-                        <tr key={Number(a.id)}>
-                          <td><Link href={`/app/appointments/clinicAppointmentDetail/${a.id}`}>#{String(a.id)}</Link></td>
-                          <td>{String(a.patient_name)}</td>
-                          <td>{String(a.doctor_name)}</td>
-                          <td className="small">{String(a.appointment_date)} {String(a.appointment_time)}</td>
-                          <td><span className="badge bg-primary-subtle text-primary text-capitalize">{String(a.status)}</span></td>
-                        </tr>
+            {isAdmin && flags.multiVendor && (
+              <div className="col-xxl-4 col-lg-5">
+                <div className="card border-0 shadow-sm h-100">
+                  <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
+                    <h5 className="card-title mb-0 fw-semibold">Register Clinic Admins</h5>
+                    <Link href="/app/multivendors" className="text-secondary small fw-semibold text-decoration-none">
+                      View All
+                    </Link>
+                  </div>
+                  <div className="card-body">
+                    <ul className="list-unstyled m-0 p-0 d-flex flex-column gap-3">
+                      {(data?.recent_vendors || []).map((v) => (
+                        <li
+                          key={Number(v.id)}
+                          className="bg-body d-flex align-items-center justify-content-between p-3 rounded-3 border gap-2"
+                        >
+                          <div className="d-flex align-items-center gap-3 min-w-0">
+                            <img
+                              src={String(v.profile_image || "/img/avatar/avatar.webp")}
+                              width={46}
+                              height={46}
+                              className="rounded-circle object-fit-cover flex-shrink-0"
+                              alt={String(v.full_name)}
+                            />
+                            <div className="min-w-0">
+                              <h6 className="mb-0 fw-semibold text-truncate">{String(v.full_name)}</h6>
+                              <small className="text-muted text-truncate d-block" style={{ fontSize: 12 }}>
+                                {String(v.email || "")}
+                              </small>
+                            </div>
+                          </div>
+                          <span
+                            className={`badge flex-shrink-0 p-2 ${
+                              v.verified ? "bg-success-subtle text-success" : "bg-warning-subtle text-warning"
+                            }`}
+                          >
+                            {v.verified ? "Verified" : "Unverified"}
+                          </span>
+                        </li>
                       ))}
-                      {(data?.upcoming_appointments || []).length === 0 && (
-                        <tr><td colSpan={5} className="text-center py-3 text-muted">No upcoming appointments.</td></tr>
+                      {(data?.recent_vendors || []).length === 0 && (
+                        <li className="text-center py-4 text-muted small">No clinic admins registered yet.</li>
                       )}
-                    </tbody>
-                  </table>
+                    </ul>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
-            <div className="col-lg-6">
+            <div className={isAdmin && flags.multiVendor ? "col-xxl-8 col-lg-7" : "col-12"}>
               <div className="card border-0 shadow-sm h-100">
-                <div className="card-header bg-transparent border-bottom py-3 d-flex justify-content-between align-items-center">
-                  <h6 className="fw-semibold mb-0">Recent Payment History</h6>
-                  <Link href="/app/billing-record" className="small text-primary">Billing Records</Link>
+                <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
+                  <h5 className="card-title mb-0 fw-semibold">Payment History</h5>
+                  <Link href="/app/appointments" className="text-secondary small fw-semibold text-decoration-none">
+                    View All
+                  </Link>
                 </div>
                 <div className="table-responsive">
-                  <table className="table table-sm align-middle mb-0">
+                  <table className="table table-hover align-middle mb-0">
                     <thead className="table-light">
-                      <tr><th>ID</th><th>Patient</th><th>Service</th><th>Amount</th><th>Status</th></tr>
+                      <tr>
+                        <th>Patient</th>
+                        <th>Date &amp; Time</th>
+                        <th>Clinic</th>
+                        <th>Service</th>
+                        <th>Price</th>
+                        <th>Payment Method</th>
+                        <th>Payment Status</th>
+                      </tr>
                     </thead>
                     <tbody>
                       {(data?.payment_history || []).map((p) => (
                         <tr key={Number(p.id)}>
-                          <td>#{String(p.id)}</td>
-                          <td>{String(p.patient_name)}</td>
+                          <td className="fw-semibold">{String(p.patient_name)}</td>
+                          <td className="small">
+                            {String(p.appointment_date)} {String(p.appointment_time)}
+                          </td>
+                          <td className="small">{String(p.clinic_name)}</td>
                           <td className="small">{String(p.service_name)}</td>
                           <td className="fw-semibold">{formatCurrency(Number(p.total_amount || 0))}</td>
+                          <td className="small">{formatPaymentMethod(String(p.payment_method || "cash"))}</td>
                           <td>
-                            <span className={`badge ${Number(p.payment_status) === 1 ? "bg-success" : "bg-warning text-dark"}`}>
-                              {Number(p.payment_status) === 1 ? "Paid" : "Pending"}
+                            <span
+                              className={`badge ${
+                                Number(p.payment_status) === 1
+                                  ? "bg-success-subtle text-success"
+                                  : Number(p.advance_payment_status) === 1
+                                  ? "bg-info-subtle text-info"
+                                  : "bg-warning-subtle text-warning"
+                              }`}
+                            >
+                              {Number(p.payment_status) === 1
+                                ? "Paid"
+                                : Number(p.advance_payment_status) === 1
+                                ? "Advance Paid"
+                                : "Pending"}
                             </span>
                           </td>
                         </tr>
                       ))}
+                      {(data?.payment_history || []).length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="text-center py-4 text-muted">
+                            Payment history is not available.
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>

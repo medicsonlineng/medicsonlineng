@@ -4,12 +4,33 @@ import { getHomeLandingData } from "@/lib/frontend-data";
 import { HomeBannerClient } from "@/components/frontend/HomeBannerClient";
 import { CategoryCard, ClinicCard, DoctorCard, ServiceCard } from "@/components/frontend/Cards";
 import { FaqAccordionClient } from "@/components/frontend/FaqAccordionClient";
+import { TestimonialCarouselClient } from "@/components/frontend/TestimonialCarouselClient";
 
 export const dynamic = "force-dynamic";
 
+function formatShortDate(dateInput?: string): string {
+  if (!dateInput) return "";
+  const d = new Date(dateInput);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+}
+
 export default async function HomePage() {
   const data = await getHomeLandingData();
-  const { sectionData, settings, currency, paymentMethods, categories, services, clinics, doctors, sliders, faqs, blogs, ratings } = data;
+  const {
+    sectionData,
+    settings,
+    currency,
+    paymentMethods,
+    categories,
+    services,
+    clinics,
+    doctors,
+    sliders,
+    faqs,
+    blogs,
+    ratings,
+  } = data;
 
   const s1 = sectionData.section_1 || { section_1: 1 };
   const s2 = sectionData.section_2 || { section_2: 1, title: "Category", subtitle: "Discover Our Premier Specialties" };
@@ -20,19 +41,40 @@ export default async function HomePage() {
     description:
       "From effortless hospital booking across Nigeria to instant video consultations, digital prescriptions, and encounter records — manage your healthcare from anywhere.",
   };
-  const s5 = sectionData.section_5 || { section_5: 1, title: "Clinics", subtitle: "Find Your Perfect Hospital & Clinic" };
+  const s5 = sectionData.section_5 || { section_5: 1, title: "Clinics", subtitle: "Find Your Perfect Clinic" };
   const s6 = sectionData.section_6 || { section_6: 1, title: "Doctors", subtitle: "Our Popular Doctors" };
   const s7 = sectionData.section_7 || {
     section_7: 1,
     title: "FAQ",
     subtitle: "Frequently Asked Questions",
-    description: "Everything you need to know about booking hospitals, doctors, telemed visits, and Naira payments on MedicsOnline.",
+    description:
+      "Everything you need to know about booking Nigerian hospitals, verified doctors, telemed visits, and Naira payments on MedicsOnline.",
   };
   const s8 = sectionData.section_8 || { section_8: 1 };
   const s9 = sectionData.section_9 || { section_9: 1, title: "Blog", subtitle: "Daily Tips to Remember" };
 
-  const playStoreUrl = settings.patient_app_play_store || settings.customer_app_play_store || "/quick-booking";
-  const appStoreUrl = settings.patient_app_app_store || settings.customer_app_app_store || "/quick-booking";
+  // Respect section_* configured item IDs when present, preserving Laravel behavior
+  const pickByIds = <T extends { id: number }>(items: T[], ids: unknown, limit: number): T[] => {
+    if (Array.isArray(ids) && ids.length > 0) {
+      const idSet = ids.map(Number).filter(Boolean);
+      const picked = idSet
+        .map((id) => items.find((item) => item.id === id))
+        .filter((item): item is T => Boolean(item));
+      if (picked.length > 0) return picked.slice(0, limit);
+    }
+    return items.slice(0, limit);
+  };
+
+  const featuredCategories = pickByIds(categories, s2.category_id, 5);
+  const featuredServices = pickByIds(services, s3.service_id, 8);
+  const featuredClinics = pickByIds(clinics, s5.clinic_id, 6);
+  const featuredDoctors = pickByIds(doctors, s6.doctor_id, 4);
+  const featuredBlogs = pickByIds(blogs, s9.blog_id, 3);
+
+  const playStoreUrl =
+    settings.patient_app_play_store || settings.customer_app_play_store || "/quick-booking";
+  const appStoreUrl =
+    settings.patient_app_app_store || settings.customer_app_app_store || "/quick-booking";
 
   return (
     <div>
@@ -50,7 +92,7 @@ export default async function HomePage() {
       )}
 
       {/* Section 2: Categories (Exact category_section.blade.php) */}
-      {Number(s2.section_2 ?? 1) === 1 && categories.length > 0 && (
+      {Number(s2.section_2 ?? 1) === 1 && featuredCategories.length > 0 && (
         <div className="category-section">
           <div className="section-spacing">
             <div className="container">
@@ -66,7 +108,7 @@ export default async function HomePage() {
                 </div>
               </div>
               <div className="row row-cols-2 row-cols-md-3 row-cols-lg-5 g-3 g-md-4">
-                {categories.slice(0, 5).map((cat) => (
+                {featuredCategories.map((cat) => (
                   <div key={cat.id} className="col">
                     <CategoryCard category={cat} />
                   </div>
@@ -77,15 +119,15 @@ export default async function HomePage() {
         </div>
       )}
 
-      {/* Section 3: Popular Services (Exact service_section.blade.php) */}
-      {Number(s3.section_3 ?? 1) === 1 && services.length > 0 && (
+      {/* Section 3: Popular Services (Exact service_section.blade.php — .section-background) */}
+      {Number(s3.section_3 ?? 1) === 1 && featuredServices.length > 0 && (
         <div className="service-section">
-          <div className="section-spacing section-bg">
+          <div className="section-spacing section-background">
             <div className="container">
               <div className="section-title d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 mb-4">
                 <div className="title-info">
                   <span className="sub-title">{String(s3.title || "Services")}</span>
-                  <h5 className="m-0 title">{String(s3.subtitle || "Our Popular Services")}</h5>
+                  <h5 className="m-0 title">{String(s3.subtitle || "Our Popular Service")}</h5>
                 </div>
                 <div>
                   <Link href="/services" className="btn btn-secondary">
@@ -93,8 +135,8 @@ export default async function HomePage() {
                   </Link>
                 </div>
               </div>
-              <div className="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-4">
-                {services.slice(0, 8).map((svc) => (
+              <div className="row gy-4 row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-4">
+                {featuredServices.map((svc) => (
                   <div key={svc.id} className="col">
                     <ServiceCard service={svc} currency={currency} />
                   </div>
@@ -120,52 +162,60 @@ export default async function HomePage() {
             <div className="row align-items-center">
               <div className="col-lg-5 col-md-6 align-self-center">
                 <div className="section-spacing">
-                  <h4 className="mb-3 fw-bold">
+                  <h4 className="mb-3">
                     {String(s4.title || "Effortlessly Elevate Your Health Experience with Our App")}
                   </h4>
-                  <p className="text-body mb-4">
+                  <p className="text-body">
                     {String(
                       s4.description ||
-                        "From effortless hospital booking across Nigeria to instant video consultations, digital prescriptions, and encounter records — manage your healthcare from anywhere."
+                        "From effortless booking to personalized recommendations, we are here to elevate every aspect of your healthcare journey."
                     )}
                   </p>
-                  <div className="d-flex flex-wrap gap-3 mt-4 pt-2 app-section-btn">
-                    <a href={playStoreUrl} target={playStoreUrl.startsWith("http") ? "_blank" : undefined} rel="noreferrer">
-                      <img src="/img/frontend/android-btn.png" alt="Google Play" className="img-fluid rounded" style={{ height: 46 }} />
+                  <div className="d-flex flex-wrap gap-3 mt-5 pt-3 app-section-btn">
+                    <a
+                      href={playStoreUrl}
+                      target={playStoreUrl.startsWith("http") ? "_blank" : undefined}
+                      rel="noreferrer"
+                    >
+                      <img src="/img/frontend/android-btn.png" alt="Google Play" className="img-fluid rounded" />
                     </a>
-                    <a href={appStoreUrl} target={appStoreUrl.startsWith("http") ? "_blank" : undefined} rel="noreferrer">
-                      <img src="/img/frontend/ios-btn.png" alt="App Store" className="img-fluid rounded" style={{ height: 46 }} />
+                    <a
+                      href={appStoreUrl}
+                      target={appStoreUrl.startsWith("http") ? "_blank" : undefined}
+                      rel="noreferrer"
+                    >
+                      <img src="/img/frontend/ios-btn.png" alt="App Store" className="img-fluid rounded" />
                     </a>
                   </div>
                 </div>
               </div>
               <div className="col-lg-1 d-lg-block d-none" />
-              <div className="col-lg-5 col-md-6 position-relative app-box-image py-4">
+              <div className="col-lg-4 col-md-6 position-relative app-box-image">
                 <img
                   src="/img/frontend/app-images.png"
                   alt="MedicsOnline App"
                   className="w-100 object-fit-contain app-images rounded"
-                  style={{ maxHeight: 380 }}
                 />
                 <div className="try-now d-lg-block d-none">
                   <p className="vector-title m-0">Try Now</p>
                   <img src="/img/frontend/vector-1.png" alt="Try Now" className="w-75 h-75" />
                 </div>
               </div>
+              <div className="col-lg-1 d-lg-block mt-5 pt-5 d-none" />
             </div>
           </div>
         </div>
       )}
 
       {/* Section 5: Featured Clinics (Exact clinic_section.blade.php) */}
-      {Number(s5.section_5 ?? 1) === 1 && clinics.length > 0 && (
+      {Number(s5.section_5 ?? 1) === 1 && featuredClinics.length > 0 && (
         <div className="client-section">
-          <div className="section-spacing section-bg">
+          <div className="section-spacing">
             <div className="container">
               <div className="section-title d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 mb-4">
                 <div className="title-info">
                   <span className="sub-title">{String(s5.title || "Clinics")}</span>
-                  <h5 className="m-0 title">{String(s5.subtitle || "Find Your Perfect Hospital & Clinic")}</h5>
+                  <h5 className="m-0 title">{String(s5.subtitle || "Find Your Perfect Clinic")}</h5>
                 </div>
                 <div>
                   <Link href="/clinics" className="btn btn-secondary">
@@ -173,8 +223,8 @@ export default async function HomePage() {
                   </Link>
                 </div>
               </div>
-              <div className="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
-                {clinics.slice(0, 6).map((clinic) => (
+              <div className="row gy-4 row-cols-1 row-cols-md-2 row-cols-lg-3">
+                {featuredClinics.map((clinic) => (
                   <div key={clinic.id} className="col">
                     <ClinicCard clinic={clinic} />
                   </div>
@@ -185,10 +235,10 @@ export default async function HomePage() {
         </div>
       )}
 
-      {/* Section 6: Popular Doctors (Exact doctor_section.blade.php) */}
-      {Number(s6.section_6 ?? 1) === 1 && doctors.length > 0 && (
+      {/* Section 6: Popular Doctors (Exact doctor_section.blade.php — .section-background) */}
+      {Number(s6.section_6 ?? 1) === 1 && featuredDoctors.length > 0 && (
         <div className="doctor-section">
-          <div className="section-spacing">
+          <div className="section-spacing section-background">
             <div className="container">
               <div className="section-title d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 mb-4">
                 <div className="title-info">
@@ -201,8 +251,8 @@ export default async function HomePage() {
                   </Link>
                 </div>
               </div>
-              <div className="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-4">
-                {doctors.slice(0, 4).map((doc) => (
+              <div className="row gy-4 row-cols-1 row-cols-sm-2 row-cols-lg-4">
+                {featuredDoctors.map((doc) => (
                   <div key={doc.id} className="col">
                     <DoctorCard doctor={doc} />
                   </div>
@@ -216,13 +266,13 @@ export default async function HomePage() {
       {/* Section 7: FAQ Accordion (Exact faq_section.blade.php) */}
       {Number(s7.section_7 ?? 1) === 1 && faqs.length > 0 && (
         <div className="faq-section">
-          <div className="section-spacing section-bg">
+          <div className="section-spacing">
             <div className="container">
               <div className="row">
                 <div className="col-lg-4">
                   <div className="d-flex justify-content-between flex-column h-100">
                     <div className="section-title">
-                      <div className="title-info mb-4 pb-2">
+                      <div className="title-info mb-5 pb-2">
                         <span className="sub-title">{String(s7.title || "FAQ")}</span>
                         <h5 className="mb-3 title">{String(s7.subtitle || "Frequently Asked Questions")}</h5>
                         <p className="mb-0 text-body">
@@ -236,7 +286,7 @@ export default async function HomePage() {
                         View All
                       </Link>
                     </div>
-                    <div className="mt-4 d-none d-lg-block">
+                    <div className="d-none d-lg-block">
                       <img src="/img/frontend/vector-2.png" alt="Ask anything" className="vector-arrow" />
                       <p className="vector-title m-0">Ask anything</p>
                     </div>
@@ -252,71 +302,15 @@ export default async function HomePage() {
         </div>
       )}
 
-      {/* Section 8: Patient Testimonials (Exact testimonial_section.blade.php + testimonial_card.blade.php) */}
+      {/* Section 8: Patient Testimonials (Exact testimonial_section.blade.php) */}
       {Number(s8.section_8 ?? 1) === 1 && ratings.length > 0 && (
         <div className="testimonial-section">
-          <div
-            className="section-spacing bg-primary-subtle text-body"
-            style={{
-              backgroundImage: "url('/img/frontend/bg-vector.png')",
-              backgroundPosition: "center center",
-              backgroundRepeat: "no-repeat",
-              backgroundSize: "cover",
-            }}
-          >
-            <div className="container">
-              <div className="section-title d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 mb-4">
-                <div className="title-info">
-                  <span className="sub-title">Testimonials</span>
-                  <h5 className="m-0 title">What Our Patients Say</h5>
-                </div>
-                <div>
-                  <Link href="/reviews" className="btn btn-secondary">
-                    All Reviews
-                  </Link>
-                </div>
-              </div>
-              <div className="row row-cols-1 row-cols-md-3 g-4">
-                {ratings.slice(0, 3).map((r) => (
-                  <div key={r.id} className="col">
-                    <div className="testimonial-card section-bg rounded p-4 position-relative h-100 d-flex flex-column">
-                      <div className="d-flex align-items-center justify-content-center gap-2 mb-3">
-                        <div className="d-flex align-items-center flex-shrink-0">
-                          {[1, 2, 3, 4, 5].map((st) => (
-                            <i
-                              key={st}
-                              className={`${st <= r.rating ? "ph-fill" : "ph"} ph-star text-warning me-1`}
-                            />
-                          ))}
-                        </div>
-                        <h6 className="m-0 fw-bold font-size-12">{r.rating}.0</h6>
-                      </div>
-                      <p className="fw-medium fst-italic font-size-15 mb-4 testimonial-desc text-center flex-grow-1">
-                        &ldquo;{r.review_msg}&rdquo;
-                      </p>
-                      <div className="d-flex justify-content-center align-items-center gap-3 mt-auto">
-                        <img
-                          src={r.user_image || "/img/avatar/avatar.webp"}
-                          alt={r.user_name}
-                          className="img-fluid author-img rounded-circle object-fit-cover"
-                          style={{ width: 48, height: 48 }}
-                        />
-                        <div>
-                          <h6 className="line-count-1 mb-0">{r.user_name}</h6>
-                          <span className="m-0 font-size-12 text-muted">Verified Patient</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+          <TestimonialCarouselClient ratings={ratings} />
         </div>
       )}
 
       {/* Section 9: Blogs (Exact blog_section.blade.php + blog_card.blade.php) */}
-      {Number(s9.section_9 ?? 1) === 1 && blogs.length > 0 && (
+      {Number(s9.section_9 ?? 1) === 1 && featuredBlogs.length > 0 && (
         <div className="blog-section">
           <div className="section-spacing">
             <div className="container">
@@ -332,25 +326,27 @@ export default async function HomePage() {
                 </div>
               </div>
               <div className="row row-cols-1 row-cols-md-3 g-4">
-                {blogs.slice(0, 3).map((blog) => (
+                {featuredBlogs.map((blog) => (
                   <div key={blog.id} className="col">
                     <Link href={`/blog-details/${blog.id}`} className="card-link text-decoration-none d-block h-100">
-                      <div className="blog-card rounded overflow-hidden h-100 d-flex flex-column shadow-sm">
-                        <div className="blog-img" style={{ height: 220, overflow: "hidden" }}>
+                      <div className="blog-card rounded overflow-hidden h-100 d-flex flex-column">
+                        <div className="blog-img d-flex justify-content-center align-items-center" style={{ height: 240, overflow: "hidden" }}>
                           <img
-                            src={blog.image}
+                            src={blog.image || "/img/frontend/blog-detail-img.jpeg"}
                             alt={blog.title}
                             className="w-100 h-100 object-fit-cover"
                           />
                         </div>
                         <div className="card-body blog-content p-4 d-flex flex-column flex-grow-1">
-                          <div className="d-flex align-items-center gap-2 mb-2 text-muted font-size-12">
-                            <span><i className="ph ph-eye me-1" /> {blog.total_views} views</span>
+                          <div className="d-flex align-items-center gap-2 mb-3">
+                            <span className="font-size-12 fw-medium text-muted">
+                              {formatShortDate(blog.created_at) || `${blog.total_views} views`}
+                            </span>
                           </div>
-                          <h6 className="line-count-2 mb-4">{blog.title}</h6>
-                          <div className="mt-auto">
-                            <span className="font-size-12 text-muted d-block">Words by</span>
-                            <span className="font-size-14 text-uppercase text-primary text-decoration-underline fw-semibold blog-author">
+                          <h6 className="line-count-2 mb-0">{blog.title}</h6>
+                          <div className="mt-auto pt-4">
+                            <label className="text-muted d-block font-size-12">Words by</label>
+                            <span className="m-0 font-size-14 text-uppercase text-primary text-decoration-underline fw-semibold blog-author">
                               {blog.author_name}
                             </span>
                           </div>

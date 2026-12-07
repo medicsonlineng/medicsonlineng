@@ -24,8 +24,12 @@ export default function DoctorSessionPage() {
       .then((r) => r.json())
       .then((d) => {
         if (d.status) {
-          setClinics(d.clinics || []);
-          setDoctors(d.doctors || []);
+          const cl = d.clinics || [];
+          const dc = d.doctors || [];
+          setClinics(cl);
+          setDoctors(dc);
+          if (cl.length && !cl.some((c: { id: number }) => c.id === cId)) setClinicId(cl[0].id);
+          if (dc.length && !dc.some((doc: { id: number }) => doc.id === dId)) setDoctorId(dc[0].id);
           setSchedule(d.schedule || []);
         }
       });

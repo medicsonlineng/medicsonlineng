@@ -12,7 +12,7 @@ export default function CityPage() {
       columns={[
         { key: "id", label: "ID" },
         { key: "name", label: "City Name" },
-        { key: "state_id", label: "State ID" },
+        { key: "state_name", label: "State", render: (r) => <span>{String(r.state_name || `State #${r.state_id}`)}</span> },
         { key: "status", label: "Active", type: "status" },
       ]}
       fields={[

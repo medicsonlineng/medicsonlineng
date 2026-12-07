@@ -17,8 +17,8 @@ export default async function ContactUsPage() {
               <div className="section-bg rounded p-4 h-100 text-center">
                 <i className="ph ph-phone-call text-primary mb-3" style={{ fontSize: 40 }} />
                 <h5 className="fw-semibold">Helpline Number</h5>
-                <a href={`tel:${settings.helpline_number}`} className="text-secondary fw-semibold">
-                  {settings.helpline_number || "+234 800 633 4276"}
+                <a href={`tel:${settings.helpline_number || "+234 703 858 7375"}`} className="text-secondary fw-semibold">
+                  {settings.helpline_number || "+234 703 858 7375"}
                 </a>
               </div>
             </div>

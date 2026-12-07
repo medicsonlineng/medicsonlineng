@@ -13,7 +13,17 @@ export default async function CmsSlugPage({
 }) {
   const { slug } = await params;
   await connectDB();
-  const page = await Page.findOne({ slug, status: 1, deleted_at: null }).lean<Record<string, unknown>>();
+
+  const candidateSlugs =
+    slug === "data-deletion-request" || slug === "data-deletation-request"
+      ? ["data-deletion-request", "data-deletation-request"]
+      : [slug];
+
+  const page = await Page.findOne({
+    slug: { $in: candidateSlugs },
+    status: 1,
+    deleted_at: null,
+  }).lean<Record<string, unknown>>();
   if (!page) notFound();
 
   return (
@@ -21,10 +31,10 @@ export default async function CmsSlugPage({
       <Breadcrumb title={String(page.name || slug)} />
       <section className="section-spacing">
         <div className="container">
-          <div className="section-bg rounded p-5">
+          <div className="section-bg rounded p-4 p-md-5 shadow-sm">
             <h2 className="fw-bold mb-4">{String(page.name || "")}</h2>
             <div
-              className="text-body"
+              className="text-body lh-lg"
               dangerouslySetInnerHTML={{ __html: String(page.description || "") }}
             />
           </div>

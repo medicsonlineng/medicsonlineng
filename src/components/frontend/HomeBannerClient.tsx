@@ -1,11 +1,38 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { EnrichedClinic, EnrichedService } from "@/lib/frontend-data";
 import { useApp } from "@/components/providers/AppProvider";
+
+function formatSlot12h(hhmm: string): string {
+  const [hStr, mStr] = hhmm.split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (isNaN(h) || isNaN(m)) return hhmm;
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${period}`;
+}
+
+const GATEWAY_LABELS: Record<string, string> = {
+  cash: "Cash / Pay at Clinic",
+  wallet: "Patient Wallet",
+  paystack: "Paystack (Card / Bank / USSD)",
+  flutterwave: "Flutterwave",
+  stripe: "Stripe",
+  razor: "Razorpay",
+  razorpay: "Razorpay",
+  paypal: "PayPal",
+  airtel: "Airtel Money",
+  phonepay: "PhonePe",
+  midtrans: "Midtrans",
+  cinet: "CinetPay",
+  sadad: "Sadad",
+};
 
 export function HomeBannerClient({
   sliders,
@@ -22,13 +49,18 @@ export function HomeBannerClient({
 }) {
   const router = useRouter();
   const { user } = useApp();
+  const [mounted, setMounted] = useState(false);
   const [slideIdx, setSlideIdx] = useState(0);
   const [searchQ, setSearchQ] = useState("");
 
-  // Hero Quick Booking bar state
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const tomorrowStr = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+
+  // Hero Quick Booking bar state (matches KiviCare banner.blade.php L87-143)
   const [selectedServiceId, setSelectedServiceId] = useState("");
   const [selectedClinicId, setSelectedClinicId] = useState("");
-  const [appointmentDate, setAppointmentDate] = useState(new Date().toISOString().slice(0, 10));
+  const [appointmentDate, setAppointmentDate] = useState(todayStr);
+  const [didAutoAdvanceDate, setDidAutoAdvanceDate] = useState(false);
   const [slots, setSlots] = useState<string[]>([]);
   const [selectedSlot, setSelectedSlot] = useState("");
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -36,14 +68,18 @@ export function HomeBannerClient({
   const [payMethod, setPayMethod] = useState("cash");
   const [bookingBusy, setBookingBusy] = useState(false);
 
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   const slides =
     sliders.length > 0
       ? sliders
-      : [{ id: 1, name: "MedicsOnline", image: "/img/frontend/service-detail-img.jpeg", link: "/services" }];
+      : [{ id: 1, name: "MedicsOnline Nigeria", image: "/img/frontend/banner.jpg", link: "/services" }];
 
   useEffect(() => {
     if (slides.length <= 1) return;
-    const t = setInterval(() => setSlideIdx((i) => (i + 1) % slides.length), 5000);
+    const t = setInterval(() => setSlideIdx((i) => (i + 1) % slides.length), 6000);
     return () => clearInterval(t);
   }, [slides.length]);
 
@@ -72,15 +108,25 @@ export function HomeBannerClient({
     })
       .then((r) => r.json())
       .then((d) => {
-        setSlots(d.rawSlots || []);
-        setSelectedSlot((d.rawSlots || [])[0] || "");
+        const raw: string[] = Array.isArray(d.rawSlots) ? d.rawSlots : [];
+        if (raw.length === 0 && appointmentDate === todayStr && !didAutoAdvanceDate) {
+          setDidAutoAdvanceDate(true);
+          setAppointmentDate(tomorrowStr);
+          return;
+        }
+        setSlots(raw);
+        setSelectedSlot(raw[0] || "");
+      })
+      .catch(() => {
+        setSlots([]);
+        setSelectedSlot("");
       })
       .finally(() => setLoadingSlots(false));
-  }, [selectedServiceId, selectedClinicId, appointmentDate]);
+  }, [selectedServiceId, selectedClinicId, appointmentDate, todayStr, tomorrowStr, didAutoAdvanceDate]);
 
   const handleQuickBookSubmit = async () => {
     if (!user) {
-      router.push(`/login?redirect=/booking/${selectedServiceId}`);
+      router.push(`/login?redirect=/booking/${selectedServiceId}?clinic_id=${selectedClinicId}&date=${appointmentDate}`);
       return;
     }
     setBookingBusy(true);
@@ -123,29 +169,110 @@ export function HomeBannerClient({
     doctors: { href: "/doctors", icon: "ph-stethoscope", label: "Doctors" },
   };
 
+  const payModalNode =
+    showPayModal && mounted
+      ? createPortal(
+          <>
+            <div
+              className="react-modal-backdrop"
+              style={{ zIndex: 2040 }}
+              onClick={() => setShowPayModal(false)}
+            />
+            <div className="modal fade show d-block" style={{ zIndex: 2050 }} tabIndex={-1}>
+              <div className="modal-dialog modal-dialog-centered">
+                <div className="modal-content section-bg">
+                  <div className="modal-header border-bottom">
+                    <h5 className="modal-title fw-semibold">Choose Payment Method</h5>
+                    <button
+                      type="button"
+                      className="btn-close"
+                      onClick={() => setShowPayModal(false)}
+                      aria-label="Close"
+                    />
+                  </div>
+                  <div className="modal-body">
+                    <div className="d-flex flex-column gap-2">
+                      {(paymentMethods.length ? paymentMethods : ["cash", "wallet", "paystack"]).map((m) => {
+                        const key = m.toLowerCase();
+                        return (
+                          <label
+                            key={m}
+                            className="d-flex align-items-center justify-content-between p-3 border rounded cursor-pointer"
+                          >
+                            <span className="d-flex align-items-center gap-2">
+                              <img
+                                src={`/dummy-images/payment_icons/${key}.svg`}
+                                width={22}
+                                height={22}
+                                alt={m}
+                                onError={(e) => {
+                                  (e.currentTarget as HTMLImageElement).style.display = "none";
+                                }}
+                              />
+                              <span className="fw-semibold">
+                                {GATEWAY_LABELS[key] || m}
+                              </span>
+                            </span>
+                            <input
+                              type="radio"
+                              className="form-check-input"
+                              name="quick_pay"
+                              checked={payMethod === m}
+                              onChange={() => setPayMethod(m)}
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="modal-footer border-top">
+                    <button type="button" className="btn btn-light" onClick={() => setShowPayModal(false)}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary px-4"
+                      disabled={bookingBusy}
+                      onClick={handleQuickBookSubmit}
+                    >
+                      {bookingBusy ? "Booking..." : "Confirm & Pay"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>,
+          document.body
+        )
+      : null;
+
   return (
     <>
       <div className="banner-section-wrapper position-relative">
-        <div className="main-banner position-relative overflow-hidden" style={{ minHeight: 480 }}>
-          <img
-            className="main-banner-image w-100"
-            src={slides[slideIdx]?.image}
-            alt={slides[slideIdx]?.name || "MedicsOnline"}
-            style={{ height: 520, objectFit: "cover", filter: "brightness(0.65)" }}
-          />
+        <div className="main-banner slick-slider position-relative">
+          <div className="slick-item position-relative overflow-hidden">
+            <img
+              className="main-banner-image w-100 h-100"
+              src={slides[slideIdx]?.image || "/img/frontend/banner.jpg"}
+              alt={slides[slideIdx]?.name || "MedicsOnline Healthcare"}
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).src = "/img/frontend/banner.jpg";
+              }}
+            />
+          </div>
+
           {slides.length > 1 && (
-            <div className="position-absolute bottom-0 end-0 m-4 d-flex gap-2" style={{ zIndex: 5 }}>
+            <ul className="slick-dots d-flex justify-content-center list-unstyled m-0 w-100" style={{ zIndex: 4 }}>
               {slides.map((s, i) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setSlideIdx(i)}
-                  className={`btn btn-sm rounded-pill ${i === slideIdx ? "btn-primary" : "btn-light opacity-75"}`}
-                  style={{ width: 12, height: 12, padding: 0 }}
-                  aria-label={`Slide ${i + 1}`}
-                />
+                <li key={s.id} className={i === slideIdx ? "slick-active" : ""}>
+                  <button
+                    type="button"
+                    onClick={() => setSlideIdx(i)}
+                    aria-label={`Slide ${i + 1}`}
+                  />
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
 
@@ -154,13 +281,14 @@ export function HomeBannerClient({
             <div className="row">
               <div className="col-lg-8">
                 <div className="banner-content-wrapper">
-                  <h2 className="banner-content-title mb-4">
+                  <h2 className="banner-content-title mb-4 mb-md-5">
                     {String(section1.title || "Your Health, Our Priority - Book An Appointment Today!")}
                   </h2>
 
                   {section1.enable_search !== "off" && (
                     <div className="banner-content-search-box">
                       <form
+                        id="search-form"
                         onSubmit={(e) => {
                           e.preventDefault();
                           if (searchQ.trim()) {
@@ -168,18 +296,18 @@ export function HomeBannerClient({
                           }
                         }}
                       >
-                        <div className="d-flex align-items-center p-2 rounded section-bg shadow">
+                        <div className="d-flex align-items-center p-2 rounded section-bg shadow-sm">
                           <div className="icon ps-2">
                             <i className="ph ph-magnifying-glass align-middle" />
                           </div>
                           <input
                             type="text"
-                            className="form-control border-0 bg-transparent px-2 py-2 h-auto"
+                            className="form-control px-2 py-2 h-auto"
                             placeholder="Search doctors, clinics, services..."
                             value={searchQ}
                             onChange={(e) => setSearchQ(e.target.value)}
                           />
-                          <button type="submit" className="btn btn-primary">
+                          <button type="submit" className="btn btn-primary flex-shrink-0">
                             Search
                           </button>
                         </div>
@@ -188,18 +316,18 @@ export function HomeBannerClient({
                   )}
 
                   {instantLinks.length > 0 && (
-                    <div className="mt-4">
+                    <div className="mt-md-5 mt-4">
                       <div className="d-flex flex-wrap align-items-center gap-3 instant-link">
                         <h6 className="mb-0 font-size-14 instant-link-title">
                           Instant link:
                         </h6>
-                        <ul className="list-inline m-0 p-0 d-flex flex-wrap align-items-center gap-2">
+                        <ul className="list-inline m-0 p-0 d-flex flex-wrap align-items-center row-gap-2 column-gap-3">
                           {instantLinks.map((lnk) => {
                             const meta = linkMeta[lnk.toLowerCase()];
                             if (!meta) return null;
                             return (
                               <li key={lnk}>
-                                <Link href={meta.href} className="btn btn-secondary rounded-pill btn-sm px-3 py-2">
+                                <Link href={meta.href} className="btn btn-secondary rounded-pill">
                                   <span className="d-flex align-items-center gap-2">
                                     <i className={`ph ${meta.icon}`} />
                                     {meta.label}
@@ -219,141 +347,118 @@ export function HomeBannerClient({
         </div>
       </div>
 
-      {/* Quick Appointment Booking Bar right below Hero (Exact KiviCare banner.blade.php L87-143) */}
-      <div className="container" style={{ marginTop: -36, position: "relative", zIndex: 10 }}>
-        <div className="book-appointment-box section-bg rounded px-4 py-4 shadow">
-          <h5 className="mb-3 fw-semibold">Quickly Book Your Appointment Now</h5>
-          <div className="row g-3 align-items-center">
-            <div className="col-md-3">
-              <select
-                className="form-select bg-body border-0"
-                value={selectedServiceId}
-                onChange={(e) => {
-                  setSelectedServiceId(e.target.value);
-                  setSelectedClinicId("");
-                }}
-              >
-                <option value="">Select Service</option>
-                {services.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
-            </div>
-            <div className="col-md-3">
-              <select
-                className="form-select bg-body border-0"
-                value={selectedClinicId}
-                onChange={(e) => setSelectedClinicId(e.target.value)}
-                disabled={!selectedServiceId}
-              >
-                <option value="">Select Clinic</option>
-                {matchingClinics.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </div>
-            <div className="col-md-2">
-              <input
-                type="date"
-                className="form-control bg-body border-0"
-                min={new Date().toISOString().slice(0, 10)}
-                value={appointmentDate}
-                onChange={(e) => setAppointmentDate(e.target.value)}
-              />
-            </div>
-            <div className="col-md-2">
-              <select
-                className="form-select bg-body border-0"
-                value={selectedSlot}
-                onChange={(e) => setSelectedSlot(e.target.value)}
-                disabled={loadingSlots || slots.length === 0}
-              >
-                <option value="">
-                  {loadingSlots ? "Loading..." : slots.length ? "Select Time" : "No slots"}
-                </option>
-                {slots.map((sl) => (
-                  <option key={sl} value={sl}>{sl}</option>
-                ))}
-              </select>
-            </div>
-            <div className="col-md-2">
-              <button
-                type="button"
-                className="btn btn-secondary w-100"
-                disabled={!selectedServiceId || !selectedClinicId || !selectedSlot}
-                onClick={() => {
-                  if (!user) {
-                    router.push(`/booking/${selectedServiceId}?clinic_id=${selectedClinicId}&date=${appointmentDate}`);
-                  } else {
-                    setShowPayModal(true);
-                  }
-                }}
-              >
-                Book Now
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* Quick Appointment Booking Bar (Exact banner.blade.php L87-143 structure) */}
+      {section1.enable_quick_booking !== "off" && (
+        <div className="container">
+          <div className="row">
+            <div className="col-lg-12">
+              <div className="book-appointment-box section-bg rounded px-4 px-md-5 py-4 shadow-sm">
+                <h5 className="mb-0 fw-semibold">Quickly Book Your Appointment Now</h5>
 
-      {showPayModal && (
-        <>
-          <div className="react-modal-backdrop" onClick={() => setShowPayModal(false)} />
-          <div className="modal fade show d-block" tabIndex={-1}>
-            <div className="modal-dialog modal-dialog-centered">
-              <div className="modal-content">
-                <div className="modal-header">
-                  <h5 className="modal-title">Choose Payment Method</h5>
-                  <button type="button" className="btn-close" onClick={() => setShowPayModal(false)} />
-                </div>
-                <div className="modal-body">
-                  <div className="d-flex flex-column gap-2">
-                    {paymentMethods.map((m) => (
-                      <label
-                        key={m}
-                        className="d-flex align-items-center justify-content-between p-2 border rounded cursor-pointer"
-                      >
-                        <span className="d-flex align-items-center gap-2">
-                          <img
-                            src={`/dummy-images/payment_icons/${m.toLowerCase()}.svg`}
-                            width={22}
-                            height={22}
-                            alt={m}
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = "none";
+                <div className="row align-items-center book-appointment-content mt-4 g-3">
+                  <div className="col-xl-5">
+                    <div className="row align-items-center g-3">
+                      <div className="col-md-6">
+                        <select
+                          aria-label="Select Service"
+                          className="form-select bg-body border-0"
+                          value={selectedServiceId}
+                          onChange={(e) => {
+                            setSelectedServiceId(e.target.value);
+                            setSelectedClinicId("");
+                          }}
+                        >
+                          <option value="">Select Service</option>
+                          {services.map((s) => (
+                            <option key={s.id} value={s.id}>{s.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="col-md-6">
+                        <select
+                          aria-label="Select Clinic"
+                          className="form-select bg-body border-0"
+                          value={selectedClinicId}
+                          onChange={(e) => setSelectedClinicId(e.target.value)}
+                          disabled={!selectedServiceId}
+                        >
+                          <option value="">Select Clinic</option>
+                          {matchingClinics.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}{c.city_name ? ` (${c.city_name})` : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="col-xl-7">
+                    <div className="row align-items-center g-3">
+                      <div className="col-md-5 date-filter-input">
+                        <div className="input-group custom-input-group position-relative">
+                          <input
+                            type="date"
+                            aria-label="Choose your date"
+                            className="form-control bg-body border-0 kivi-date-input"
+                            min={todayStr}
+                            value={appointmentDate}
+                            onChange={(e) => {
+                              setDidAutoAdvanceDate(true);
+                              setAppointmentDate(e.target.value);
                             }}
                           />
-                          <span className="fw-semibold text-capitalize">{m}</span>
-                        </span>
-                        <input
-                          type="radio"
-                          className="form-check-input"
-                          name="quick_pay"
-                          checked={payMethod === m}
-                          onChange={() => setPayMethod(m)}
-                        />
-                      </label>
-                    ))}
+                          <span className="input-group-text pointer-events-none">
+                            <i className="ph ph-calendar" />
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="col-md-4">
+                        <select
+                          aria-label="Select Time"
+                          className="form-select bg-body border-0"
+                          value={selectedSlot}
+                          onChange={(e) => setSelectedSlot(e.target.value)}
+                          disabled={loadingSlots || slots.length === 0}
+                        >
+                          <option value="">
+                            {loadingSlots ? "Loading..." : slots.length ? "Select Time" : "Select Time"}
+                          </option>
+                          {slots.map((sl) => (
+                            <option key={sl} value={sl}>{formatSlot12h(sl)}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="col-md-3">
+                        <button
+                          type="button"
+                          className="btn btn-secondary w-100"
+                          disabled={!selectedServiceId || !selectedClinicId || !selectedSlot}
+                          onClick={() => {
+                            if (!user) {
+                              router.push(
+                                `/booking/${selectedServiceId}?clinic_id=${selectedClinicId}&date=${appointmentDate}`
+                              );
+                            } else {
+                              setShowPayModal(true);
+                            }
+                          }}
+                        >
+                          Book Now
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <div className="modal-footer">
-                  <button type="button" className="btn btn-light" onClick={() => setShowPayModal(false)}>
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={bookingBusy}
-                    onClick={handleQuickBookSubmit}
-                  >
-                    {bookingBusy ? "Booking..." : "Confirm & Pay"}
-                  </button>
                 </div>
               </div>
             </div>
           </div>
-        </>
+        </div>
       )}
+
+      {payModalNode}
     </>
   );
 }

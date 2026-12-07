@@ -11,8 +11,8 @@ export default function OrderMedicinePage() {
       subtitle="Order replenishment stock from pharmaceutical suppliers"
       columns={[
         { key: "id", label: "PO #" },
-        { key: "medicine_id", label: "Medicine ID" },
-        { key: "supplier_id", label: "Supplier ID" },
+        { key: "medicine_name", label: "Medicine", render: (r) => <strong>{String(r.medicine_name || `Medicine #${r.medicine_id}`)}</strong> },
+        { key: "supplier_name", label: "Supplier", render: (r) => <span>{String(r.supplier_name || `Supplier #${r.supplier_id}`)}</span> },
         { key: "quantity", label: "Qty" },
         { key: "order_date", label: "Order Date" },
         { key: "delivery_date", label: "Delivery Date" },

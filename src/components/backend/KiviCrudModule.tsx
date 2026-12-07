@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import Swal from "sweetalert2";
 
@@ -32,6 +33,37 @@ export interface ExtraRowAction {
   onClick?: (row: Record<string, unknown>, reload: () => void) => void;
 }
 
+function formatOptionLabel(item: Record<string, unknown>, field: CrudField): string {
+  if (field.optionLabelKey && item[field.optionLabelKey]) {
+    return String(item[field.optionLabelKey]);
+  }
+  if (field.optionsResource === "customers" || field.optionsResource === "multivendors" || field.optionsResource === "receptionists" || field.optionsResource === "pharma") {
+    const name = `${item.first_name || ""} ${item.last_name || ""}`.trim();
+    return name ? `${name}${item.email ? ` (${String(item.email)})` : ""}` : String(item.email || `#${item.id}`);
+  }
+  if (field.optionsResource === "doctors") {
+    const name = `${item.first_name || ""} ${item.last_name || ""}`.trim();
+    return name ? `Dr. ${name}${item.email ? ` (${String(item.email)})` : ""}` : `Doctor #${item.id}`;
+  }
+  if (field.optionsResource === "encounters") {
+    const pat = item.patient_name ? ` — ${String(item.patient_name)}` : "";
+    const dt = item.encounter_date ? ` (${String(item.encounter_date)})` : "";
+    return `Encounter #${item.id}${pat}${dt}`;
+  }
+  if (field.optionsResource === "suppliers") {
+    const name = `${item.first_name || ""} ${item.last_name || ""}`.trim();
+    return name || String(item.email || `Supplier #${item.id}`);
+  }
+  if (item.first_name) {
+    return `${item.first_name} ${item.last_name || ""}`.trim();
+  }
+  if (item.bed) {
+    const cl = item.clinic_name ? ` — ${String(item.clinic_name)}` : "";
+    return `${String(item.bed)}${cl}`;
+  }
+  return String(item.name || item.title || item.type || `#${item.id}`);
+}
+
 export function KiviCrudModule({
   resource,
   title,
@@ -57,6 +89,7 @@ export function KiviCrudModule({
   extraActions?: ExtraRowAction[];
   headerExtra?: React.ReactNode;
 }) {
+  const [mounted, setMounted] = useState(false);
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -73,6 +106,12 @@ export function KiviCrudModule({
   const [formState, setFormState] = useState<Record<string, unknown>>({});
   const [saving, setSaving] = useState(false);
   const [dynamicOptions, setDynamicOptions] = useState<Record<string, Array<{ value: number; label: string }>>>({});
+  const [loadingFields, setLoadingFields] = useState<Record<string, boolean>>({});
+  const fetchedKeysRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -80,43 +119,88 @@ export function KiviCrudModule({
       const qs = new URLSearchParams({ page: String(page), limit: "15" });
       if (search.trim()) qs.set("search", search.trim());
       if (statusFilter !== "") qs.set("status", statusFilter);
-      const res = await fetch(`/api/backend/crud/${resource}?${qs.toString()}`);
+      const res = await fetch(`/api/backend/crud/${resource}?${qs.toString()}`, {
+        credentials: "include",
+        cache: "no-store",
+      });
       const d = await res.json();
       if (d.status) {
         setRows(d.data || []);
         setTotal(d.pagination?.total || 0);
         setPages(Math.max(1, d.pagination?.pages || 1));
+      } else {
+        toast.error(d.message || `Failed to load ${title.toLowerCase()}.`);
       }
+    } catch {
+      toast.error(`Network error loading ${title.toLowerCase()}.`);
     } finally {
       setLoading(false);
     }
-  }, [resource, page, search, statusFilter]);
+  }, [resource, page, search, statusFilter, title]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  // Load dynamic select options when drawer opens
-  useEffect(() => {
-    if (!drawerOpen) return;
+  // Stable field resource signature so drawer opens load all selects reliably without loops
+  const dynamicFieldSpecs = fields
+    .filter((f) => Boolean(f.optionsResource))
+    .map((f) => `${f.name}:${f.optionsResource}`)
+    .join("|");
+
+  const loadDynamicSelects = useCallback(async () => {
     const needed = fields.filter((f) => f.optionsResource);
-    needed.forEach((f) => {
-      if (!f.optionsResource || dynamicOptions[f.name]) return;
-      fetch(`/api/backend/crud/${f.optionsResource}?limit=200`)
-        .then((r) => r.json())
-        .then((d) => {
-          const list = (d.data || []).map((item: Record<string, unknown>) => ({
-            value: Number(item.id),
-            label: f.optionLabelKey
-              ? String(item[f.optionLabelKey] || item.name || item.title || `#${item.id}`)
-              : item.first_name
-              ? `${item.first_name} ${item.last_name || ""}`.trim()
-              : String(item.name || item.title || item.type || `#${item.id}`),
-          }));
-          setDynamicOptions((prev) => ({ ...prev, [f.name]: list }));
-        });
+    const pending = needed.filter((f) => {
+      const cacheKey = `${f.name}:${f.optionsResource}`;
+      return f.optionsResource && !fetchedKeysRef.current.has(cacheKey);
     });
-  }, [drawerOpen, fields, dynamicOptions]);
+    if (pending.length === 0) return;
+
+    const resourceNames = Array.from(new Set(pending.map((f) => f.optionsResource!)));
+    const loadingPatch: Record<string, boolean> = {};
+    for (const f of pending) {
+      fetchedKeysRef.current.add(`${f.name}:${f.optionsResource}`);
+      loadingPatch[f.name] = true;
+    }
+    setLoadingFields((prev) => ({ ...prev, ...loadingPatch }));
+
+    try {
+      const res = await fetch(
+        `/api/backend/select-options?resources=${encodeURIComponent(resourceNames.join(","))}`,
+        { credentials: "include", cache: "no-store" }
+      );
+      const json = await res.json();
+      if (!json?.status || !json?.data) {
+        for (const f of pending) fetchedKeysRef.current.delete(`${f.name}:${f.optionsResource}`);
+        return;
+      }
+      const nextOpts: Record<string, Array<{ value: number; label: string }>> = {};
+      for (const f of pending) {
+        const rawList = (json.data[f.optionsResource!] || []) as Array<Record<string, unknown>>;
+        nextOpts[f.name] = rawList.map((item) => ({
+          value: Number(item.id),
+          label: formatOptionLabel(item, f),
+        }));
+      }
+      setDynamicOptions((prev) => ({ ...prev, ...nextOpts }));
+    } catch {
+      for (const f of pending) fetchedKeysRef.current.delete(`${f.name}:${f.optionsResource}`);
+    } finally {
+      const donePatch: Record<string, boolean> = {};
+      for (const f of pending) donePatch[f.name] = false;
+      setLoadingFields((prev) => ({ ...prev, ...donePatch }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dynamicFieldSpecs]);
+
+  // Pre-load dynamic selects on mount so "+ New" & "Edit" drawers populate instantaneously
+  useEffect(() => {
+    loadDynamicSelects();
+  }, [loadDynamicSelects]);
+
+  useEffect(() => {
+    if (drawerOpen) loadDynamicSelects();
+  }, [drawerOpen, loadDynamicSelects]);
 
   const openCreate = () => {
     setEditingRow(null);
@@ -146,6 +230,7 @@ export function KiviCrudModule({
       const res = await fetch(`/api/backend/crud/${resource}`, {
         method,
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify(editingRow ? { ...formState, id: editingRow.id } : formState),
       });
       const d = await res.json();
@@ -156,6 +241,8 @@ export function KiviCrudModule({
       toast.success(d.message || "Saved!");
       setDrawerOpen(false);
       loadData();
+    } catch {
+      toast.error("Failed to save record.");
     } finally {
       setSaving(false);
     }
@@ -166,12 +253,15 @@ export function KiviCrudModule({
     const res = await fetch(`/api/backend/crud/${resource}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "include",
       body: JSON.stringify({ _action: "toggle_status", id: row.id, status: next }),
     });
     const d = await res.json();
     if (d.status) {
       toast.success("Status updated.");
       loadData();
+    } else {
+      toast.error(d.message || "Failed to update status.");
     }
   };
 
@@ -186,11 +276,16 @@ export function KiviCrudModule({
       confirmButtonText: "Yes, delete it!",
     });
     if (!result.isConfirmed) return;
-    const res = await fetch(`/api/backend/crud/${resource}?id=${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/backend/crud/${resource}?id=${id}`, {
+      method: "DELETE",
+      credentials: "include",
+    });
     const d = await res.json();
     if (d.status) {
       toast.success("Deleted.");
       loadData();
+    } else {
+      toast.error(d.message || "Delete failed.");
     }
   };
 
@@ -203,6 +298,7 @@ export function KiviCrudModule({
     const res = await fetch(`/api/backend/crud/${resource}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "include",
       body: JSON.stringify(payload),
     });
     const d = await res.json();
@@ -211,12 +307,127 @@ export function KiviCrudModule({
       setSelectedIds([]);
       setBulkAction("");
       loadData();
+    } else {
+      toast.error(d.message || "Bulk action failed.");
     }
   };
 
   const toggleAll = (checked: boolean) => {
     setSelectedIds(checked ? rows.map((r) => Number(r.id)) : []);
   };
+
+  const drawerNode =
+    drawerOpen && mounted
+      ? createPortal(
+          <>
+            <div
+              className="react-offcanvas-backdrop"
+              style={{ zIndex: 1085 }}
+              onClick={() => setDrawerOpen(false)}
+            />
+            <div
+              className="offcanvas offcanvas-end show"
+              style={{ width: 540, maxWidth: "100vw", zIndex: 1090 }}
+            >
+              <div className="offcanvas-header border-bottom">
+                <h5 className="offcanvas-title fw-semibold mb-0">
+                  {editingRow ? `Edit ${title}` : `New ${title}`}
+                </h5>
+                <button
+                  type="button"
+                  className="btn-close"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-label="Close"
+                />
+              </div>
+              <form onSubmit={handleSave} className="offcanvas-body d-flex flex-column">
+                <div className="row g-3 flex-grow-1">
+                  {fields.map((f) => {
+                    const opts = f.options || dynamicOptions[f.name] || [];
+                    const isFetching = Boolean(loadingFields[f.name]);
+                    return (
+                      <div key={f.name} className={f.col || "col-12"}>
+                        {f.type === "checkbox" ? (
+                          <div className="form-check form-switch mt-2">
+                            <input
+                              type="checkbox"
+                              className="form-check-input"
+                              id={`field-${f.name}`}
+                              checked={Number(formState[f.name]) === 1}
+                              onChange={(e) =>
+                                setFormState({ ...formState, [f.name]: e.target.checked ? 1 : 0 })
+                              }
+                            />
+                            <label className="form-check-label" htmlFor={`field-${f.name}`}>
+                              {f.label}
+                            </label>
+                          </div>
+                        ) : (
+                          <>
+                            <label className="form-label small fw-semibold">
+                              {f.label} {f.required && !editingRow && <span className="text-danger">*</span>}
+                            </label>
+                            {f.type === "textarea" ? (
+                              <textarea
+                                className="form-control"
+                                rows={3}
+                                required={f.required && !editingRow}
+                                placeholder={f.placeholder}
+                                value={String(formState[f.name] ?? "")}
+                                onChange={(e) => setFormState({ ...formState, [f.name]: e.target.value })}
+                              />
+                            ) : f.type === "select" ? (
+                              <select
+                                className="form-select"
+                                required={f.required && !editingRow}
+                                disabled={isFetching}
+                                value={String(formState[f.name] ?? "")}
+                                onChange={(e) => setFormState({ ...formState, [f.name]: e.target.value })}
+                              >
+                                <option value="">
+                                  {isFetching ? `Loading ${f.label}...` : `Select ${f.label}`}
+                                </option>
+                                {opts.map((o) => (
+                                  <option key={String(o.value)} value={String(o.value)}>
+                                    {o.label}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type={f.type || "text"}
+                                className="form-control"
+                                required={f.required && !editingRow}
+                                placeholder={f.placeholder}
+                                value={String(formState[f.name] ?? "")}
+                                onChange={(e) =>
+                                  setFormState({
+                                    ...formState,
+                                    [f.name]: f.type === "number" ? e.target.value : e.target.value,
+                                  })
+                                }
+                              />
+                            )}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="pt-3 mt-4 border-top d-flex justify-content-end gap-2">
+                  <button type="button" className="btn btn-light" onClick={() => setDrawerOpen(false)}>
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={saving} className="btn btn-primary px-4">
+                    {saving ? "Saving..." : "Save"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </>,
+          document.body
+        )
+      : null;
 
   return (
     <div>
@@ -458,99 +669,7 @@ export function KiviCrudModule({
         </div>
       </div>
 
-      {/* Offcanvas Form Drawer (Exact KiviCare FormOffcanvas UX) */}
-      {drawerOpen && (
-        <>
-          <div className="react-offcanvas-backdrop" onClick={() => setDrawerOpen(false)} />
-          <div className="offcanvas offcanvas-end show" style={{ width: 540 }}>
-            <div className="offcanvas-header border-bottom">
-              <h5 className="offcanvas-title fw-semibold">
-                {editingRow ? `Edit ${title}` : `New ${title}`}
-              </h5>
-              <button type="button" className="btn-close" onClick={() => setDrawerOpen(false)} />
-            </div>
-            <form onSubmit={handleSave} className="offcanvas-body d-flex flex-column">
-              <div className="row g-3 flex-grow-1">
-                {fields.map((f) => {
-                  const opts = f.options || dynamicOptions[f.name] || [];
-                  return (
-                    <div key={f.name} className={f.col || "col-12"}>
-                      {f.type === "checkbox" ? (
-                        <div className="form-check form-switch mt-2">
-                          <input
-                            type="checkbox"
-                            className="form-check-input"
-                            id={`field-${f.name}`}
-                            checked={Number(formState[f.name]) === 1}
-                            onChange={(e) =>
-                              setFormState({ ...formState, [f.name]: e.target.checked ? 1 : 0 })
-                            }
-                          />
-                          <label className="form-check-label" htmlFor={`field-${f.name}`}>
-                            {f.label}
-                          </label>
-                        </div>
-                      ) : (
-                        <>
-                          <label className="form-label small fw-semibold">
-                            {f.label} {f.required && !editingRow && <span className="text-danger">*</span>}
-                          </label>
-                          {f.type === "textarea" ? (
-                            <textarea
-                              className="form-control"
-                              rows={3}
-                              required={f.required && !editingRow}
-                              placeholder={f.placeholder}
-                              value={String(formState[f.name] ?? "")}
-                              onChange={(e) => setFormState({ ...formState, [f.name]: e.target.value })}
-                            />
-                          ) : f.type === "select" ? (
-                            <select
-                              className="form-select"
-                              required={f.required && !editingRow}
-                              value={String(formState[f.name] ?? "")}
-                              onChange={(e) => setFormState({ ...formState, [f.name]: e.target.value })}
-                            >
-                              <option value="">Select {f.label}</option>
-                              {opts.map((o) => (
-                                <option key={String(o.value)} value={String(o.value)}>
-                                  {o.label}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <input
-                              type={f.type || "text"}
-                              className="form-control"
-                              required={f.required && !editingRow}
-                              placeholder={f.placeholder}
-                              value={String(formState[f.name] ?? "")}
-                              onChange={(e) =>
-                                setFormState({
-                                  ...formState,
-                                  [f.name]: f.type === "number" ? Number(e.target.value) : e.target.value,
-                                })
-                              }
-                            />
-                          )}
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="pt-3 mt-4 border-top d-flex justify-content-end gap-2">
-                <button type="button" className="btn btn-light" onClick={() => setDrawerOpen(false)}>
-                  Cancel
-                </button>
-                <button type="submit" disabled={saving} className="btn btn-primary px-4">
-                  {saving ? "Saving..." : "Save"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </>
-      )}
+      {drawerNode}
     </div>
   );
 }

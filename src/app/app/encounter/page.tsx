@@ -13,9 +13,9 @@ export default function EncounterListPage() {
       columns={[
         { key: "id", label: "ID", render: (r) => <strong className="text-primary">#{String(r.id)}</strong> },
         { key: "encounter_date", label: "Date" },
-        { key: "user_id", label: "Patient ID", render: (r) => `Patient #${r.user_id}` },
-        { key: "doctor_id", label: "Doctor ID", render: (r) => `Doctor #${r.doctor_id}` },
-        { key: "clinic_id", label: "Clinic ID", render: (r) => `Clinic #${r.clinic_id}` },
+        { key: "patient_name", label: "Patient", render: (r) => <span className="fw-semibold">{String(r.patient_name || `Patient #${r.user_id}`)}</span> },
+        { key: "doctor_name", label: "Doctor", render: (r) => <span>{String(r.doctor_name || `Doctor #${r.doctor_id}`)}</span> },
+        { key: "clinic_name", label: "Clinic", render: (r) => <span className="small">{String(r.clinic_name || `Clinic #${r.clinic_id}`)}</span> },
         { key: "description", label: "Description" },
         {
           key: "status",

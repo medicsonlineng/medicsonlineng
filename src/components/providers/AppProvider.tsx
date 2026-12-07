@@ -65,7 +65,7 @@ const DEFAULT_BRANDING: AppBranding = {
   mini_logo: "/img/logo/mini_logo.webp",
   dark_mini_logo: "/img/logo/dark_mini_logo.webp",
   favicon: "/img/logo/favicon.webp",
-  helpline_number: "+234 800 633 4276",
+  helpline_number: "+234 703 858 7375",
   inquriy_email: "support@medicsonline.com",
   short_description: "MedicsOnline: Simplifying online appointments.",
 };

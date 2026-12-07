@@ -13,12 +13,12 @@ export default function BedAllocationPage() {
       subtitle="Assign hospital beds to admitted patients & track stay duration, vitals & charges"
       columns={[
         { key: "id", label: "ID" },
-        { key: "patient_id", label: "Patient ID", render: (r) => `Patient #${r.patient_id}` },
-        { key: "bed_master_id", label: "Bed ID", render: (r) => `Bed #${r.bed_master_id}` },
+        { key: "patient_name", label: "Patient", render: (r) => <strong>{String(r.patient_name || `Patient #${r.patient_id}`)}</strong> },
+        { key: "bed_name", label: "Bed", render: (r) => <span>{String(r.bed_name || `Bed #${r.bed_master_id}`)}{r.bed_type_name ? ` (${String(r.bed_type_name)})` : ""}</span> },
+        { key: "clinic_name", label: "Clinic", render: (r) => <span className="small">{String(r.clinic_name || `Clinic #${r.clinic_id || "-"}`)}</span> },
         { key: "assign_date", label: "Assign Date" },
         { key: "discharge_date", label: "Discharge Date" },
         { key: "charge", label: "Charge", render: (r) => formatCurrency(Number(r.charge || 0)) },
-        { key: "temperature", label: "Temp" },
         { key: "status", label: "Active", type: "status" },
       ]}
       fields={[

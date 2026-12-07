@@ -14,9 +14,9 @@ export default function BedMasterPage() {
       subtitle="Manage clinic beds, daily rates, capacities & maintenance toggles"
       columns={[
         { key: "id", label: "ID" },
-        { key: "bed", label: "Bed Name / Code" },
-        { key: "bed_type_id", label: "Type ID" },
-        { key: "clinic_id", label: "Clinic ID" },
+        { key: "bed", label: "Bed Name / Code", render: (r) => <strong>{String(r.bed)}</strong> },
+        { key: "bed_type_name", label: "Bed Type", render: (r) => <span className="badge bg-primary-subtle text-primary">{String(r.bed_type_name || `Type #${r.bed_type_id}`)}</span> },
+        { key: "clinic_name", label: "Clinic", render: (r) => <span className="small">{String(r.clinic_name || `Clinic #${r.clinic_id}`)}</span> },
         { key: "charges", label: "Daily Charge", render: (r) => formatCurrency(Number(r.charges || 0)) },
         { key: "capacity", label: "Capacity" },
         {

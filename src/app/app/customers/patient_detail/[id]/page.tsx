@@ -2,6 +2,8 @@ import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connectDB } from "@/lib/db";
+import { getPrimaryCurrency } from "@/lib/settings";
+import { formatCurrencyAmount } from "@/lib/currency";
 import { User, Appointment, PatientEncounter, OtherPatient, Wallet } from "@/models";
 
 export const dynamic = "force-dynamic";
@@ -15,15 +17,17 @@ export default async function PatientDetailAdminPage({
   const uid = Number(id);
   await connectDB();
 
-  const [patient, appointments, encounters, otherPatients, wallet] = await Promise.all([
+  const [patient, appointments, encounters, otherPatients, wallet, currency] = await Promise.all([
     User.findOne({ id: uid }).lean<Record<string, unknown>>(),
     Appointment.find({ user_id: uid, deleted_at: null }).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
     PatientEncounter.find({ user_id: uid, deleted_at: null }).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
     OtherPatient.find({ user_id: uid, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     Wallet.findOne({ user_id: uid }).lean<{ amount?: number }>(),
+    getPrimaryCurrency(),
   ]);
 
   if (!patient) notFound();
+  const fmt = (val: unknown) => formatCurrencyAmount(Number(val || 0), currency);
 
   return (
     <div>
@@ -45,7 +49,7 @@ export default async function PatientDetailAdminPage({
                 <div><strong>Gender:</strong> {String(patient.gender || "-")}</div>
                 <div><strong>DOB:</strong> {String(patient.date_of_birth || "-")}</div>
                 <div><strong>Address:</strong> {String(patient.address || "-")}</div>
-                <div><strong>Wallet Balance:</strong> ${Number(wallet?.amount || 0).toFixed(2)}</div>
+                <div><strong>Wallet Balance:</strong> {fmt(wallet?.amount)}</div>
               </div>
             </div>
           </div>
@@ -88,7 +92,7 @@ export default async function PatientDetailAdminPage({
                   <td>{String(a.appointment_date)}</td>
                   <td>{String(a.appointment_time)}</td>
                   <td><span className="badge bg-primary-subtle text-primary">{String(a.status)}</span></td>
-                  <td>${Number(a.total_amount || 0).toFixed(2)}</td>
+                  <td>{fmt(a.total_amount)}</td>
                   <td><Link href={`/app/appointments/clinicAppointmentDetail/${a.id}`} className="btn btn-sm btn-outline-primary">View</Link></td>
                 </tr>
               ))}

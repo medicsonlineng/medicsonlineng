@@ -399,24 +399,24 @@ small.text-muted {
   position: fixed;
   inset: 0;
   background: rgba(15, 23, 42, 0.58);
-  z-index: 1045;
+  z-index: 2040;
 }
 
 .react-offcanvas-backdrop {
   position: fixed;
   inset: 0;
   background: rgba(15, 23, 42, 0.48);
-  z-index: 1044;
+  z-index: 1085;
 }
 
 .offcanvas.show {
   visibility: visible !important;
   transform: none !important;
-  z-index: 1050;
+  z-index: 1090 !important;
 }
 
 .modal.show {
-  z-index: 1055;
+  z-index: 2050 !important;
 }
 
 /* Line clamp utilities used across KiviCare cards */
@@ -456,6 +456,25 @@ small.text-muted {
 /* ==========================================================================
    HERO BANNER TEXT & FROSTED SURFACE CONTRAST (LIGHT & DARK MODE)
    ========================================================================== */
+.banner-section-wrapper .main-banner .slick-item {
+  height: 76vh;
+  min-height: 500px;
+  max-height: 660px;
+}
+
+.banner-section-wrapper .main-banner .slick-item .main-banner-image {
+  object-fit: cover;
+  object-position: center top;
+}
+
+[data-bs-theme="light"] .banner-section-wrapper .main-banner .slick-item::before {
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.22) 0%, rgba(15, 23, 42, 0.04) 65%, rgba(15, 23, 42, 0.02) 100%);
+}
+
+[data-bs-theme="dark"] .banner-section-wrapper .main-banner .slick-item::before {
+  background: linear-gradient(90deg, rgba(10, 12, 18, 0.6) 0%, rgba(10, 12, 18, 0.28) 65%, rgba(10, 12, 18, 0.15) 100%);
+}
+
 [data-bs-theme="light"] .banner-section-wrapper .banner-content .banner-content-wrapper::after {
   background-color: rgba(255, 255, 255, 0.92) !important;
   opacity: 1 !important;
@@ -493,6 +512,30 @@ small.text-muted {
 [data-bs-theme="dark"] .banner-section-wrapper .banner-content .banner-content-title,
 [data-bs-theme="dark"] .banner-section-wrapper .banner-content .instant-link-title {
   color: #ffffff !important;
+}
+
+/* Hide duplicate browser date-picker icon when inside .custom-input-group */
+.kivi-date-input::-webkit-calendar-picker-indicator {
+  opacity: 0;
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 44px;
+  height: 100%;
+  cursor: pointer;
+  z-index: 3;
+}
+
+.pointer-events-none {
+  pointer-events: none;
+}
+
+[data-bs-theme="light"] .section-background {
+  background-color: #ffffff;
+}
+
+[data-bs-theme="dark"] .section-background {
+  background-color: #1e1e24;
 }
 
 /* ==========================================================================
@@ -562,12 +605,53 @@ header.kivi-frontend-header .iq-navbar {
   left: 0;
   width: 256px;
   z-index: 1060 !important;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: visible !important;
   transition: transform 0.22s ease, width 0.2s ease;
+}
+
+.kivi-backend-sidebar .sidebar-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  max-height: none !important;
+}
+
+.kivi-sidebar-toggle-btn {
+  position: absolute;
+  right: -13px;
+  top: 20px;
+  width: 26px !important;
+  height: 26px !important;
+  z-index: 1065;
+  border: 2px solid var(--kivi-surface);
 }
 
 .kivi-backend-sidebar.sidebar-mini {
   width: 78px;
+}
+
+/* Override Hope UI backend.css .sidebar-mini span-hiding so icons ALWAYS stay crisp & centered */
+.kivi-backend-sidebar.sidebar-mini .navbar-nav .nav-item .nav-link {
+  justify-content: center !important;
+  padding: 0.62rem 0 !important;
+  margin-left: auto;
+  margin-right: auto;
+  width: 52px;
+}
+
+.kivi-backend-sidebar.sidebar-mini .navbar-nav .nav-item .nav-link .kivi-nav-icon,
+.kivi-backend-sidebar.sidebar-mini .navbar-nav .nav-item .nav-link i {
+  opacity: 1 !important;
+  transform: none !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  visibility: visible !important;
+  width: 22px;
+  height: 22px;
+  font-size: 20px !important;
 }
 
 .kivi-backend-main {

@@ -23,6 +23,8 @@ export default function BillingRecordsPage() {
             </Link>
           ),
         },
+        { key: "patient_name", label: "Patient", render: (r) => <strong>{String(r.patient_name || `Patient #${r.user_id}`)}</strong> },
+        { key: "clinic_name", label: "Clinic", render: (r) => <span className="small">{String(r.clinic_name || `Clinic #${r.clinic_id}`)}</span> },
         { key: "service_name", label: "Primary Service" },
         { key: "date", label: "Date" },
         { key: "service_amount", label: "Services", render: (r) => formatCurrency(Number(r.service_amount || 0)) },

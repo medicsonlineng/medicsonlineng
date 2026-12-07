@@ -1,0 +1,186 @@
+import { NextRequest, NextResponse } from "next/server";
+import { connectDB } from "@/lib/db";
+import { getSessionUser } from "@/lib/auth";
+import {
+  User,
+  Clinic,
+  ClinicsService,
+  ClinicsCategory,
+  PatientEncounter,
+  BedType,
+  BedMaster,
+  MedicineCategory,
+  MedicineForm,
+  Manufacturer,
+  Supplier,
+  SupplierType,
+  Medicine,
+  Country,
+  State,
+  SystemServiceCategory,
+} from "@/models";
+
+export async function GET(request: NextRequest) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+
+  await connectDB();
+  const raw = request.nextUrl.searchParams.get("resources") || "";
+  const requested = Array.from(
+    new Set(
+      raw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  );
+
+  const out: Record<string, Array<Record<string, unknown>>> = {};
+
+  await Promise.all(
+    requested.map(async (resName) => {
+      switch (resName) {
+        case "customers":
+          out[resName] = await User.find({ user_type: "user", deleted_at: null })
+            .select("id first_name last_name email mobile")
+            .sort({ id: -1 })
+            .limit(300)
+            .lean();
+          break;
+        case "doctors":
+          out[resName] = await User.find({ user_type: "doctor", deleted_at: null })
+            .select("id first_name last_name email mobile")
+            .sort({ id: -1 })
+            .limit(300)
+            .lean();
+          break;
+        case "receptionists":
+          out[resName] = await User.find({ user_type: "receptionist", deleted_at: null })
+            .select("id first_name last_name email")
+            .sort({ id: -1 })
+            .limit(200)
+            .lean();
+          break;
+        case "multivendors":
+          out[resName] = await User.find({ user_type: "vendor", deleted_at: null })
+            .select("id first_name last_name email")
+            .sort({ id: -1 })
+            .limit(200)
+            .lean();
+          break;
+        case "pharma":
+          out[resName] = await User.find({ user_type: "pharma", deleted_at: null })
+            .select("id first_name last_name email")
+            .sort({ id: -1 })
+            .limit(200)
+            .lean();
+          break;
+        case "clinics":
+          out[resName] = await Clinic.find({ deleted_at: null })
+            .select("id name address")
+            .sort({ id: 1 })
+            .limit(250)
+            .lean();
+          break;
+        case "services":
+          out[resName] = await ClinicsService.find({ deleted_at: null })
+            .select("id name charges duration_min")
+            .sort({ id: 1 })
+            .limit(250)
+            .lean();
+          break;
+        case "categories":
+          out[resName] = await ClinicsCategory.find({ deleted_at: null })
+            .select("id name")
+            .sort({ id: 1 })
+            .limit(250)
+            .lean();
+          break;
+        case "specializations":
+          out[resName] = await SystemServiceCategory.find({ deleted_at: null })
+            .select("id name")
+            .sort({ id: 1 })
+            .limit(250)
+            .lean();
+          break;
+        case "encounters": {
+          const encs = await PatientEncounter.find({ deleted_at: null })
+            .select("id encounter_date user_id doctor_id")
+            .sort({ id: -1 })
+            .limit(150)
+            .lean<Array<Record<string, unknown>>>();
+          const uIds = Array.from(new Set(encs.map((e) => Number(e.user_id)).filter(Boolean)));
+          const us = uIds.length
+            ? await User.find({ id: { $in: uIds } }).select("id first_name last_name").lean<Array<Record<string, unknown>>>()
+            : [];
+          const uMap = new Map(us.map((u) => [Number(u.id), `${u.first_name || ""} ${u.last_name || ""}`.trim()]));
+          out[resName] = encs.map((e) => ({
+            ...e,
+            patient_name: uMap.get(Number(e.user_id)) || `Patient #${e.user_id}`,
+          }));
+          break;
+        }
+        case "bed-types":
+          out[resName] = await BedType.find({ deleted_at: null })
+            .select("id type")
+            .sort({ id: 1 })
+            .limit(150)
+            .lean();
+          break;
+        case "bed-master": {
+          const beds = await BedMaster.find({ deleted_at: null })
+            .select("id bed clinic_id charges")
+            .sort({ id: 1 })
+            .limit(200)
+            .lean<Array<Record<string, unknown>>>();
+          const clIds = Array.from(new Set(beds.map((b) => Number(b.clinic_id)).filter(Boolean)));
+          const cls = clIds.length
+            ? await Clinic.find({ id: { $in: clIds } }).select("id name").lean<Array<Record<string, unknown>>>()
+            : [];
+          const clMap = new Map(cls.map((c) => [Number(c.id), String(c.name || "")]));
+          out[resName] = beds.map((b) => ({
+            ...b,
+            clinic_name: clMap.get(Number(b.clinic_id)) || "",
+          }));
+          break;
+        }
+        case "medicines":
+          out[resName] = await Medicine.find({ deleted_at: null })
+            .select("id name quntity selling_price")
+            .sort({ name: 1 })
+            .limit(300)
+            .lean();
+          break;
+        case "medicine-categories":
+          out[resName] = await MedicineCategory.find({}).select("id name").sort({ name: 1 }).limit(200).lean();
+          break;
+        case "medicine-forms":
+          out[resName] = await MedicineForm.find({}).select("id name").sort({ name: 1 }).limit(200).lean();
+          break;
+        case "manufacturers":
+          out[resName] = await Manufacturer.find({}).select("id name").sort({ name: 1 }).limit(200).lean();
+          break;
+        case "suppliers":
+          out[resName] = await Supplier.find({ deleted_at: null })
+            .select("id first_name last_name email")
+            .sort({ id: -1 })
+            .limit(200)
+            .lean();
+          break;
+        case "supplier-types":
+          out[resName] = await SupplierType.find({}).select("id name").sort({ name: 1 }).limit(200).lean();
+          break;
+        case "countries":
+          out[resName] = await Country.find({ deleted_at: null }).select("id name").sort({ name: 1 }).limit(300).lean();
+          break;
+        case "states":
+          out[resName] = await State.find({ deleted_at: null }).select("id name country_id").sort({ id: 1 }).limit(300).lean();
+          break;
+        default:
+          out[resName] = [];
+      }
+    })
+  );
+
+  return NextResponse.json({ status: true, data: out });
+}

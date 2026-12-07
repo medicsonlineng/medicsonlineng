@@ -60,7 +60,7 @@ export default async function RootLayout({
       <body>
         <AppProvider initialLocale={locale} initialDir={dir}>
           {children}
-          <Toaster position="top-right" richColors closeButton />
+          <Toaster position="bottom-right" richColors closeButton />
         </AppProvider>
       </body>
     </html>
