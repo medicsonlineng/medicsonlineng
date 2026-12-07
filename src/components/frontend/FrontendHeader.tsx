@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
 import { AVAILABLE_LOCALES, type LocaleCode } from "@/lib/i18n";
+import { PortalDropdown } from "@/components/common/PortalDropdown";
 
 interface HeaderNotif {
   id: string;
@@ -45,6 +46,10 @@ export function FrontendHeader({
   const [loggingOut, setLoggingOut] = useState(false);
   const [notifications, setNotifications] = useState<HeaderNotif[]>([]);
 
+  const notifBtnRef = useRef<HTMLButtonElement>(null);
+  const langBtnRef = useRef<HTMLButtonElement>(null);
+  const userBtnRef = useRef<HTMLButtonElement>(null);
+
   const isPatient = Boolean(user && (user.roles.includes("user") || user.user_type === "user"));
   const isStaff = Boolean(user && !isPatient);
 
@@ -56,19 +61,22 @@ export function FrontendHeader({
     setUserMenuOpen(false);
   }, [pathname]);
 
-  // Close menus on Escape key
+  // Close mobile drawer on Escape
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setMobileOpen(false);
-        setLangOpen(false);
-        setNotifOpen(false);
-        setUserMenuOpen(false);
-      }
+      if (e.key === "Escape") setMobileOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  const navigateAndClose = (href: string) => {
+    setUserMenuOpen(false);
+    setNotifOpen(false);
+    setLangOpen(false);
+    setMobileOpen(false);
+    router.push(href);
+  };
 
   const openNotifMenu = async () => {
     const next = !notifOpen;
@@ -145,8 +153,6 @@ export function FrontendHeader({
     },
   ];
 
-  const anyDropdownOpen = langOpen || notifOpen || userMenuOpen;
-
   return (
     <>
       <header className="header-center-home header-default header-sticky header-one kivi-frontend-header">
@@ -157,7 +163,12 @@ export function FrontendHeader({
               <div className="d-flex gap-2 gap-md-3 gap-xl-0 align-items-center flex-shrink-0">
                 <button
                   type="button"
-                  onClick={() => setMobileOpen(true)}
+                  onClick={() => {
+                    setMobileOpen(true);
+                    setUserMenuOpen(false);
+                    setNotifOpen(false);
+                    setLangOpen(false);
+                  }}
                   className="d-xl-none btn btn-primary rounded-pill toggle-rounded-btn d-inline-flex align-items-center justify-content-center"
                   style={{ width: 36, height: 36, padding: 0 }}
                   aria-label="Open navigation menu"
@@ -174,13 +185,19 @@ export function FrontendHeader({
                 </Link>
               </div>
 
-              {/* Center: Exact Laravel Horizontal Nav (Desktop inline, Mobile Offcanvas Drawer) */}
+              {/* Center: Exact Laravel Horizontal Nav (Desktop inline, Mobile Slide-In Drawer) */}
               {Number(headerConfig.header_setting ?? 1) === 1 && (
                 <>
                   {mobileOpen && (
                     <div
-                      className="d-xl-none react-offcanvas-backdrop"
+                      className="d-xl-none"
                       onClick={() => setMobileOpen(false)}
+                      style={{
+                        position: "fixed",
+                        inset: 0,
+                        background: "rgba(15, 23, 42, 0.5)",
+                        zIndex: 1180,
+                      }}
                     />
                   )}
                   <nav
@@ -242,6 +259,20 @@ export function FrontendHeader({
                               </li>
                             );
                           })}
+                        {isStaff && (
+                          <li className="nav-item d-xl-none mt-2 pt-2 border-top">
+                            <Link
+                              href="/dashboard"
+                              onClick={() => setMobileOpen(false)}
+                              className="nav-link fw-semibold text-primary"
+                            >
+                              <span className="item-name">
+                                <i className="ph ph-squares-four me-2" />
+                                Staff Dashboard
+                              </span>
+                            </Link>
+                          </li>
+                        )}
                       </ul>
                     </div>
                   </nav>
@@ -289,15 +320,17 @@ export function FrontendHeader({
                       </li>
                     )}
 
-                    {/* Patient Notification Bell Popover (Exact Laravel header-notification) */}
+                    {/* Patient Notification Bell Popover */}
                     {isPatient && (
-                      <li className="nav-item dropdown header-notification position-relative">
+                      <li className="nav-item header-notification position-relative">
                         <button
+                          ref={notifBtnRef}
                           type="button"
                           onClick={openNotifMenu}
                           className="nav-link btn btn-link btn-action position-relative p-1 d-flex align-items-center justify-content-center"
                           style={{ width: 34, height: 34 }}
                           aria-label="Notifications"
+                          aria-expanded={notifOpen}
                         >
                           <i className="ph ph-bell font-size-20" />
                           {unreadNotifications > 0 && (
@@ -306,39 +339,48 @@ export function FrontendHeader({
                             </span>
                           )}
                         </button>
-                        {notifOpen && (
-                          <div className="dropdown-menu dropdown-menu-end shadow show kivi-header-dropdown kivi-notif-dropdown p-3">
-                            <div className="d-flex justify-content-between align-items-center pb-2 mb-2 border-bottom">
-                              <h6 className="mb-0 fw-semibold">Notifications</h6>
-                              <Link
-                                href="/user-notifications"
-                                onClick={() => setNotifOpen(false)}
-                                className="small text-primary fw-semibold"
-                              >
-                                View All
-                              </Link>
-                            </div>
-                            {notifications.length === 0 ? (
-                              <p className="text-muted small text-center py-3 mb-0">No notifications yet.</p>
-                            ) : (
-                              <ul className="list-unstyled m-0 d-flex flex-column gap-2">
-                                {notifications.map((n) => (
-                                  <li key={n.id} className="p-2 rounded border-bottom">
-                                    <div className="fw-semibold small">{n.subject}</div>
-                                    <div className="text-muted" style={{ fontSize: 12 }}>{n.message}</div>
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
+                        <PortalDropdown
+                          open={notifOpen}
+                          onClose={() => setNotifOpen(false)}
+                          anchorRef={notifBtnRef}
+                          width={330}
+                          className="p-3"
+                        >
+                          <div className="d-flex justify-content-between align-items-center pb-2 mb-2 border-bottom">
+                            <h6 className="mb-0 fw-semibold">Notifications</h6>
+                            <button
+                              type="button"
+                              onClick={() => navigateAndClose("/user-notifications")}
+                              className="btn btn-link p-0 small text-primary fw-semibold text-decoration-none"
+                            >
+                              View All
+                            </button>
                           </div>
-                        )}
+                          {notifications.length === 0 ? (
+                            <p className="text-muted small text-center py-3 mb-0">No notifications yet.</p>
+                          ) : (
+                            <ul className="list-unstyled m-0 d-flex flex-column gap-2">
+                              {notifications.map((n) => (
+                                <li
+                                  key={n.id}
+                                  onClick={() => navigateAndClose("/user-notifications")}
+                                  className="p-2 rounded border-bottom kivi-portal-menu-item cursor-pointer"
+                                >
+                                  <div className="fw-semibold small">{n.subject}</div>
+                                  <div className="text-muted" style={{ fontSize: 12 }}>{n.message}</div>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </PortalDropdown>
                       </li>
                     )}
 
                     {/* Language Switcher */}
                     {Number(headerConfig.enable_language ?? 1) === 1 && (
-                      <li className="nav-item dropdown dropdown-language-wrapper position-relative">
+                      <li className="nav-item dropdown-language-wrapper position-relative">
                         <button
+                          ref={langBtnRef}
                           type="button"
                           onClick={() => {
                             setLangOpen((o) => !o);
@@ -347,6 +389,7 @@ export function FrontendHeader({
                           }}
                           className="btn bg-body text-body gap-1 gap-md-2 px-2 px-md-3 dropdown-toggle d-flex align-items-center border"
                           style={{ height: 36 }}
+                          aria-expanded={langOpen}
                         >
                           <img
                             src={`/flags/${locale}.png`}
@@ -357,38 +400,46 @@ export function FrontendHeader({
                           />
                           <span className="d-none d-sm-inline small fw-semibold">{locale.toUpperCase()}</span>
                         </button>
-                        {langOpen && (
-                          <div className="dropdown-menu dropdown-menu-end dropdown-menu-language shadow show kivi-header-dropdown">
-                            {(Object.keys(AVAILABLE_LOCALES) as LocaleCode[]).map((loc) => (
-                              <button
-                                key={loc}
-                                type="button"
-                                className="dropdown-item py-2"
-                                onClick={() => {
-                                  setLangOpen(false);
-                                  setLocale(loc);
-                                }}
-                              >
-                                <span className="d-flex align-items-center gap-3">
-                                  <img src={AVAILABLE_LOCALES[loc].flag} alt={loc} width={20} />
-                                  <span>{AVAILABLE_LOCALES[loc].title}</span>
-                                  {loc === locale && (
-                                    <span className="ms-auto text-primary">
-                                      <i className="ph-fill ph-check-fat" />
-                                    </span>
-                                  )}
+                        <PortalDropdown
+                          open={langOpen}
+                          onClose={() => setLangOpen(false)}
+                          anchorRef={langBtnRef}
+                          width={210}
+                          className="p-2"
+                        >
+                          {(Object.keys(AVAILABLE_LOCALES) as LocaleCode[]).map((loc) => (
+                            <button
+                              key={loc}
+                              type="button"
+                              className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-3 px-3 py-2 rounded"
+                              onClick={() => {
+                                setLangOpen(false);
+                                setLocale(loc);
+                              }}
+                            >
+                              <img src={AVAILABLE_LOCALES[loc].flag} alt={loc} width={20} />
+                              <span className="small fw-medium">{AVAILABLE_LOCALES[loc].title}</span>
+                              {loc === locale && (
+                                <span className="ms-auto text-primary">
+                                  <i className="ph-fill ph-check-fat" />
                                 </span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
+                              )}
+                            </button>
+                          ))}
+                        </PortalDropdown>
                       </li>
                     )}
 
-                    {/* User Profile Dropdown (Viewport-Safe — NEVER Clipped!) */}
-                    {isPatient && user ? (
-                      <li className="nav-item flex-shrink-0 dropdown dropdown-user-wrapper position-relative">
+                    {/* Logged-in User Profile Menu (Portaled, Viewport-Clamped, 100% Tappable) */}
+                    {user ? (
+                      <li className="nav-item flex-shrink-0 dropdown-user-wrapper position-relative d-flex align-items-center gap-2">
+                        {isStaff && (
+                          <Link href="/dashboard" className="btn btn-primary btn-sm px-3 d-none d-sm-inline-flex align-items-center">
+                            Dashboard
+                          </Link>
+                        )}
                         <button
+                          ref={userBtnRef}
                           type="button"
                           className="nav-link dropdown-user btn btn-link p-0 d-flex align-items-center"
                           onClick={() => {
@@ -406,132 +457,188 @@ export function FrontendHeader({
                             alt={user.full_name}
                           />
                         </button>
-                        {userMenuOpen && (
-                          <div className="dropdown-menu dropdown-menu-end dropdown-user-menu shadow-lg show kivi-header-dropdown kivi-user-dropdown-menu">
-                            <div className="p-3 d-flex justify-content-between align-items-center gap-3 rounded mb-3 border-bottom">
-                              <div className="d-inline-flex align-items-center gap-3 min-w-0">
-                                <img
-                                  src={user.profile_image || "/img/avatar/avatar.webp"}
-                                  className="img-fluid dropdown-user-menu-image rounded-circle flex-shrink-0"
-                                  style={{ width: 46, height: 46, objectFit: "cover" }}
-                                  alt={user.full_name}
-                                />
-                                <div className="min-w-0">
-                                  <h6 className="mb-1 text-truncate">{user.full_name}</h6>
-                                  <span className="font-size-13 text-muted d-block text-truncate">{user.email}</span>
-                                </div>
-                              </div>
-                              <Link
-                                href="/edit-profile"
-                                onClick={() => setUserMenuOpen(false)}
-                                className="btn btn-sm btn-light flex-shrink-0"
-                                title="Edit Profile"
-                              >
-                                <i className="ph ph-pencil" />
-                              </Link>
-                            </div>
 
-                            <ul className="d-flex flex-column gap-3 list-inline m-0 p-0">
-                              <li className="user-fields">
-                                <Link
-                                  href="/wallet-history"
-                                  onClick={() => setUserMenuOpen(false)}
-                                  className="font-size-14 d-flex align-items-center justify-content-between text-decoration-none"
+                        <PortalDropdown
+                          open={userMenuOpen}
+                          onClose={() => setUserMenuOpen(false)}
+                          anchorRef={userBtnRef}
+                          width={340}
+                          className="p-3"
+                        >
+                          <div className="p-2 pb-3 d-flex justify-content-between align-items-center gap-3 mb-2 border-bottom">
+                            <div className="d-inline-flex align-items-center gap-3 min-w-0">
+                              <img
+                                src={user.profile_image || "/img/avatar/avatar.webp"}
+                                className="rounded-circle flex-shrink-0 border"
+                                style={{ width: 46, height: 46, objectFit: "cover" }}
+                                alt={user.full_name}
+                              />
+                              <div className="min-w-0">
+                                <h6 className="mb-1 text-truncate fw-semibold">{user.full_name}</h6>
+                                <span className="font-size-13 text-muted d-block text-truncate">{user.email}</span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => navigateAndClose(isStaff ? "/app/my-profile" : "/edit-profile")}
+                              className="btn btn-sm btn-light flex-shrink-0"
+                              title="Edit Profile"
+                            >
+                              <i className="ph ph-pencil" />
+                            </button>
+                          </div>
+
+                          {isStaff ? (
+                            <ul className="d-flex flex-column gap-1 list-unstyled m-0 p-0">
+                              <li>
+                                <button
+                                  type="button"
+                                  onClick={() => navigateAndClose("/dashboard")}
+                                  className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-3 px-2 py-2 rounded"
                                 >
-                                  <span className="d-flex align-items-center gap-3">
-                                    <span className="user-droup-down-img"><i className="ph ph-wallet" /></span>
-                                    <h6 className="fw-semibold m-0">{t("frontend.wallet_balance", "Wallet Balance")}</h6>
-                                  </span>
-                                  <b className="text-success">{formatCurrency(walletBalance)}</b>
-                                </Link>
-                              </li>
-                              <li className="user-fields">
-                                <Link
-                                  href="/manage-profile"
-                                  onClick={() => setUserMenuOpen(false)}
-                                  className="font-size-14 d-flex align-items-center gap-3 text-decoration-none"
-                                >
-                                  <span className="user-droup-down-img"><i className="ph ph-users-three" /></span>
+                                  <span className="kivi-menu-icon"><i className="ph ph-squares-four" /></span>
                                   <span>
-                                    <h6 className="fw-semibold m-0">{t("frontend.other_patient", "Other Patients")}</h6>
-                                    <small className="text-muted">Manage family members</small>
+                                    <span className="d-block fw-semibold font-size-14">My Dashboard</span>
+                                    <small className="text-muted">Open staff portal</small>
                                   </span>
-                                </Link>
+                                </button>
                               </li>
-                              <li className="user-fields">
-                                <Link
-                                  href="/appointment-list"
-                                  onClick={() => setUserMenuOpen(false)}
-                                  className="font-size-14 d-flex align-items-center gap-3 text-decoration-none"
+                              <li>
+                                <button
+                                  type="button"
+                                  onClick={() => navigateAndClose("/app/appointments")}
+                                  className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-3 px-2 py-2 rounded"
                                 >
-                                  <span className="user-droup-down-img"><i className="ph ph-calendar-check" /></span>
+                                  <span className="kivi-menu-icon"><i className="ph ph-calendar-check" /></span>
                                   <span>
-                                    <h6 className="fw-semibold m-0">{t("frontend.my_appointments", "My Appointments")}</h6>
-                                    <small className="text-muted">View all appointments</small>
+                                    <span className="d-block fw-semibold font-size-14">Appointments</span>
+                                    <small className="text-muted">Manage clinic bookings</small>
                                   </span>
-                                </Link>
+                                </button>
                               </li>
-                              <li className="user-fields">
-                                <Link
-                                  href="/encounter-list"
-                                  onClick={() => setUserMenuOpen(false)}
-                                  className="font-size-14 d-flex align-items-center gap-3 text-decoration-none"
+                              <li>
+                                <button
+                                  type="button"
+                                  onClick={() => navigateAndClose("/app/my-profile")}
+                                  className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-3 px-2 py-2 rounded"
                                 >
-                                  <span className="user-droup-down-img"><i className="ph ph-speedometer" /></span>
+                                  <span className="kivi-menu-icon"><i className="ph ph-user" /></span>
                                   <span>
-                                    <h6 className="fw-semibold m-0">{t("frontend.encounter", "Encounters")}</h6>
-                                    <small className="text-muted">Clinical history &amp; reports</small>
+                                    <span className="d-block fw-semibold font-size-14">My Profile</span>
+                                    <small className="text-muted">Update account details</small>
                                   </span>
-                                </Link>
+                                </button>
                               </li>
-                              <li className="user-fields">
-                                <Link
-                                  href="/medicine-list"
-                                  onClick={() => setUserMenuOpen(false)}
-                                  className="font-size-14 d-flex align-items-center gap-3 text-decoration-none"
-                                >
-                                  <span className="user-droup-down-img"><i className="ph ph-pill" /></span>
-                                  <span>
-                                    <h6 className="fw-semibold m-0">My Prescriptions</h6>
-                                    <small className="text-muted">Prescribed medicines</small>
-                                  </span>
-                                </Link>
-                              </li>
-                              <li className="user-fields">
-                                <Link
-                                  href="/account-setting"
-                                  onClick={() => setUserMenuOpen(false)}
-                                  className="font-size-14 d-flex align-items-center gap-3 text-decoration-none"
-                                >
-                                  <span className="user-droup-down-img"><i className="ph ph-lock" /></span>
-                                  <span>
-                                    <h6 className="fw-semibold m-0">{t("frontend.setting", "Account Settings")}</h6>
-                                    <small className="text-muted">Change password &amp; security</small>
-                                  </span>
-                                </Link>
-                              </li>
-                              <li className="user-fields pt-2 border-top">
+                              <li className="pt-2 mt-1 border-top">
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setUserMenuOpen(false);
                                     setLogoutModalOpen(true);
                                   }}
-                                  className="btn btn-link p-0 font-size-14 d-flex align-items-center gap-3 text-decoration-none text-danger w-100"
+                                  className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-3 px-2 py-2 rounded text-danger"
                                 >
-                                  <span className="user-droup-down-img text-danger"><i className="ph ph-sign-out" /></span>
-                                  <h6 className="fw-semibold mb-0 text-danger">{t("frontend.logout", "Logout")}</h6>
+                                  <span className="kivi-menu-icon text-danger"><i className="ph ph-sign-out" /></span>
+                                  <span className="fw-semibold font-size-14 text-danger">{t("frontend.logout", "Logout")}</span>
                                 </button>
                               </li>
                             </ul>
-                          </div>
-                        )}
-                      </li>
-                    ) : isStaff ? (
-                      <li className="nav-item">
-                        <Link href="/home" className="btn btn-primary btn-sm px-3">
-                          Dashboard
-                        </Link>
+                          ) : (
+                            <ul className="d-flex flex-column gap-1 list-unstyled m-0 p-0">
+                              <li>
+                                <button
+                                  type="button"
+                                  onClick={() => navigateAndClose("/wallet-history")}
+                                  className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2 px-2 py-2 rounded"
+                                >
+                                  <span className="d-flex align-items-center gap-3">
+                                    <span className="kivi-menu-icon"><i className="ph ph-wallet" /></span>
+                                    <span className="fw-semibold font-size-14">{t("frontend.wallet_balance", "Wallet Balance")}</span>
+                                  </span>
+                                  <b className="text-success font-size-14">{formatCurrency(walletBalance)}</b>
+                                </button>
+                              </li>
+                              <li>
+                                <button
+                                  type="button"
+                                  onClick={() => navigateAndClose("/appointment-list")}
+                                  className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-3 px-2 py-2 rounded"
+                                >
+                                  <span className="kivi-menu-icon"><i className="ph ph-calendar-check" /></span>
+                                  <span>
+                                    <span className="d-block fw-semibold font-size-14">{t("frontend.my_appointments", "My Appointments")}</span>
+                                    <small className="text-muted">View &amp; manage bookings</small>
+                                  </span>
+                                </button>
+                              </li>
+                              <li>
+                                <button
+                                  type="button"
+                                  onClick={() => navigateAndClose("/manage-profile")}
+                                  className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-3 px-2 py-2 rounded"
+                                >
+                                  <span className="kivi-menu-icon"><i className="ph ph-users-three" /></span>
+                                  <span>
+                                    <span className="d-block fw-semibold font-size-14">{t("frontend.other_patient", "Other Patients")}</span>
+                                    <small className="text-muted">Manage family members</small>
+                                  </span>
+                                </button>
+                              </li>
+                              <li>
+                                <button
+                                  type="button"
+                                  onClick={() => navigateAndClose("/encounter-list")}
+                                  className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-3 px-2 py-2 rounded"
+                                >
+                                  <span className="kivi-menu-icon"><i className="ph ph-speedometer" /></span>
+                                  <span>
+                                    <span className="d-block fw-semibold font-size-14">{t("frontend.encounter", "Encounters")}</span>
+                                    <small className="text-muted">Clinical history &amp; reports</small>
+                                  </span>
+                                </button>
+                              </li>
+                              <li>
+                                <button
+                                  type="button"
+                                  onClick={() => navigateAndClose("/medicine-list")}
+                                  className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-3 px-2 py-2 rounded"
+                                >
+                                  <span className="kivi-menu-icon"><i className="ph ph-pill" /></span>
+                                  <span>
+                                    <span className="d-block fw-semibold font-size-14">My Prescriptions</span>
+                                    <small className="text-muted">Prescribed medicines</small>
+                                  </span>
+                                </button>
+                              </li>
+                              <li>
+                                <button
+                                  type="button"
+                                  onClick={() => navigateAndClose("/account-setting")}
+                                  className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-3 px-2 py-2 rounded"
+                                >
+                                  <span className="kivi-menu-icon"><i className="ph ph-lock" /></span>
+                                  <span>
+                                    <span className="d-block fw-semibold font-size-14">{t("frontend.setting", "Account Settings")}</span>
+                                    <small className="text-muted">Change password &amp; security</small>
+                                  </span>
+                                </button>
+                              </li>
+                              <li className="pt-2 mt-1 border-top">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setUserMenuOpen(false);
+                                    setLogoutModalOpen(true);
+                                  }}
+                                  className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-3 px-2 py-2 rounded text-danger"
+                                >
+                                  <span className="kivi-menu-icon text-danger"><i className="ph ph-sign-out" /></span>
+                                  <span className="fw-semibold font-size-14 text-danger">{t("frontend.logout", "Logout")}</span>
+                                </button>
+                              </li>
+                            </ul>
+                          )}
+                        </PortalDropdown>
                       </li>
                     ) : (
                       <li className="nav-item">
@@ -548,23 +655,11 @@ export function FrontendHeader({
         </nav>
       </header>
 
-      {/* Transparent click-outside catcher for header dropdowns */}
-      {anyDropdownOpen && (
-        <div
-          onClick={() => {
-            setLangOpen(false);
-            setNotifOpen(false);
-            setUserMenuOpen(false);
-          }}
-          style={{ position: "fixed", inset: 0, zIndex: 1065 }}
-        />
-      )}
-
       {/* Logout Confirmation Modal (Exact KiviCare header.blade.php SVG & classes) */}
       {logoutModalOpen && (
         <>
-          <div className="react-modal-backdrop" onClick={() => setLogoutModalOpen(false)} />
-          <div className="modal fade show d-block" tabIndex={-1}>
+          <div className="react-modal-backdrop" style={{ zIndex: 2040 }} onClick={() => setLogoutModalOpen(false)} />
+          <div className="modal fade show d-block" style={{ zIndex: 2050 }} tabIndex={-1}>
             <div className="modal-dialog modal-dialog-centered modal-md">
               <div className="modal-content section-bg">
                 <div className="modal-body modal-body-inner text-center p-4 p-md-5 position-relative">

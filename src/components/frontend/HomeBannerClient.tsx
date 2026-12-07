@@ -154,7 +154,7 @@ export function HomeBannerClient({
             <div className="row">
               <div className="col-lg-8">
                 <div className="banner-content-wrapper">
-                  <h2 className="banner-content-title mb-4 text-white">
+                  <h2 className="banner-content-title mb-4">
                     {String(section1.title || "Your Health, Our Priority - Book An Appointment Today!")}
                   </h2>
 
@@ -190,7 +190,7 @@ export function HomeBannerClient({
                   {instantLinks.length > 0 && (
                     <div className="mt-4">
                       <div className="d-flex flex-wrap align-items-center gap-3 instant-link">
-                        <h6 className="mb-0 font-size-14 instant-link-title text-white">
+                        <h6 className="mb-0 font-size-14 instant-link-title">
                           Instant link:
                         </h6>
                         <ul className="list-inline m-0 p-0 d-flex flex-wrap align-items-center gap-2">

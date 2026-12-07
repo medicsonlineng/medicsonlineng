@@ -454,8 +454,55 @@ small.text-muted {
 }
 
 /* ==========================================================================
-   HEADER DROPDOWNS (VIEWPORT-SAFE — NEVER CLIPPED OR HIDDEN)
+   HERO BANNER TEXT & FROSTED SURFACE CONTRAST (LIGHT & DARK MODE)
    ========================================================================== */
+[data-bs-theme="light"] .banner-section-wrapper .banner-content .banner-content-wrapper::after {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  opacity: 1 !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+}
+
+[data-bs-theme="light"] .banner-section-wrapper .banner-content .banner-content-title,
+[data-bs-theme="light"] .banner-section-wrapper .banner-content .instant-link-title {
+  color: #141926 !important;
+}
+
+[data-bs-theme="light"] .banner-section-wrapper .banner-content .banner-content-search-box .section-bg {
+  background-color: #ffffff !important;
+  border: 1px solid #dfe4ee;
+}
+
+[data-bs-theme="light"] .banner-section-wrapper .banner-content .banner-content-search-box .form-control,
+[data-bs-theme="light"] .banner-section-wrapper .banner-content .banner-content-search-box .icon i {
+  color: #1e2433 !important;
+}
+
+[data-bs-theme="light"] .banner-section-wrapper .banner-content .banner-content-search-box .form-control::placeholder {
+  color: #646d7a !important;
+}
+
+[data-bs-theme="dark"] .banner-section-wrapper .banner-content .banner-content-wrapper::after {
+  background-color: rgba(20, 20, 26, 0.88) !important;
+  opacity: 1 !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+[data-bs-theme="dark"] .banner-section-wrapper .banner-content .banner-content-title,
+[data-bs-theme="dark"] .banner-section-wrapper .banner-content .instant-link-title {
+  color: #ffffff !important;
+}
+
+/* ==========================================================================
+   PORTALED HEADER DROPDOWNS (VIEWPORT-SAFE ON DESKTOP & MOBILE)
+   ========================================================================== */
+header.kivi-frontend-header,
+header.kivi-frontend-header .iq-navbar {
+  z-index: 1040 !important;
+}
+
 .kivi-frontend-header,
 .kivi-frontend-header .navbar,
 .kivi-frontend-header .navbar-inner,
@@ -463,31 +510,46 @@ small.text-muted {
   overflow: visible !important;
 }
 
-.kivi-header-dropdown {
-  position: absolute !important;
-  top: calc(100% + 10px) !important;
-  right: 0 !important;
-  left: auto !important;
-  z-index: 1085 !important;
-  max-width: calc(100vw - 24px) !important;
-  max-height: calc(100vh - 90px) !important;
-  overflow-y: auto !important;
+.kivi-portal-dropdown {
+  background-color: var(--kivi-surface) !important;
+  color: var(--kivi-text-body) !important;
   border: 1px solid var(--kivi-border) !important;
-  border-radius: 12px !important;
+  border-radius: 14px !important;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.22) !important;
 }
 
-.kivi-user-dropdown-menu {
-  width: 340px !important;
-  min-width: 300px !important;
-  padding: 18px !important;
+.kivi-portal-menu-item {
+  color: var(--kivi-text-primary) !important;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.kivi-notif-dropdown {
-  width: 330px !important;
+.kivi-portal-menu-item:hover,
+.kivi-portal-menu-item:focus-visible {
+  background-color: var(--kivi-surface-hover) !important;
+  color: var(--kivi-primary) !important;
 }
 
-.kivi-staff-dropdown {
-  width: 260px !important;
+.kivi-portal-menu-item.text-danger,
+.kivi-portal-menu-item.text-danger:hover {
+  color: #dc3545 !important;
+}
+
+.kivi-menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background-color: var(--kivi-surface-subtle);
+  color: var(--kivi-primary);
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.kivi-menu-icon.text-danger {
+  background-color: rgba(220, 53, 69, 0.12);
+  color: #dc3545;
 }
 
 /* ==========================================================================
@@ -499,7 +561,7 @@ small.text-muted {
   bottom: 0;
   left: 0;
   width: 256px;
-  z-index: 1030;
+  z-index: 1060 !important;
   overflow-y: auto;
   transition: transform 0.22s ease, width 0.2s ease;
 }
@@ -569,7 +631,7 @@ body {
     width: 290px !important;
     max-width: 86vw !important;
     background-color: var(--kivi-surface) !important;
-    z-index: 1060 !important;
+    z-index: 1200 !important;
     padding: 20px !important;
     overflow-y: auto !important;
     transform: translateX(-105%);
@@ -602,19 +664,6 @@ body {
     height: 30px !important;
     max-width: 150px;
     object-fit: contain;
-  }
-
-  .kivi-header-dropdown.kivi-user-dropdown-menu,
-  .kivi-header-dropdown.kivi-notif-dropdown,
-  .kivi-header-dropdown.kivi-staff-dropdown {
-    position: fixed !important;
-    top: 66px !important;
-    left: 12px !important;
-    right: 12px !important;
-    width: auto !important;
-    min-width: 0 !important;
-    max-width: none !important;
-    max-height: calc(100vh - 82px) !important;
   }
 
   .offcanvas.show {

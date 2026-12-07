@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
 import { AVAILABLE_LOCALES, type LocaleCode } from "@/lib/i18n";
 import { GlobalBookingOffcanvas } from "./GlobalBookingOffcanvas";
+import { PortalDropdown } from "@/components/common/PortalDropdown";
 
 interface NavChild {
   title: string;
@@ -55,6 +56,8 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
   const [showGlobalBooking, setShowGlobalBooking] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const langBtnRef = useRef<HTMLButtonElement>(null);
+  const profileBtnRef = useRef<HTMLButtonElement>(null);
 
   const isAdmin = hasRole(["admin", "demo_admin"]);
   const isVendor = hasRole("vendor");
@@ -618,8 +621,9 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
               </Link>
 
               {/* Language Switcher */}
-              <div className="dropdown position-relative">
+              <div className="position-relative">
                 <button
+                  ref={langBtnRef}
                   type="button"
                   className="btn btn-sm btn-light d-flex align-items-center gap-1"
                   onClick={() => {
@@ -630,29 +634,34 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                   <img src={`/flags/${locale}.png`} width={18} alt={locale} />
                   <span className="d-none d-md-inline">{locale.toUpperCase()}</span>
                 </button>
-                {showLangMenu && (
-                  <div className="dropdown-menu dropdown-menu-end shadow show kivi-header-dropdown">
-                    {(Object.keys(AVAILABLE_LOCALES) as LocaleCode[]).map((loc) => (
-                      <button
-                        key={loc}
-                        type="button"
-                        className="dropdown-item d-flex align-items-center gap-2"
-                        onClick={() => {
-                          setShowLangMenu(false);
-                          setLocale(loc);
-                        }}
-                      >
-                        <img src={AVAILABLE_LOCALES[loc].flag} width={18} alt={loc} />
-                        <span>{AVAILABLE_LOCALES[loc].title}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <PortalDropdown
+                  open={showLangMenu}
+                  onClose={() => setShowLangMenu(false)}
+                  anchorRef={langBtnRef}
+                  width={200}
+                  className="p-2"
+                >
+                  {(Object.keys(AVAILABLE_LOCALES) as LocaleCode[]).map((loc) => (
+                    <button
+                      key={loc}
+                      type="button"
+                      className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-2 px-3 py-2 rounded"
+                      onClick={() => {
+                        setShowLangMenu(false);
+                        setLocale(loc);
+                      }}
+                    >
+                      <img src={AVAILABLE_LOCALES[loc].flag} width={18} alt={loc} />
+                      <span className="small fw-medium">{AVAILABLE_LOCALES[loc].title}</span>
+                    </button>
+                  ))}
+                </PortalDropdown>
               </div>
 
               {/* Profile Menu */}
-              <div className="dropdown position-relative">
+              <div className="position-relative">
                 <button
+                  ref={profileBtnRef}
                   type="button"
                   className="btn btn-sm btn-light d-flex align-items-center gap-2"
                   onClick={() => {
@@ -674,35 +683,80 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                     </small>
                   </div>
                 </button>
-                {showProfileMenu && (
-                  <div className="dropdown-menu dropdown-menu-end shadow-lg show kivi-header-dropdown kivi-staff-dropdown p-2">
-                    <div className="bg-primary-subtle rounded p-2 mb-2 d-flex align-items-center gap-2">
-                      <img
-                        src={user?.profile_image || "/img/avatar/avatar.webp"}
-                        width={36}
-                        height={36}
-                        className="rounded-circle object-fit-cover flex-shrink-0"
-                        alt={user?.full_name || "Staff"}
-                      />
-                      <div className="min-w-0">
-                        <div className="fw-semibold small text-primary text-truncate">{user?.full_name || "Staff"}</div>
-                        <div className="text-muted text-truncate" style={{ fontSize: 11 }}>{user?.email || ""}</div>
-                      </div>
+                <PortalDropdown
+                  open={showProfileMenu}
+                  onClose={() => setShowProfileMenu(false)}
+                  anchorRef={profileBtnRef}
+                  width={270}
+                  className="p-2"
+                >
+                  <div className="bg-primary-subtle rounded p-2 mb-2 d-flex align-items-center gap-2">
+                    <img
+                      src={user?.profile_image || "/img/avatar/avatar.webp"}
+                      width={36}
+                      height={36}
+                      className="rounded-circle object-fit-cover flex-shrink-0"
+                      alt={user?.full_name || "Staff"}
+                    />
+                    <div className="min-w-0">
+                      <div className="fw-semibold small text-primary text-truncate">{user?.full_name || "Staff"}</div>
+                      <div className="text-muted text-truncate" style={{ fontSize: 11 }}>{user?.email || ""}</div>
                     </div>
-                    <Link href="/app/my-profile" onClick={() => setShowProfileMenu(false)} className="dropdown-item rounded">
-                      <i className="ph ph-user me-2" /> My Profile
-                    </Link>
-                    {(isAdmin || isVendor || isDoctor) && (
-                      <Link href="/app/settings" onClick={() => setShowProfileMenu(false)} className="dropdown-item rounded">
-                        <i className="ph ph-gear-six me-2" /> Settings
-                      </Link>
-                    )}
-                    <div className="dropdown-divider" />
-                    <button type="button" onClick={handleLogout} className="dropdown-item rounded text-danger">
-                      <i className="ph ph-sign-out me-2" /> Logout
-                    </button>
                   </div>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      router.push(dashboardHref);
+                    }}
+                    className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-2 px-3 py-2 rounded small fw-medium"
+                  >
+                    <i className="ph ph-squares-four" /> Dashboard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      router.push("/app/appointments");
+                    }}
+                    className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-2 px-3 py-2 rounded small fw-medium"
+                  >
+                    <i className="ph ph-calendar-check" /> Appointments
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      router.push("/app/my-profile");
+                    }}
+                    className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-2 px-3 py-2 rounded small fw-medium"
+                  >
+                    <i className="ph ph-user" /> My Profile
+                  </button>
+                  {(isAdmin || isVendor || isDoctor) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        router.push("/app/settings");
+                      }}
+                      className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-2 px-3 py-2 rounded small fw-medium"
+                    >
+                      <i className="ph ph-gear-six" /> Settings
+                    </button>
+                  )}
+                  <div className="border-top my-1" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      handleLogout();
+                    }}
+                    className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-2 px-3 py-2 rounded small fw-semibold text-danger"
+                  >
+                    <i className="ph ph-sign-out" /> Logout
+                  </button>
+                </PortalDropdown>
               </div>
             </div>
           </div>
@@ -719,17 +773,6 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
           </div>
         </footer>
       </div>
-
-      {/* Click-outside catcher for backend header dropdowns */}
-      {(showLangMenu || showProfileMenu) && (
-        <div
-          onClick={() => {
-            setShowLangMenu(false);
-            setShowProfileMenu(false);
-          }}
-          style={{ position: "fixed", inset: 0, zIndex: 1065 }}
-        />
-      )}
 
       {/* Global "+ Appointment" Slide-Over Booking Drawer */}
       <GlobalBookingOffcanvas
