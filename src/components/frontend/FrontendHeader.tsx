@@ -162,23 +162,47 @@ export function FrontendHeader({
     }
   };
 
-  // Exact Laravel horizontal-nav.blade.php menu order
-  const navItems: Array<{ label: string; href: string; enabled: boolean }> = [
-    { label: t("frontend.home", "Home"), href: "/", enabled: true },
-    {
+  // Honor saved PHP/CMS drag-and-drop nav key order when customized, defaulting to Laravel horizontal-nav order
+  const navSpecs: Record<string, { label: string; href: string; enabled: boolean }> = {
+    appointments: {
       label: t("frontend.my_appointments", "My Appointments"),
       href: "/appointment-list",
       enabled: isPatient && Number(headerConfig.appointments ?? 1) === 1,
     },
-    { label: t("frontend.categories", "Category"), href: "/categories", enabled: Number(headerConfig.categories ?? 1) === 1 },
-    { label: t("frontend.services", "Services"), href: "/services", enabled: Number(headerConfig.services ?? 1) === 1 },
-    { label: t("frontend.clinics", "Clinics"), href: "/clinics", enabled: Number(headerConfig.clinics ?? 1) === 1 },
-    { label: t("frontend.doctors", "Doctors"), href: "/doctors", enabled: Number(headerConfig.doctors ?? 1) === 1 },
-    {
+    categories: {
+      label: t("frontend.categories", "Category"),
+      href: "/categories",
+      enabled: Number(headerConfig.categories ?? 1) === 1,
+    },
+    services: {
+      label: t("frontend.services", "Services"),
+      href: "/services",
+      enabled: Number(headerConfig.services ?? 1) === 1,
+    },
+    clinics: {
+      label: t("frontend.clinics", "Clinics"),
+      href: "/clinics",
+      enabled: Number(headerConfig.clinics ?? 1) === 1,
+    },
+    doctors: {
+      label: t("frontend.doctors", "Doctors"),
+      href: "/doctors",
+      enabled: Number(headerConfig.doctors ?? 1) === 1,
+    },
+    incidence: {
       label: t("messages.incidence", "Incidence"),
       href: "/incidence",
       enabled: isPatient && Number(headerConfig.incidence ?? 1) === 1,
     },
+  };
+  const defaultOrder = ["appointments", "categories", "services", "clinics", "doctors", "incidence"];
+  const configKeys = Object.keys(headerConfig).filter((k) => k in navSpecs);
+  const orderedKeys = configKeys.length > 0
+    ? [...configKeys, ...defaultOrder.filter((k) => !configKeys.includes(k))]
+    : defaultOrder;
+  const navItems: Array<{ label: string; href: string; enabled: boolean }> = [
+    { label: t("frontend.home", "Home"), href: "/", enabled: true },
+    ...orderedKeys.map((k) => navSpecs[k]),
   ];
 
   return (

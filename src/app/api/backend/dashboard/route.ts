@@ -191,18 +191,58 @@ export async function GET(request: NextRequest) {
   // Hydrate upcoming & recent appointments
   const docIds = Array.from(new Set(appointments.slice(0, 12).map((a) => Number(a.doctor_id)).filter(Boolean)));
   const svcIds = Array.from(new Set(appointments.slice(0, 12).map((a) => Number(a.service_id)).filter(Boolean)));
-  const clIds = Array.from(new Set(appointments.slice(0, 12).map((a) => Number(a.clinic_id)).filter(Boolean)));
+  const clIds = Array.from(new Set(appointments.map((a) => Number(a.clinic_id)).filter(Boolean)));
   const vendorIds = recentVendors.map((v) => Number(v.id)).filter(Boolean);
 
-  const [docs, svcs, cls, vendorMedia] = await Promise.all([
+  const clinicScopeFilter: Record<string, unknown> = { status: 1, deleted_at: null };
+  if (roleParam === "vendor") clinicScopeFilter.vendor_id = user.id;
+  else if (roleParam === "receptionist" && apptFilter.clinic_id) clinicScopeFilter.id = apptFilter.clinic_id;
+
+  const [docs, svcs, scopedClinics, vendorMedia] = await Promise.all([
     User.find({ id: { $in: docIds } }).lean<Array<Record<string, unknown>>>(),
     ClinicsService.find({ id: { $in: svcIds } }).lean<Array<Record<string, unknown>>>(),
-    Clinic.find({ id: { $in: clIds } }).lean<Array<Record<string, unknown>>>(),
+    Clinic.find(
+      Object.keys(clinicScopeFilter).length > 2
+        ? clinicScopeFilter
+        : { status: 1, deleted_at: null, ...(clIds.length ? { $or: [{ id: { $in: clIds } }, { status: 1 }] } : {}) }
+    ).lean<Array<Record<string, unknown>>>(),
     vendorIds.length ? getMediaMap("User", vendorIds, "profile_image") : new Map<number, string>(),
   ]);
   const dMap = new Map(docs.map((d) => [Number(d.id), `Dr. ${d.first_name || ""} ${d.last_name || ""}`.trim()]));
   const sMap = new Map(svcs.map((s) => [Number(s.id), String(s.name || "")]));
-  const cMap = new Map(cls.map((c) => [Number(c.id), String(c.name || "")]));
+  const cMap = new Map(scopedClinics.map((c) => [Number(c.id), String(c.name || "")]));
+
+  const clinicMediaMap = scopedClinics.length
+    ? await getMediaMap(/Clinics?$/i, scopedClinics.map((c) => Number(c.id)), "file_url")
+    : new Map<number, string>();
+
+  const topClinicAgg = new Map<number, { count: number; amount: number }>();
+  for (const a of appointments) {
+    const cid = Number(a.clinic_id || 0);
+    if (!cid) continue;
+    const prev = topClinicAgg.get(cid) || { count: 0, amount: 0 };
+    const tx = txMap.get(Number(a.id));
+    prev.count += 1;
+    if (String(a.status) === "checkout" || Number(tx?.payment_status) === 1) {
+      prev.amount += Number(tx?.total_amount || a.total_amount || 0);
+    }
+    topClinicAgg.set(cid, prev);
+  }
+
+  const topClinics = scopedClinics
+    .map((c) => {
+      const cid = Number(c.id);
+      const agg = topClinicAgg.get(cid) || { count: 0, amount: 0 };
+      return {
+        clinic_id: cid,
+        clinic_name: String(c.name || `Clinic #${cid}`),
+        clinic_image: clinicMediaMap.get(cid) || "/img/frontend/clinic-img.jpeg",
+        appointment_count: agg.count,
+        total_amount: Math.round(agg.amount * 100) / 100,
+      };
+    })
+    .sort((a, b) => b.total_amount - a.total_amount || b.appointment_count - a.appointment_count)
+    .slice(0, 10);
 
   const hydrateAppt = (a: Record<string, unknown>) => {
     const p = pMap.get(Number(a.user_id));
@@ -260,6 +300,7 @@ export async function GET(request: NextRequest) {
       .slice(0, 6)
       .map(hydrateAppt),
     payment_history: appointments.slice(0, 6).map(hydrateAppt),
+    top_clinics: topClinics,
     recent_vendors: recentVendors.map((v) => ({
       id: v.id,
       full_name: `${v.first_name || ""} ${v.last_name || ""}`.trim(),

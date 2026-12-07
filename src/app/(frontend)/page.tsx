@@ -177,14 +177,22 @@ export default async function HomePage() {
                       target={playStoreUrl.startsWith("http") ? "_blank" : undefined}
                       rel="noreferrer"
                     >
-                      <img src="/img/frontend/android-btn.png" alt="Google Play" className="img-fluid rounded" />
+                      <img
+                        src={String(s4.google_play || "/img/frontend/android-btn.png")}
+                        alt="Google Play"
+                        className="img-fluid rounded"
+                      />
                     </a>
                     <a
                       href={appStoreUrl}
                       target={appStoreUrl.startsWith("http") ? "_blank" : undefined}
                       rel="noreferrer"
                     >
-                      <img src="/img/frontend/ios-btn.png" alt="App Store" className="img-fluid rounded" />
+                      <img
+                        src={String(s4.app_store || "/img/frontend/ios-btn.png")}
+                        alt="App Store"
+                        className="img-fluid rounded"
+                      />
                     </a>
                   </div>
                 </div>
@@ -192,7 +200,7 @@ export default async function HomePage() {
               <div className="col-lg-1 d-lg-block d-none" />
               <div className="col-lg-4 col-md-6 position-relative app-box-image">
                 <img
-                  src="/img/frontend/app-images.png"
+                  src={String(s4.main_image || "/img/frontend/app-images.png")}
                   alt="MedicsOnline App"
                   className="w-100 object-fit-contain app-images rounded"
                 />

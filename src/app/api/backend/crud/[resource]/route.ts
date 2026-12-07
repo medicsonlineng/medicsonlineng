@@ -22,6 +22,7 @@ import {
   Clinic,
   ClinicsCategory,
   ClinicsService,
+  ClinicServiceMapping,
   SystemService,
   SystemServiceCategory,
   Doctor,
@@ -251,20 +252,47 @@ export async function GET(
     ].includes(resource)
   ) {
     const rowIds = sanitized.map((r) => Number(r.id)).filter(Boolean);
+    const initialDoctorUsers =
+      resource === "services" && rowIds.length
+        ? await DoctorServiceMapping.find({ service_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+        : [];
+    const initialServiceClinics =
+      resource === "services" && rowIds.length
+        ? await ClinicServiceMapping.find({ service_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+        : [];
+    const vendorAssignedClinics =
+      resource === "multivendors" && rowIds.length
+        ? await Clinic.find({ vendor_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+        : [];
+
+    const docUserIdsFromProfiles =
+      resource === "doctors" && rowIds.length
+        ? await Doctor.find({ doctor_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+        : [];
+
     const uIds = Array.from(
       new Set(
-        sanitized
-          .flatMap((r) => [
+        [
+          ...sanitized.flatMap((r) => [
             Number(r.user_id || 0),
             Number(r.patient_id || 0),
             Number(r.doctor_id || 0),
             Number(r.vendor_id || 0),
             Number(r.pharma_id || 0),
-          ])
-          .filter(Boolean)
+          ]),
+          ...initialDoctorUsers.map((m) => Number(m.doctor_id || 0)),
+          ...docUserIdsFromProfiles.map((d) => Number(d.vendor_id || 0)),
+        ].filter(Boolean)
       )
     );
-    const clIds = Array.from(new Set(sanitized.map((r) => Number(r.clinic_id || 0)).filter(Boolean)));
+    const clIds = Array.from(
+      new Set(
+        [
+          ...sanitized.map((r) => Number(r.clinic_id || 0)),
+          ...initialServiceClinics.map((m) => Number(m.clinic_id || 0)),
+        ].filter(Boolean)
+      )
+    );
     const btIds = Array.from(new Set(sanitized.map((r) => Number(r.bed_type_id || 0)).filter(Boolean)));
     const bmIds = Array.from(new Set(sanitized.map((r) => Number(r.bed_master_id || 0)).filter(Boolean)));
     const medIds = Array.from(new Set(sanitized.map((r) => Number(r.medicine_id || 0)).filter(Boolean)));
@@ -272,8 +300,9 @@ export async function GET(
     const catIds = Array.from(new Set(sanitized.map((r) => Number(r.category_id || 0)).filter(Boolean)));
     const formIds = Array.from(new Set(sanitized.map((r) => Number(r.form_id || 0)).filter(Boolean)));
     const mfgIds = Array.from(new Set(sanitized.map((r) => Number(r.manufacturer_id || 0)).filter(Boolean)));
-    const stIds = Array.from(new Set(sanitized.map((r) => Number(r.state_id || 0)).filter(Boolean)));
-    const coIds = Array.from(new Set(sanitized.map((r) => Number(r.country_id || 0)).filter(Boolean)));
+    const ciIds = Array.from(new Set(sanitized.flatMap((r) => [Number(r.city_id || 0), Number(r.city || 0)]).filter(Boolean)));
+    const stIds = Array.from(new Set(sanitized.flatMap((r) => [Number(r.state_id || 0), Number(r.state || 0)]).filter(Boolean)));
+    const coIds = Array.from(new Set(sanitized.flatMap((r) => [Number(r.country_id || 0), Number(r.country || 0)]).filter(Boolean)));
 
     const isMedTable = resource === "medicines" || resource === "expired-medicines";
     const [
@@ -287,6 +316,7 @@ export async function GET(
       medCatDocs,
       medFormDocs,
       mfgDocs,
+      cityDocs,
       stateDocs,
       countryDocs,
       specDocs,
@@ -306,27 +336,31 @@ export async function GET(
       isMedTable && catIds.length ? MedicineCategory.find({ id: { $in: catIds } }).lean<Array<Record<string, unknown>>>() : [],
       formIds.length ? MedicineForm.find({ id: { $in: formIds } }).lean<Array<Record<string, unknown>>>() : [],
       mfgIds.length ? Manufacturer.find({ id: { $in: mfgIds } }).lean<Array<Record<string, unknown>>>() : [],
+      ciIds.length ? City.find({ id: { $in: ciIds } }).lean<Array<Record<string, unknown>>>() : [],
       stIds.length ? State.find({ id: { $in: stIds } }).lean<Array<Record<string, unknown>>>() : [],
       coIds.length ? Country.find({ id: { $in: coIds } }).lean<Array<Record<string, unknown>>>() : [],
       resource === "clinics" ? SystemServiceCategory.find({ deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
-      resource === "doctors" ? Doctor.find({ doctor_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
+      docUserIdsFromProfiles,
       resource === "doctors" ? DoctorClinicMapping.find({ doctor_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
       resource === "receptionists" ? Receptionist.find({ receptionist_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
       ["doctors", "pharma", "multivendors"].includes(resource)
         ? EmployeeCommission.find({ employee_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
         : [],
       resource === "clinics"
-        ? getMediaMap("Clinic", rowIds, "file_url")
+        ? getMediaMap(/Clinics?$/i, rowIds, "file_url")
+        : resource === "services"
+        ? getMediaMap("ClinicsService", rowIds, "file_url")
         : ["doctors", "receptionists", "pharma", "multivendors"].includes(resource)
         ? getMediaMap("User", rowIds)
         : new Map<number, string>(),
     ]);
 
-    // Fetch clinic names mapped via DoctorClinicMapping / Receptionist when not directly on row
+    // Fetch clinic names mapped via DoctorClinicMapping / Receptionist / vendorAssignedClinics
     const mappedClinicIds = Array.from(
       new Set([
         ...docMappings.map((m) => Number(m.clinic_id || 0)),
         ...recMappings.map((m) => Number(m.clinic_id || 0)),
+        ...vendorAssignedClinics.map((c) => Number(c.id || 0)),
       ].filter((cid) => cid > 0 && !clIds.includes(cid)))
     );
     const extraClinics = mappedClinicIds.length
@@ -343,28 +377,95 @@ export async function GET(
     const medCatMap = new Map(medCatDocs.map((c) => [Number(c.id), String(c.name || "")]));
     const medFormMap = new Map(medFormDocs.map((f) => [Number(f.id), String(f.name || "")]));
     const mfgMap = new Map(mfgDocs.map((m) => [Number(m.id), String(m.name || "")]));
+    const ciMap = new Map(cityDocs.map((c) => [Number(c.id), String(c.name || "")]));
     const stMap = new Map(stateDocs.map((s) => [Number(s.id), String(s.name || "")]));
     const coMap = new Map(countryDocs.map((c) => [Number(c.id), String(c.name || "")]));
     const specMap = new Map(specDocs.map((s) => [Number(s.id), String(s.name || "")]));
     const docProfileMap = new Map(docProfiles.map((d) => [Number(d.doctor_id), d]));
-    const docClinicMap = new Map(docMappings.map((m) => [Number(m.doctor_id), Number(m.clinic_id)]));
+    const docClinicMultiMap = new Map<number, number[]>();
+    for (const m of docMappings) {
+      const did = Number(m.doctor_id || 0);
+      const cid = Number(m.clinic_id || 0);
+      if (did && cid) {
+        const list = docClinicMultiMap.get(did) || [];
+        if (!list.includes(cid)) list.push(cid);
+        docClinicMultiMap.set(did, list);
+      }
+    }
     const recClinicMap = new Map(recMappings.map((m) => [Number(m.receptionist_id), Number(m.clinic_id)]));
+    const svcClinicMultiMap = new Map<number, number[]>();
+    for (const m of initialServiceClinics) {
+      const sid = Number(m.service_id || 0);
+      const cid = Number(m.clinic_id || 0);
+      if (sid && cid) {
+        const list = svcClinicMultiMap.get(sid) || [];
+        if (!list.includes(cid)) list.push(cid);
+        svcClinicMultiMap.set(sid, list);
+      }
+    }
+    const svcDocMultiMap = new Map<number, number[]>();
+    for (const m of initialDoctorUsers) {
+      const sid = Number(m.service_id || 0);
+      const did = Number(m.doctor_id || 0);
+      if (sid && did) {
+        const list = svcDocMultiMap.get(sid) || [];
+        if (!list.includes(did)) list.push(did);
+        svcDocMultiMap.set(sid, list);
+      }
+    }
+    const vendorClinicMultiMap = new Map<number, number[]>();
+    for (const c of vendorAssignedClinics) {
+      const vid = Number(c.vendor_id || 0);
+      const cid = Number(c.id || 0);
+      if (vid && cid) {
+        const list = vendorClinicMultiMap.get(vid) || [];
+        if (!list.includes(cid)) list.push(cid);
+        vendorClinicMultiMap.set(vid, list);
+      }
+    }
     const empCommMap = new Map(empComms.map((ec) => [Number(ec.employee_id), Number(ec.commission_id)]));
 
     sanitized = sanitized.map((r) => {
       const rid = Number(r.id);
       const uid = Number(r.patient_id || r.user_id || 0);
-      const did = Number(r.doctor_id || 0);
-      const resolvedClinicId = Number(
-        r.clinic_id || docClinicMap.get(rid) || recClinicMap.get(rid) || 0
-      );
       const docProf = docProfileMap.get(rid);
+      const resolvedVendorId = Number(docProf?.vendor_id ?? r.vendor_id ?? 0);
+      const mappedSvcClinics = resource === "services" ? svcClinicMultiMap.get(rid) || [] : [];
+      const mappedVendorClinics = resource === "multivendors" ? vendorClinicMultiMap.get(rid) || [] : [];
+      const mappedDocClinics = resource === "doctors" ? docClinicMultiMap.get(rid) || [] : [];
+      const allClinicIds = Array.from(
+        new Set(
+          [
+            ...(mappedSvcClinics.length ? mappedSvcClinics : []),
+            ...(mappedVendorClinics.length ? mappedVendorClinics : []),
+            ...(mappedDocClinics.length ? mappedDocClinics : []),
+            ...(r.clinic_id ? [Number(r.clinic_id)] : []),
+            ...(recClinicMap.get(rid) ? [recClinicMap.get(rid)!] : []),
+          ].filter(Boolean)
+        )
+      );
+      const clinicNames = allClinicIds.map((cid) => clMap.get(cid) || `Clinic #${cid}`);
+      const resolvedClinicId = allClinicIds[0] || 0;
+
+      const mappedSvcDocs = resource === "services" ? svcDocMultiMap.get(rid) || [] : [];
+      const did = Number(r.doctor_id || mappedSvcDocs[0] || 0);
+      const svcDocNames = mappedSvcDocs.map((d) => (uMap.get(d) ? `Dr. ${uMap.get(d)}` : `Doctor #${d}`));
+
+      const cityVal = Number(r.city_id || r.city || 0);
+      const stateVal = Number(r.state_id || r.state || 0);
+      const countryVal = Number(r.country_id || r.country || 0);
       const medImg = mediaMap.get(rid);
+
       return {
         ...r,
         ...(uid ? { patient_name: uMap.get(uid) || `Patient #${uid}` } : {}),
-        ...(did ? { doctor_name: uMap.get(did) ? `Dr. ${uMap.get(did)}` : `Doctor #${did}` } : {}),
-        ...(r.vendor_id ? { vendor_name: uMap.get(Number(r.vendor_id)) || `Admin #${r.vendor_id}` } : {}),
+        ...(did ? { doctor_id: did, doctor_name: uMap.get(did) ? `Dr. ${uMap.get(did)}` : `Doctor #${did}` } : {}),
+        ...(resource === "services"
+          ? { doctor_ids: mappedSvcDocs, doctor_count: mappedSvcDocs.length, doctor_names: svcDocNames }
+          : {}),
+        ...(resolvedVendorId
+          ? { vendor_id: resolvedVendorId, vendor_name: uMap.get(resolvedVendorId) || `Admin #${resolvedVendorId}` }
+          : {}),
         ...(resource === "clinics" && r.system_service_category
           ? {
               specialization_name:
@@ -372,10 +473,12 @@ export async function GET(
             }
           : {}),
         ...(r.pharma_id ? { pharma_name: uMap.get(Number(r.pharma_id)) || `Pharma #${r.pharma_id}` } : {}),
-        ...(resolvedClinicId
+        ...(allClinicIds.length
           ? {
               clinic_id: resolvedClinicId,
-              clinic_name: clMap.get(resolvedClinicId) || `Clinic #${resolvedClinicId}`,
+              clinic_ids: allClinicIds,
+              clinic_names: clinicNames,
+              clinic_name: clinicNames.join(", "),
             }
           : {}),
         ...(docProf
@@ -383,7 +486,6 @@ export async function GET(
               experience: docProf.experience || "",
               Signature: docProf.Signature || "",
               description: docProf.Description || "",
-              vendor_id: docProf.vendor_id ?? r.vendor_id,
             }
           : {}),
         ...(empCommMap.has(rid) ? { commission_id: empCommMap.get(rid) } : {}),
@@ -403,8 +505,9 @@ export async function GET(
         ...(r.manufacturer_id
           ? { manufacturer_name: mfgMap.get(Number(r.manufacturer_id)) || `Mfg #${r.manufacturer_id}` }
           : {}),
-        ...(r.state_id ? { state_name: stMap.get(Number(r.state_id)) || `State #${r.state_id}` } : {}),
-        ...(r.country_id ? { country_name: coMap.get(Number(r.country_id)) || `Country #${r.country_id}` } : {}),
+        ...(cityVal ? { city_name: ciMap.get(cityVal) || `City #${cityVal}` } : {}),
+        ...(stateVal ? { state_name: stMap.get(stateVal) || `State #${stateVal}` } : {}),
+        ...(countryVal ? { country_name: coMap.get(countryVal) || `Country #${countryVal}` } : {}),
       };
     });
   }
@@ -622,10 +725,15 @@ export async function POST(
   }
 
   if (resource === "services") {
+    const reqClinics = Array.isArray(payload.clinic_ids)
+      ? payload.clinic_ids.map(Number).filter(Boolean)
+      : payload.clinic_id
+      ? [Number(payload.clinic_id)]
+      : [];
     if (scope.isVendor) {
       payload.vendor_id = user.id;
-    } else if (!payload.vendor_id && payload.clinic_id) {
-      const cDoc = await Clinic.findOne({ id: Number(payload.clinic_id) }).lean<{ vendor_id?: number }>();
+    } else if (!payload.vendor_id && reqClinics.length > 0) {
+      const cDoc = await Clinic.findOne({ id: reqClinics[0] }).lean<{ vendor_id?: number }>();
       payload.vendor_id = Number(cDoc?.vendor_id || user.id);
     } else if (!payload.vendor_id) {
       payload.vendor_id = user.id;

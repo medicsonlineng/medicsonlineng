@@ -17,7 +17,7 @@ export interface CrudColumn {
 export interface CrudField {
   name: string;
   label: string;
-  type?: "text" | "email" | "password" | "number" | "textarea" | "select" | "date" | "checkbox" | "file";
+  type?: "text" | "email" | "password" | "number" | "textarea" | "select" | "multiselect" | "date" | "checkbox" | "file";
   required?: boolean;
   options?: Array<{ value: string | number; label: string; raw?: Record<string, unknown> }>;
   optionsResource?: string; // Dynamic fetch from /api/backend/select-options
@@ -25,7 +25,7 @@ export interface CrudField {
   optionValueKey?: string;
   dependsOn?: string; // Field name in formState that filters options
   filterKey?: string; // Property key on raw option record compared against formState[dependsOn]
-  defaultValue?: string | number;
+  defaultValue?: string | number | Array<string | number>;
   placeholder?: string;
   col?: string; // e.g., 'col-md-6'
 }
@@ -221,7 +221,7 @@ export function KiviCrudModule({
     setEditingRow(null);
     const defaults: Record<string, unknown> = {};
     for (const f of fields) {
-      defaults[f.name] = f.defaultValue ?? (f.type === "checkbox" ? 1 : "");
+      defaults[f.name] = f.defaultValue ?? (f.type === "checkbox" ? 1 : f.type === "multiselect" ? [] : "");
     }
     setFormState(defaults);
     setDrawerOpen(true);
@@ -231,7 +231,14 @@ export function KiviCrudModule({
     setEditingRow(row);
     const initial: Record<string, unknown> = { id: row.id };
     for (const f of fields) {
-      initial[f.name] = f.type === "password" ? "" : row[f.name] ?? f.defaultValue ?? "";
+      if (f.type === "password") {
+        initial[f.name] = "";
+      } else if (f.type === "multiselect") {
+        const val = row[f.name];
+        initial[f.name] = Array.isArray(val) ? val : val ? [val] : [];
+      } else {
+        initial[f.name] = row[f.name] ?? f.defaultValue ?? "";
+      }
     }
     setFormState(initial);
     setDrawerOpen(true);
@@ -424,6 +431,40 @@ export function KiviCrudModule({
                                 value={String(formState[f.name] ?? "")}
                                 onChange={(e) => setFormState({ ...formState, [f.name]: e.target.value })}
                               />
+                            ) : f.type === "multiselect" ? (
+                              <div className="border rounded p-2 bg-body-tertiary" style={{ maxHeight: 165, overflowY: "auto" }}>
+                                {isFetching ? (
+                                  <small className="text-muted">Loading {f.label}...</small>
+                                ) : opts.length === 0 ? (
+                                  <small className="text-muted">No options available.</small>
+                                ) : (
+                                  <div className="d-flex flex-column gap-1">
+                                    {opts.map((o) => {
+                                      const curArr = Array.isArray(formState[f.name]) ? (formState[f.name] as Array<string | number>) : [];
+                                      const isSelected = curArr.map(String).includes(String(o.value));
+                                      return (
+                                        <label
+                                          key={String(o.value)}
+                                          className="d-flex align-items-center gap-2 small px-2 py-1 rounded cursor-pointer mb-0"
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            className="form-check-input mt-0"
+                                            checked={isSelected}
+                                            onChange={(e) => {
+                                              const next = e.target.checked
+                                                ? [...curArr.filter((v) => String(v) !== String(o.value)), o.value]
+                                                : curArr.filter((v) => String(v) !== String(o.value));
+                                              setFormState({ ...formState, [f.name]: next });
+                                            }}
+                                          />
+                                          <span>{o.label}</span>
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
                             ) : f.type === "select" ? (
                               <select
                                 className="form-select"

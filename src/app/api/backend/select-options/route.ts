@@ -22,6 +22,7 @@ import {
   Commission,
   SystemService,
   SystemServiceCategory,
+  Blog,
 } from "@/models";
 
 export async function GET(request: NextRequest) {
@@ -218,13 +219,39 @@ export async function GET(request: NextRequest) {
           out[resName] = await SupplierType.find({}).select("id name").sort({ name: 1 }).limit(200).lean();
           break;
         case "countries":
-          out[resName] = await Country.find({ deleted_at: null }).select("id name").sort({ name: 1 }).limit(300).lean();
+          out[resName] = await Country.find({ deleted_at: null })
+            .select("id name")
+            .sort({ name: 1 })
+            .limit(300)
+            .lean<Array<{ id: number; name: string }>>()
+            .then((list) =>
+              list.sort((a, b) =>
+                a.id === 160 ? -1 : b.id === 160 ? 1 : String(a.name).localeCompare(String(b.name))
+              )
+            );
           break;
-        case "states":
-          out[resName] = await State.find({ deleted_at: null }).select("id name country_id").sort({ name: 1 }).limit(500).lean();
+        case "states": {
+          const [ngStates, otherStates] = await Promise.all([
+            State.find({ country_id: 160, deleted_at: null }).select("id name country_id").sort({ name: 1 }).lean(),
+            State.find({ country_id: { $ne: 160 }, deleted_at: null }).select("id name country_id").sort({ name: 1 }).limit(300).lean(),
+          ]);
+          out[resName] = [...ngStates, ...otherStates];
           break;
-        case "cities":
-          out[resName] = await City.find({ deleted_at: null }).select("id name state_id").sort({ name: 1 }).limit(1000).lean();
+        }
+        case "cities": {
+          const ngStateDocs = await State.find({ country_id: 160, deleted_at: null }).select("id").lean<Array<{ id: number }>>();
+          const ngStateIds = ngStateDocs.map((s) => Number(s.id));
+          const [ngCities, otherCities] = await Promise.all([
+            ngStateIds.length
+              ? City.find({ state_id: { $in: ngStateIds }, deleted_at: null }).select("id name state_id").sort({ name: 1 }).lean()
+              : [],
+            City.find({ state_id: { $nin: ngStateIds }, deleted_at: null }).select("id name state_id").sort({ name: 1 }).limit(300).lean(),
+          ]);
+          out[resName] = [...ngCities, ...otherCities];
+          break;
+        }
+        case "blogs":
+          out[resName] = await Blog.find({ status: 1, deleted_at: null }).select("id title").sort({ id: -1 }).limit(100).lean();
           break;
         default:
           out[resName] = [];

@@ -274,8 +274,19 @@ export async function applyPostCreateHooks(opts: {
   }
 
   if (resource === "services") {
-    if (body.clinic_id) {
-      const cid = Number(body.clinic_id);
+    const clinicIds = Array.from(
+      new Set(
+        (Array.isArray(body.clinic_ids)
+          ? body.clinic_ids
+          : body.clinic_id
+          ? [body.clinic_id]
+          : []
+        )
+          .map(Number)
+          .filter(Boolean)
+      )
+    );
+    for (const cid of clinicIds) {
       await createWithAutoId(ClinicServiceMapping, "clinic_service_mapping", {
         service_id: newId,
         clinic_id: cid,
@@ -416,10 +427,26 @@ export async function applyPostCreateHooks(opts: {
         },
       });
     } else if (isUserType === "vendor") {
-      if (body.clinic_id) {
-        await Clinic.updateOne(
-          { id: Number(body.clinic_id) },
+      const clinicIds = Array.from(
+        new Set(
+          (Array.isArray(body.clinic_ids)
+            ? body.clinic_ids
+            : body.clinic_id
+            ? [body.clinic_id]
+            : []
+          )
+            .map(Number)
+            .filter(Boolean)
+        )
+      );
+      if (clinicIds.length > 0) {
+        await Clinic.updateMany(
+          { id: { $in: clinicIds } },
           { $set: { vendor_id: newId, updated_at: new Date() } }
+        );
+        await User.updateOne(
+          { id: newId },
+          { $set: { clinic_id: clinicIds[0], updated_at: new Date() } }
         );
       }
       await upsertEmployeeCommission(
@@ -457,28 +484,59 @@ export async function applyPostUpdateHooks(opts: {
     return;
   }
 
-  if (resource === "services" && body.clinic_id) {
-    const cid = Number(body.clinic_id);
-    const existingMap = await ClinicServiceMapping.findOne({ service_id: id, clinic_id: cid, deleted_at: null });
-    if (!existingMap) {
-      await createWithAutoId(ClinicServiceMapping, "clinic_service_mapping", {
-        service_id: id,
-        clinic_id: cid,
-        created_by: user.id,
-      });
+  if (resource === "services") {
+    const hasClinicPayload = Array.isArray(body.clinic_ids) || body.clinic_id !== undefined;
+    const clinicIds = Array.from(
+      new Set(
+        (Array.isArray(body.clinic_ids)
+          ? body.clinic_ids
+          : body.clinic_id
+          ? [body.clinic_id]
+          : []
+        )
+          .map(Number)
+          .filter(Boolean)
+      )
+    );
+    if (hasClinicPayload) {
+      await ClinicServiceMapping.deleteMany({ service_id: id });
+      for (const cid of clinicIds) {
+        await createWithAutoId(ClinicServiceMapping, "clinic_service_mapping", {
+          service_id: id,
+          clinic_id: cid,
+          created_by: user.id,
+        });
+      }
     }
-    if (body.doctor_id) {
+    const targetClinicIds =
+      clinicIds.length > 0
+        ? clinicIds
+        : (
+            await ClinicServiceMapping.find({ service_id: id, deleted_at: null })
+              .select({ clinic_id: 1 })
+              .lean<Array<{ clinic_id?: number }>>()
+          )
+            .map((m) => Number(m.clinic_id || 0))
+            .filter(Boolean);
+    if (body.doctor_id && targetClinicIds.length > 0) {
       const did = Number(body.doctor_id);
-      const docMap = await DoctorServiceMapping.findOne({ service_id: id, clinic_id: cid, doctor_id: did, deleted_at: null });
-      if (!docMap) {
-        await createWithAutoId(DoctorServiceMapping, "doctor_service_mappings", {
+      for (const cid of targetClinicIds) {
+        const docMap = await DoctorServiceMapping.findOne({
           service_id: id,
           clinic_id: cid,
           doctor_id: did,
-          charges: Number(body.charges || prevDoc.charges || 0),
-          status: 1,
-          created_by: user.id,
+          deleted_at: null,
         });
+        if (!docMap) {
+          await createWithAutoId(DoctorServiceMapping, "doctor_service_mappings", {
+            service_id: id,
+            clinic_id: cid,
+            doctor_id: did,
+            charges: Number(body.charges || prevDoc.charges || 0),
+            status: 1,
+            created_by: user.id,
+          });
+        }
       }
     }
     return;
@@ -565,8 +623,29 @@ export async function applyPostUpdateHooks(opts: {
       await upsertEmployeeCommission(id, Number(body.commission_id), user.id, ["pharma", "medicine"]);
     }
   } else if (isUserType === "vendor") {
-    if (body.clinic_id) {
-      await Clinic.updateOne({ id: Number(body.clinic_id) }, { $set: { vendor_id: id, updated_at: new Date() } });
+    const clinicIds = Array.from(
+      new Set(
+        (Array.isArray(body.clinic_ids)
+          ? body.clinic_ids
+          : body.clinic_id
+          ? [body.clinic_id]
+          : []
+        )
+          .map(Number)
+          .filter(Boolean)
+      )
+    );
+    if (Array.isArray(body.clinic_ids) || body.clinic_id) {
+      if (clinicIds.length > 0) {
+        await Clinic.updateMany(
+          { id: { $in: clinicIds } },
+          { $set: { vendor_id: id, updated_at: new Date() } }
+        );
+        await User.updateOne(
+          { id },
+          { $set: { clinic_id: clinicIds[0], updated_at: new Date() } }
+        );
+      }
     }
     if (body.commission_id) {
       await upsertEmployeeCommission(id, Number(body.commission_id), user.id, ["vendor"]);

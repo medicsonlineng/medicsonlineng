@@ -208,6 +208,14 @@ export function HomeBannerClient({
     ? (section1.instant_link as string[])
     : ["doctors", "clinics", "services"];
 
+  const isBannerSwitchOn = (val: unknown) => {
+    if (val === undefined || val === null) return true;
+    if (Array.isArray(val)) return val.length > 0;
+    return val !== "off" && val !== 0 && val !== "0" && val !== false;
+  };
+  const showHeroSearch = isBannerSwitchOn(section1.enable_search);
+  const showQuickBooking = isBannerSwitchOn(section1.enable_quick_booking);
+
   const linkMeta: Record<string, { href: string; icon: string; label: string }> = {
     clinics: { href: "/clinics", icon: "ph-hospital", label: "Clinics" },
     services: { href: "/services", icon: "ph-first-aid-kit", label: "Services" },
@@ -335,7 +343,7 @@ export function HomeBannerClient({
                     {String(section1.title || "Your Health, Our Priority - Book An Appointment Today!")}
                   </h2>
 
-                  {section1.enable_search !== "off" && (
+                  {showHeroSearch && (
                     <div className="banner-content-search-box">
                       <form
                         id="search-form"
@@ -398,7 +406,7 @@ export function HomeBannerClient({
       </div>
 
       {/* Quick Appointment Booking Bar (Exact banner.blade.php L87-143 structure) */}
-      {section1.enable_quick_booking !== "off" && (
+      {showQuickBooking && (
         <div className="container">
           <div className="row">
             <div className="col-lg-12">

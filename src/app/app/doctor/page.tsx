@@ -43,7 +43,29 @@ export default function DoctorsAdminPage() {
       columns={[
         { key: "id", label: "ID" },
         { key: "first_name", label: "Doctor", render: (r) => <strong>Dr. {String(r.first_name || "")} {String(r.last_name || "")}</strong> },
-        { key: "clinic_name", label: "Primary Clinic" },
+        {
+          key: "clinic_names",
+          label: "Assigned Clinic(s)",
+          render: (r) => {
+            const list = Array.isArray(r.clinic_names)
+              ? (r.clinic_names as string[])
+              : r.clinic_name
+              ? [String(r.clinic_name)]
+              : [];
+            return list.length > 0 ? (
+              <div className="d-flex flex-wrap gap-1">
+                {list.map((c) => (
+                  <span key={c} className="badge bg-primary-subtle text-primary">
+                    {c}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <span className="badge bg-secondary-subtle text-secondary">Unassigned</span>
+            );
+          },
+        },
+        { key: "vendor_name", label: "Clinic Admin" },
         { key: "email", label: "Email" },
         { key: "mobile", label: "Mobile" },
         { key: "gender", label: "Gender", type: "badge" },

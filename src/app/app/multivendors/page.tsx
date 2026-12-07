@@ -43,8 +43,38 @@ export default function MultiVendorsAdminPage() {
       columns={[
         { key: "id", label: "ID" },
         { key: "first_name", label: "Clinic Admin", render: (r) => <strong>{String(r.first_name || "")} {String(r.last_name || "")}</strong> },
+        {
+          key: "clinic_names",
+          label: "Assigned Clinic(s)",
+          render: (r) => {
+            const list = Array.isArray(r.clinic_names)
+              ? (r.clinic_names as string[])
+              : r.clinic_name
+              ? [String(r.clinic_name)]
+              : [];
+            return list.length > 0 ? (
+              <div className="d-flex flex-wrap gap-1">
+                {list.map((c) => (
+                  <span key={c} className="badge bg-primary-subtle text-primary">
+                    {c}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <span className="badge bg-secondary-subtle text-secondary">Unassigned</span>
+            );
+          },
+        },
         { key: "email", label: "Email" },
         { key: "mobile", label: "Mobile" },
+        {
+          key: "location",
+          label: "Location",
+          render: (r) => {
+            const loc = [r.city_name, r.state_name, r.country_name].filter(Boolean).join(", ");
+            return <span className="small text-muted">{loc || "Nigeria"}</span>;
+          },
+        },
         { key: "email_verified_at", label: "Verified", render: (r) => (r.email_verified_at ? <span className="badge bg-success">Verified</span> : <span className="badge bg-warning text-dark">Pending</span>) },
         { key: "is_banned", label: "Access", render: (r) => (Number(r.is_banned) === 1 ? <span className="badge bg-danger">Blocked</span> : <span className="badge bg-success-subtle text-success">Allowed</span>) },
         { key: "status", label: "Status", type: "status" },
@@ -57,10 +87,10 @@ export default function MultiVendorsAdminPage() {
         { name: "password", label: "Password", type: "password", col: "col-md-6" },
         { name: "date_of_birth", label: "Date of Birth", type: "date", col: "col-md-6" },
         { name: "gender", label: "Gender", type: "select", defaultValue: "male", options: [{ value: "male", label: "Male" }, { value: "female", label: "Female" }], col: "col-md-6" },
-        { name: "clinic_id", label: "Assign Primary Clinic (Optional)", type: "select", optionsResource: "clinics", col: "col-md-6" },
+        { name: "clinic_ids", label: "Assign Hospital(s)", type: "multiselect", optionsResource: "clinics", col: "col-md-6" },
         { name: "commission_id", label: "Commission Plan", type: "select", optionsResource: "commissions", optionLabelKey: "title", col: "col-md-6" },
         { name: "file_url", label: "Profile Photo", type: "file", col: "col-md-6" },
-        { name: "country", label: "Country", type: "select", optionsResource: "countries", col: "col-md-4" },
+        { name: "country", label: "Country", type: "select", optionsResource: "countries", defaultValue: 160, col: "col-md-4" },
         { name: "state", label: "State", type: "select", optionsResource: "states", dependsOn: "country", filterKey: "country_id", col: "col-md-4" },
         { name: "city", label: "City", type: "select", optionsResource: "cities", dependsOn: "state", filterKey: "state_id", col: "col-md-4" },
         { name: "address", label: "Address", type: "textarea", col: "col-12" },

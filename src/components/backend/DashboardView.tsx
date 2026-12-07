@@ -16,6 +16,7 @@ interface DashboardPayload {
   };
   upcoming_appointments: Array<Record<string, unknown>>;
   payment_history: Array<Record<string, unknown>>;
+  top_clinics?: Array<Record<string, unknown>>;
   recent_vendors: Array<Record<string, unknown>>;
 }
 
@@ -481,7 +482,7 @@ export function DashboardView({
             </div>
           </div>
 
-          {/* Row 3: Register Vendors / Clinic Admins + Payment History (Exact index.blade.php L570-723) */}
+          {/* Row 3: Register Vendors / Top 10 Clinics + Payment History (Exact index.blade.php & vendor.blade.php) */}
           <div className="row g-4">
             {isAdmin && flags.multiVendor && (
               <div className="col-xxl-4 col-lg-5">
@@ -532,7 +533,57 @@ export function DashboardView({
               </div>
             )}
 
-            <div className={isAdmin && flags.multiVendor ? "col-xxl-8 col-lg-7" : "col-12"}>
+            {isVendor && (
+              <div className="col-xxl-4 col-lg-5">
+                <div className="card border-0 shadow-sm h-100">
+                  <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
+                    <h5 className="card-title mb-0 fw-semibold">Top Clinics</h5>
+                    <Link href="/app/clinics" className="text-secondary small fw-semibold text-decoration-none">
+                      View All
+                    </Link>
+                  </div>
+                  <div className="table-responsive">
+                    <table className="table table-hover align-middle mb-0">
+                      <thead className="table-light">
+                        <tr>
+                          <th>Image</th>
+                          <th>Clinic Name</th>
+                          <th>Appointments</th>
+                          <th>Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(data?.top_clinics || []).map((tc) => (
+                          <tr key={Number(tc.clinic_id)}>
+                            <td>
+                              <img
+                                src={String(tc.clinic_image || "/img/frontend/clinic-img.jpeg")}
+                                width={36}
+                                height={36}
+                                className="rounded object-fit-cover"
+                                alt={String(tc.clinic_name || "Clinic")}
+                              />
+                            </td>
+                            <td className="small fw-semibold">{String(tc.clinic_name)}</td>
+                            <td className="small">{Number(tc.appointment_count || 0)}</td>
+                            <td className="fw-semibold">{formatCurrency(Number(tc.total_amount || 0))}</td>
+                          </tr>
+                        ))}
+                        {(data?.top_clinics || []).length === 0 && (
+                          <tr>
+                            <td colSpan={4} className="text-center py-4 text-muted small">
+                              No assigned clinics available yet.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className={(isAdmin && flags.multiVendor) || isVendor ? "col-xxl-8 col-lg-7" : "col-12"}>
               <div className="card border-0 shadow-sm h-100">
                 <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
                   <h5 className="card-title mb-0 fw-semibold">Payment History</h5>

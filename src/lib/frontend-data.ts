@@ -530,13 +530,42 @@ export async function getHomeLandingData() {
 
 export async function getHeaderFooterLayoutData() {
   await connectDB();
-  const [feSettings, settings, pages, topServices, topCategories] = await Promise.all([
+  const [feSettings, settings, pages] = await Promise.all([
     getFrontendSettingsMap(),
     getSettingsMap(),
     Page.find({ status: 1, deleted_at: null }).sort({ sequence: 1, id: 1 }).lean<Array<Record<string, unknown>>>(),
-    getEnrichedServices({ limit: 3 }),
-    getEnrichedCategories(5),
   ]);
+
+  const footerCfg = feSettings["footer-setting"] || {
+    footer_setting: 1,
+    enable_quick_link: 1,
+    enable_top_service: 1,
+    enable_top_category: 1,
+  };
+
+  const footerServiceIds = Array.isArray(footerCfg.service_id)
+    ? footerCfg.service_id.map(Number).filter(Boolean)
+    : [];
+  const footerCategoryIds = Array.isArray(footerCfg.category_id)
+    ? footerCfg.category_id.map(Number).filter(Boolean)
+    : [];
+
+  const [allTopServices, allTopCategories] = await Promise.all([
+    getEnrichedServices(footerServiceIds.length ? { ids: footerServiceIds, limit: 6 } : { limit: 6 }),
+    getEnrichedCategories(12),
+  ]);
+
+  const orderedFooterServices = footerServiceIds.length
+    ? footerServiceIds
+        .map((id) => allTopServices.find((s) => s.id === id))
+        .filter((s): s is EnrichedService => Boolean(s))
+    : allTopServices.slice(0, 3);
+
+  const orderedFooterCategories = footerCategoryIds.length
+    ? footerCategoryIds
+        .map((id) => allTopCategories.find((c) => c.id === id))
+        .filter((c): c is EnrichedCategory => Boolean(c))
+    : allTopCategories.slice(0, 5);
 
   return {
     headerConfig: feSettings["heder-menu-setting"] || {
@@ -551,19 +580,14 @@ export async function getHeaderFooterLayoutData() {
       enable_darknight_mode: 1,
       enable_language: 1,
     },
-    footerConfig: feSettings["footer-setting"] || {
-      footer_setting: 1,
-      enable_quick_link: 1,
-      enable_top_service: 1,
-      enable_top_category: 1,
-    },
+    footerConfig: footerCfg,
     settings,
     pages: pages.map((p) => ({
       id: Number(p.id),
       name: String(p.name || ""),
       slug: String(p.slug || ""),
     })),
-    topServices,
-    topCategories,
+    topServices: orderedFooterServices.length ? orderedFooterServices.slice(0, 6) : allTopServices.slice(0, 3),
+    topCategories: orderedFooterCategories.length ? orderedFooterCategories.slice(0, 6) : allTopCategories.slice(0, 5),
   };
 }
