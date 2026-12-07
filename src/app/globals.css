@@ -326,13 +326,26 @@ small.text-muted {
 }
 
 [data-bs-theme="dark"] .btn-primary-subtle {
-  background-color: rgba(86, 112, 204, 0.22);
-  color: #b5c5fb;
+  background-color: var(--bs-primary-bg-subtle, rgba(86, 112, 204, 0.22));
+  color: var(--bs-primary-text-emphasis, #b5c5fb);
   border-color: rgba(86, 112, 204, 0.35);
 }
 
 [data-bs-theme="dark"] .btn-primary-subtle:hover {
-  background-color: #5670cc;
+  background-color: var(--bs-primary-hover-bg, #455aa3);
+  border-color: var(--bs-primary-hover-border, #3c4e8f);
+  color: #ffffff;
+}
+
+[data-bs-theme="dark"] .btn-secondary-subtle {
+  background-color: var(--bs-secondary-bg-subtle, rgba(246, 126, 125, 0.18));
+  color: var(--bs-secondary-text-emphasis, #f9b1b1);
+  border-color: rgba(246, 126, 125, 0.32);
+}
+
+[data-bs-theme="dark"] .btn-secondary-subtle:hover {
+  background-color: var(--bs-secondary-hover-bg, #c46564);
+  border-color: var(--bs-secondary-hover-border, #ac5857);
   color: #ffffff;
 }
 
@@ -393,74 +406,145 @@ small.text-muted {
 
 html body .btn-primary {
   --bs-btn-color: #ffffff;
-  --bs-btn-bg: #5670cc;
-  --bs-btn-border-color: #5670cc;
+  --bs-btn-bg: var(--bs-primary, #5670cc);
+  --bs-btn-border-color: var(--bs-primary, #5670cc);
   --bs-btn-hover-color: #ffffff;
-  --bs-btn-hover-bg: #4058ab;
-  --bs-btn-hover-border-color: #394e99;
-  --bs-btn-active-bg: #394e99;
-  --bs-btn-active-border-color: #324588;
+  --bs-btn-hover-bg: var(--bs-primary-hover-bg, #455aa3);
+  --bs-btn-hover-border-color: var(--bs-primary-hover-border, #3c4e8f);
+  --bs-btn-active-bg: var(--bs-primary-active-bg, #455aa3);
+  --bs-btn-active-border-color: var(--bs-primary-active-border, #3c4e8f);
+  --bs-btn-disabled-bg: var(--bs-primary, #5670cc);
+  --bs-btn-disabled-border-color: var(--bs-primary, #5670cc);
 }
 
 html body .btn-primary:hover,
 html body .btn-primary:focus-visible {
-  background-color: #4058ab !important;
-  border-color: #394e99 !important;
+  background-color: var(--bs-primary-hover-bg, #455aa3) !important;
+  border-color: var(--bs-primary-hover-border, #3c4e8f) !important;
   color: #ffffff !important;
 }
 
 html body .btn-secondary {
   --bs-btn-color: #ffffff;
-  --bs-btn-bg: #f67e7d;
-  --bs-btn-border-color: #f67e7d;
+  --bs-btn-bg: var(--bs-secondary, #f67e7d);
+  --bs-btn-border-color: var(--bs-secondary, #f67e7d);
   --bs-btn-hover-color: #ffffff;
-  --bs-btn-hover-bg: #dd5d5c;
-  --bs-btn-hover-border-color: #ce5251;
-  --bs-btn-active-bg: #ce5251;
-  --bs-btn-active-border-color: #bd4847;
+  --bs-btn-hover-bg: var(--bs-secondary-hover-bg, #c46564);
+  --bs-btn-hover-border-color: var(--bs-secondary-hover-border, #ac5857);
+  --bs-btn-active-bg: var(--bs-secondary-active-bg, #c46564);
+  --bs-btn-active-border-color: var(--bs-secondary-active-border, #ac5857);
+  --bs-btn-disabled-bg: var(--bs-secondary, #f67e7d);
+  --bs-btn-disabled-border-color: var(--bs-secondary, #f67e7d);
 }
 
 html body .btn-secondary:hover,
 html body .btn-secondary:focus-visible {
-  background-color: #dd5d5c !important;
-  border-color: #ce5251 !important;
+  background-color: var(--bs-secondary-hover-bg, #c46564) !important;
+  border-color: var(--bs-secondary-hover-border, #ac5857) !important;
   color: #ffffff !important;
 }
 
 html body .btn-success:hover,
 html body .btn-success:focus-visible {
-  background-color: #197841 !important;
-  border-color: #166a39 !important;
+  background-color: #1b7843 !important;
+  border-color: #17693a !important;
   color: #ffffff !important;
 }
 
 html body .btn-danger:hover,
 html body .btn-danger:focus-visible {
-  background-color: #9e2618 !important;
-  border-color: #8b2114 !important;
+  background-color: #9a281a !important;
+  border-color: #872317 !important;
   color: #ffffff !important;
 }
 
 html body .btn-warning:hover,
 html body .btn-warning:focus-visible {
-  background-color: #e29120 !important;
-  border-color: #cf831a !important;
-  color: #141417 !important;
+  background-color: #c8872d !important;
+  border-color: #af7627 !important;
+  color: #ffffff !important;
 }
 
 html body .btn-info:hover,
 html body .btn-info:focus-visible {
-  background-color: #069199 !important;
-  border-color: #058087 !important;
+  background-color: #068e95 !important;
+  border-color: #067c82 !important;
   color: #ffffff !important;
+}
+
+html body .btn-primary-subtle {
+  color: var(--bs-primary, #5670cc);
+  background-color: var(--bs-primary-bg-subtle, rgb(221.2, 226.4, 244.8));
+  border-color: var(--bs-primary-bg-subtle, rgb(221.2, 226.4, 244.8));
+}
+
+html body .btn-secondary-subtle {
+  color: var(--bs-secondary, #f67e7d);
+  background-color: var(--bs-secondary-bg-subtle, rgb(253.2, 229.2, 229));
+  border-color: var(--bs-secondary-bg-subtle, rgb(253.2, 229.2, 229));
+}
+
+html body .btn-danger-subtle {
+  color: #c03221;
+  background-color: rgba(192, 50, 33, 0.12);
+  border-color: transparent;
+}
+
+html body .btn-success-subtle {
+  color: #219653;
+  background-color: rgba(33, 150, 83, 0.12);
+  border-color: transparent;
+}
+
+html body .btn-info-subtle {
+  color: #08b1ba;
+  background-color: rgba(8, 177, 186, 0.12);
+  border-color: transparent;
+}
+
+html body .btn-warning-subtle {
+  color: #c8872d;
+  background-color: rgba(250, 169, 56, 0.16);
+  border-color: transparent;
+}
+
+html body .btn-gray {
+  color: #ffffff;
+  background-color: #6c757d;
+  border-color: #6c757d;
+}
+
+html body .btn-gray:hover,
+html body .btn-gray:focus-visible {
+  color: #ffffff;
+  background-color: #5a6268;
+  border-color: #545b62;
+}
+
+html body .btn.btn-border {
+  color: var(--bs-body-color);
+  border: 1px solid var(--bs-border-color);
+  background: transparent;
+}
+
+html body .btn.btn-border:hover {
+  color: var(--bs-primary, #5670cc);
+  border-color: var(--bs-primary, #5670cc) !important;
+  background: transparent;
+}
+
+html body .btn.btn-border.active {
+  background: var(--bs-primary, #5670cc);
+  border-color: var(--bs-primary, #5670cc) !important;
+  color: #ffffff;
 }
 
 html body .btn-outline-primary:hover,
 html body .btn-outline-primary:focus-visible,
 html body .btn-primary-subtle:hover,
 html body .btn-primary-subtle:focus-visible {
-  background-color: #5670cc !important;
-  border-color: #5670cc !important;
+  background-color: var(--bs-primary-hover-bg, #455aa3) !important;
+  border-color: var(--bs-primary-hover-border, #3c4e8f) !important;
   color: #ffffff !important;
 }
 
@@ -468,34 +552,42 @@ html body .btn-outline-secondary:hover,
 html body .btn-outline-secondary:focus-visible,
 html body .btn-secondary-subtle:hover,
 html body .btn-secondary-subtle:focus-visible {
-  background-color: #f67e7d !important;
-  border-color: #f67e7d !important;
+  background-color: var(--bs-secondary-hover-bg, #c46564) !important;
+  border-color: var(--bs-secondary-hover-border, #ac5857) !important;
   color: #ffffff !important;
 }
 
 html body .btn-outline-danger:hover,
-html body .btn-outline-danger:focus-visible {
+html body .btn-outline-danger:focus-visible,
+html body .btn-danger-subtle:hover,
+html body .btn-danger-subtle:focus-visible {
   background-color: #c03221 !important;
   border-color: #c03221 !important;
   color: #ffffff !important;
 }
 
 html body .btn-outline-success:hover,
-html body .btn-outline-success:focus-visible {
+html body .btn-outline-success:focus-visible,
+html body .btn-success-subtle:hover,
+html body .btn-success-subtle:focus-visible {
   background-color: #219653 !important;
   border-color: #219653 !important;
   color: #ffffff !important;
 }
 
 html body .btn-outline-info:hover,
-html body .btn-outline-info:focus-visible {
+html body .btn-outline-info:focus-visible,
+html body .btn-info-subtle:hover,
+html body .btn-info-subtle:focus-visible {
   background-color: #08b1ba !important;
   border-color: #08b1ba !important;
   color: #ffffff !important;
 }
 
 html body .btn-outline-warning:hover,
-html body .btn-outline-warning:focus-visible {
+html body .btn-outline-warning:focus-visible,
+html body .btn-warning-subtle:hover,
+html body .btn-warning-subtle:focus-visible {
   background-color: #faa938 !important;
   border-color: #faa938 !important;
   color: #141417 !important;

@@ -1,6 +1,7 @@
 "use client";
 import { toast } from "sonner";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+import { UserCell } from "@/components/backend/UserCell";
 
 export default function DoctorsAdminPage() {
   const changePwd = async (row: Record<string, unknown>, reload: () => void) => {
@@ -42,7 +43,17 @@ export default function DoctorsAdminPage() {
       subtitle="Manage medical practitioners, clinic assignments, verification, and passwords."
       columns={[
         { key: "id", label: "ID" },
-        { key: "first_name", label: "Doctor", render: (r) => <strong>Dr. {String(r.first_name || "")} {String(r.last_name || "")}</strong> },
+        {
+          key: "first_name",
+          label: "Doctor",
+          render: (r) => (
+            <UserCell
+              name={`Dr. ${String(r.first_name || "")} ${String(r.last_name || "")}`.trim()}
+              email={String(r.email || "--")}
+              image={String(r.profile_image || "")}
+            />
+          ),
+        },
         {
           key: "clinic_names",
           label: "Assigned Clinic(s)",
@@ -65,11 +76,28 @@ export default function DoctorsAdminPage() {
             );
           },
         },
+        {
+          key: "commission_names",
+          label: "Commission Plan(s)",
+          render: (r) => {
+            const list = Array.isArray(r.commission_names) ? (r.commission_names as string[]) : [];
+            return list.length > 0 ? (
+              <div className="d-flex flex-wrap gap-1">
+                {list.map((c) => (
+                  <span key={c} className="badge bg-info-subtle text-info">
+                    {c}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <span className="badge bg-warning-subtle text-warning">None Assigned</span>
+            );
+          },
+        },
         { key: "vendor_name", label: "Clinic Admin" },
-        { key: "email", label: "Email" },
         { key: "mobile", label: "Mobile" },
         { key: "gender", label: "Gender", type: "badge" },
-        { key: "email_verified_at", label: "Verified", render: (r) => (r.email_verified_at ? <span className="badge bg-success">Verified</span> : <span className="badge bg-warning text-dark">Pending</span>) },
+        { key: "email_verified_at", label: "Verified", render: (r) => (r.email_verified_at ? <span className="badge bg-success-subtle text-success">Verified</span> : <span className="badge bg-warning-subtle text-warning">Pending</span>) },
         { key: "status", label: "Status", type: "status" },
       ]}
       fields={[
@@ -81,7 +109,7 @@ export default function DoctorsAdminPage() {
         { name: "date_of_birth", label: "Date of Birth", type: "date", col: "col-md-6" },
         { name: "gender", label: "Gender", type: "select", defaultValue: "male", options: [{ value: "male", label: "Male" }, { value: "female", label: "Female" }, { value: "other", label: "Other" }], col: "col-md-6" },
         { name: "clinic_id", label: "Assign Clinic", type: "select", optionsResource: "clinics", required: true, col: "col-md-6" },
-        { name: "commission_id", label: "Commission Plan", type: "select", optionsResource: "commissions", optionLabelKey: "title", col: "col-md-6" },
+        { name: "commission_ids", label: "Commission Plan(s)", type: "multiselect", optionsResource: "doctor-commissions", optionLabelKey: "title", col: "col-md-6" },
         { name: "vendor_id", label: "Clinic Admin (Optional)", type: "select", optionsResource: "multivendors", col: "col-md-6" },
         { name: "experience", label: "Experience / Qualification", col: "col-md-6" },
         { name: "Signature", label: "Signature / License Title", col: "col-md-6" },
@@ -92,7 +120,7 @@ export default function DoctorsAdminPage() {
       ]}
       extraActions={[
         { label: "Verify Doctor", icon: "ph ph-check-circle", className: "btn-outline-success", onClick: verifyUser },
-        { label: "Block / Unblock", icon: "ph ph-prohibit", className: "btn-outline-secondary", onClick: toggleBan },
+        { label: "Block / Unblock", icon: "ph ph-prohibit", className: "btn-primary-subtle", onClick: toggleBan },
         { label: "Change Password", icon: "ph ph-key", className: "btn-outline-warning", onClick: changePwd },
       ]}
     />

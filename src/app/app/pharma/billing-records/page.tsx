@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { UserCell } from "@/components/backend/UserCell";
 
 export default function PharmaBillingRecordsPage() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -60,8 +61,23 @@ export default function PharmaBillingRecordsPage() {
                   <tr key={r.encounter_id}>
                     <td className="fw-semibold text-primary">#{r.encounter_id}</td>
                     <td>{r.encounter_date}</td>
-                    <td>{r.patient_name}</td>
-                    <td>Dr. {r.doctor_name}</td>
+                    <td>
+                      <UserCell
+                        name={r.patient_name}
+                        email={r.patient_email}
+                        image={r.patient_image}
+                        href={`/app/customers/patient_detail/${r.patient_id}`}
+                        size={36}
+                      />
+                    </td>
+                    <td>
+                      <UserCell
+                        name={`Dr. ${r.doctor_name}`}
+                        email={r.doctor_email}
+                        image={r.doctor_image}
+                        size={34}
+                      />
+                    </td>
                     <td>{r.items?.length || 0}</td>
                     <td>{currency}{Number(r.subtotal || 0).toFixed(2)}</td>
                     <td>{currency}{Number(r.exclusive_tax_amount || 0).toFixed(2)}</td>

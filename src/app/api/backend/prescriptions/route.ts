@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { getMediaMap } from "@/lib/media";
+import { resolvePublicAssetUrl } from "@/lib/r2";
 import { calculateExclusiveTaxes, recordPharmaEncounterCommissions } from "@/lib/pricing";
 import { getPrimaryCurrency } from "@/lib/settings";
 import {
@@ -40,27 +42,45 @@ export async function GET(request: NextRequest) {
   );
   const clinicIds = Array.from(new Set(encounters.map((e) => Number(e.clinic_id || 0)).filter(Boolean)));
 
-  const [users, clinics] = await Promise.all([
+  const [users, clinics, userMediaMap] = await Promise.all([
     userIds.length ? User.find({ id: { $in: userIds } }).lean<Array<Record<string, unknown>>>() : [],
     clinicIds.length ? Clinic.find({ id: { $in: clinicIds } }).lean<Array<Record<string, unknown>>>() : [],
+    userIds.length ? getMediaMap("User", userIds) : new Map<number, string>(),
   ]);
 
+  const normalizeAvatar = (raw: unknown) => {
+    const s = String(raw || "").trim();
+    if (!s || /^\/?img\/avatar\/(male|female)\.webp$/i.test(s)) return "/img/avatar/avatar.webp";
+    if (/^https?:\/\//i.test(s)) return resolvePublicAssetUrl(s);
+    return s.startsWith("/") ? s : `/${s}`;
+  };
+
   const userMap = new Map(users.map((u) => [Number(u.id), `${u.first_name || ""} ${u.last_name || ""}`.trim()]));
+  const userEmailMap = new Map(users.map((u) => [Number(u.id), String(u.email || "")]));
+  const userObjMap = new Map(users.map((u) => [Number(u.id), u]));
   const clinicMap = new Map(clinics.map((c) => [Number(c.id), String(c.name || "")]));
   const billMap = new Map(billingDetails.map((b) => [Number(b.encounter_id), b]));
 
   let rows = encounters.map((enc) => {
     const eid = Number(enc.id);
+    const pid = Number(enc.user_id);
+    const did = Number(enc.doctor_id);
     const items = prescriptions.filter((p) => Number(p.encounter_id) === eid);
     const bill = billMap.get(eid);
     const subtotal = items.reduce((s, i) => s + Number(i.total_amount || 0), 0);
+    const pObj = userObjMap.get(pid);
+    const dObj = userObjMap.get(did);
     return {
       encounter_id: eid,
       encounter_date: enc.encounter_date,
-      patient_id: Number(enc.user_id),
-      patient_name: userMap.get(Number(enc.user_id)) || `Patient #${enc.user_id}`,
-      doctor_id: Number(enc.doctor_id),
-      doctor_name: userMap.get(Number(enc.doctor_id)) || `Doctor #${enc.doctor_id}`,
+      patient_id: pid,
+      patient_name: userMap.get(pid) || `Patient #${enc.user_id}`,
+      patient_email: userEmailMap.get(pid) || "",
+      patient_image: normalizeAvatar(userMediaMap.get(pid) || pObj?.file_url || pObj?.avatar),
+      doctor_id: did,
+      doctor_name: userMap.get(did) || `Doctor #${enc.doctor_id}`,
+      doctor_email: userEmailMap.get(did) || "",
+      doctor_image: normalizeAvatar(userMediaMap.get(did) || dObj?.file_url || dObj?.avatar),
       clinic_name: clinicMap.get(Number(enc.clinic_id)) || `Clinic #${enc.clinic_id}`,
       prescription_status: Number(enc.prescription_status ?? 0),
       prescription_payment_status: Number(bill?.payment_status ?? enc.prescription_payment_status ?? 0),

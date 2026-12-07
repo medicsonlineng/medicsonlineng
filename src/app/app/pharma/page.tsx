@@ -3,6 +3,7 @@
 import React from "react";
 import { toast } from "sonner";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+import { UserCell } from "@/components/backend/UserCell";
 
 export default function PharmaStaffPage() {
   const verifyPharma = async (row: Record<string, unknown>, reload: () => void) => {
@@ -34,11 +35,38 @@ export default function PharmaStaffPage() {
       subtitle="Manage clinic pharmacists, dispensing accounts & commissions"
       columns={[
         { key: "id", label: "ID" },
-        { key: "name", label: "Pharmacist", render: (r) => <strong>{`${r.first_name || ""} ${r.last_name || ""}`.trim()}</strong> },
+        {
+          key: "name",
+          label: "Pharmacist",
+          render: (r) => (
+            <UserCell
+              name={`${String(r.first_name || "")} ${String(r.last_name || "")}`.trim()}
+              email={String(r.email || "--")}
+              image={String(r.profile_image || "")}
+            />
+          ),
+        },
         { key: "clinic_name", label: "Assigned Clinic" },
-        { key: "email", label: "Email" },
+        {
+          key: "commission_names",
+          label: "Commission Plan(s)",
+          render: (r) => {
+            const list = Array.isArray(r.commission_names) ? (r.commission_names as string[]) : [];
+            return list.length > 0 ? (
+              <div className="d-flex flex-wrap gap-1">
+                {list.map((c) => (
+                  <span key={c} className="badge bg-info-subtle text-info">
+                    {c}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <span className="badge bg-warning-subtle text-warning">None Assigned</span>
+            );
+          },
+        },
         { key: "mobile", label: "Mobile" },
-        { key: "email_verified_at", label: "Verified", render: (r) => (r.email_verified_at ? <span className="badge bg-success">Verified</span> : <span className="badge bg-warning text-dark">Pending</span>) },
+        { key: "email_verified_at", label: "Verified", render: (r) => (r.email_verified_at ? <span className="badge bg-success-subtle text-success">Verified</span> : <span className="badge bg-warning-subtle text-warning">Pending</span>) },
         { key: "status", label: "Status", type: "status" },
       ]}
       fields={[
@@ -49,7 +77,7 @@ export default function PharmaStaffPage() {
         { name: "password", label: "Password (default 12345678)", type: "password", col: "col-md-6" },
         { name: "date_of_birth", label: "Date of Birth", type: "date", col: "col-md-6" },
         { name: "clinic_id", label: "Assign Clinic", type: "select", optionsResource: "clinics", required: true, col: "col-md-6" },
-        { name: "commission_id", label: "Commission Plan", type: "select", optionsResource: "commissions", optionLabelKey: "title", col: "col-md-6" },
+        { name: "commission_ids", label: "Commission Plan(s)", type: "multiselect", optionsResource: "pharma-commissions", optionLabelKey: "title", col: "col-md-6" },
         {
           name: "gender",
           label: "Gender",

@@ -16,6 +16,8 @@ import {
   validateBeforeCrudWrite,
 } from "@/lib/crud-hooks";
 import { getMediaMap } from "@/lib/media";
+import { resolvePublicAssetUrl } from "@/lib/r2";
+import { syncAllInclusiveTaxServices } from "@/lib/pricing";
 import { logActivity } from "@/lib/notifications";
 import { buildExportBuffer } from "@/lib/excel";
 import {
@@ -155,6 +157,22 @@ const RESOURCES: Record<string, ResourceConfig> = {
   vitals: { model: Vital, table: "vitals", searchFields: ["name"], hasSoftDelete: true },
 };
 
+function resolveAssetOrNull(raw: unknown): string {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return resolvePublicAssetUrl(s);
+  if (s.startsWith("/")) return s;
+  return `/${s}`;
+}
+
+function normalizeUserAvatar(raw: unknown): string {
+  const s = String(raw || "").trim();
+  if (!s || /^\/?img\/avatar\/(male|female)\.webp$/i.test(s)) {
+    return "/img/avatar/avatar.webp";
+  }
+  return resolveAssetOrNull(s) || "/img/avatar/avatar.webp";
+}
+
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ resource: string }> }
@@ -229,7 +247,7 @@ export async function GET(
     return r;
   });
 
-  // Hydrate foreign key display names for clinical/bed/billing/pharmacy/location/staff tables
+  // Hydrate foreign key display names & media URLs for all relevant modules
   if (
     sanitized.length > 0 &&
     [
@@ -240,15 +258,21 @@ export async function GET(
       "reviews",
       "order-medicines",
       "services",
+      "system-services",
+      "categories",
       "cities",
       "states",
       "medicines",
       "expired-medicines",
       "clinics",
+      "customers",
       "doctors",
       "receptionists",
       "pharma",
       "multivendors",
+      "suppliers",
+      "blogs",
+      "sliders",
     ].includes(resource)
   ) {
     const rowIds = sanitized.map((r) => Number(r.id)).filter(Boolean);
@@ -279,6 +303,7 @@ export async function GET(
             Number(r.doctor_id || 0),
             Number(r.vendor_id || 0),
             Number(r.pharma_id || 0),
+            Number(r.author_id || 0),
           ]),
           ...initialDoctorUsers.map((m) => Number(m.doctor_id || 0)),
           ...docUserIdsFromProfiles.map((d) => Number(d.vendor_id || 0)),
@@ -298,6 +323,7 @@ export async function GET(
     const medIds = Array.from(new Set(sanitized.map((r) => Number(r.medicine_id || 0)).filter(Boolean)));
     const supIds = Array.from(new Set(sanitized.map((r) => Number(r.supplier_id || 0)).filter(Boolean)));
     const catIds = Array.from(new Set(sanitized.map((r) => Number(r.category_id || 0)).filter(Boolean)));
+    const svcIdsForReviews = resource === "reviews" ? Array.from(new Set(sanitized.map((r) => Number(r.service_id || 0)).filter(Boolean))) : [];
     const formIds = Array.from(new Set(sanitized.map((r) => Number(r.form_id || 0)).filter(Boolean)));
     const mfgIds = Array.from(new Set(sanitized.map((r) => Number(r.manufacturer_id || 0)).filter(Boolean)));
     const ciIds = Array.from(new Set(sanitized.flatMap((r) => [Number(r.city_id || 0), Number(r.city || 0)]).filter(Boolean)));
@@ -305,6 +331,7 @@ export async function GET(
     const coIds = Array.from(new Set(sanitized.flatMap((r) => [Number(r.country_id || 0), Number(r.country || 0)]).filter(Boolean)));
 
     const isMedTable = resource === "medicines" || resource === "expired-medicines";
+    const isSysCatTable = resource === "system-services";
     const [
       usersDocs,
       clinicsDocs,
@@ -313,6 +340,7 @@ export async function GET(
       medsDocs,
       supDocs,
       catDocs,
+      sysCatDocs,
       medCatDocs,
       medFormDocs,
       mfgDocs,
@@ -320,11 +348,13 @@ export async function GET(
       stateDocs,
       countryDocs,
       specDocs,
+      reviewSvcDocs,
       docProfiles,
       docMappings,
       recMappings,
       empComms,
       mediaMap,
+      relatedUserMediaMap,
     ] = await Promise.all([
       uIds.length ? User.find({ id: { $in: uIds } }).lean<Array<Record<string, unknown>>>() : [],
       clIds.length ? Clinic.find({ id: { $in: clIds } }).lean<Array<Record<string, unknown>>>() : [],
@@ -332,7 +362,8 @@ export async function GET(
       bmIds.length ? BedMaster.find({ id: { $in: bmIds } }).lean<Array<Record<string, unknown>>>() : [],
       medIds.length ? Medicine.find({ id: { $in: medIds } }).lean<Array<Record<string, unknown>>>() : [],
       supIds.length ? Supplier.find({ id: { $in: supIds } }).lean<Array<Record<string, unknown>>>() : [],
-      !isMedTable && catIds.length ? ClinicsCategory.find({ id: { $in: catIds } }).lean<Array<Record<string, unknown>>>() : [],
+      !isMedTable && !isSysCatTable && catIds.length ? ClinicsCategory.find({ id: { $in: catIds } }).lean<Array<Record<string, unknown>>>() : [],
+      isSysCatTable && catIds.length ? SystemServiceCategory.find({ id: { $in: catIds } }).lean<Array<Record<string, unknown>>>() : [],
       isMedTable && catIds.length ? MedicineCategory.find({ id: { $in: catIds } }).lean<Array<Record<string, unknown>>>() : [],
       formIds.length ? MedicineForm.find({ id: { $in: formIds } }).lean<Array<Record<string, unknown>>>() : [],
       mfgIds.length ? Manufacturer.find({ id: { $in: mfgIds } }).lean<Array<Record<string, unknown>>>() : [],
@@ -340,20 +371,45 @@ export async function GET(
       stIds.length ? State.find({ id: { $in: stIds } }).lean<Array<Record<string, unknown>>>() : [],
       coIds.length ? Country.find({ id: { $in: coIds } }).lean<Array<Record<string, unknown>>>() : [],
       resource === "clinics" ? SystemServiceCategory.find({ deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
+      svcIdsForReviews.length ? ClinicsService.find({ id: { $in: svcIdsForReviews } }).lean<Array<Record<string, unknown>>>() : [],
       docUserIdsFromProfiles,
       resource === "doctors" ? DoctorClinicMapping.find({ doctor_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
       resource === "receptionists" ? Receptionist.find({ receptionist_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
-      ["doctors", "pharma", "multivendors"].includes(resource)
+      ["doctors", "pharma"].includes(resource)
         ? EmployeeCommission.find({ employee_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
         : [],
       resource === "clinics"
         ? getMediaMap(/Clinics?$/i, rowIds, "file_url")
         : resource === "services"
         ? getMediaMap("ClinicsService", rowIds, "file_url")
-        : ["doctors", "receptionists", "pharma", "multivendors"].includes(resource)
+        : resource === "categories"
+        ? getMediaMap(/ClinicsCategory$/i, rowIds, "file_url")
+        : resource === "system-services"
+        ? getMediaMap(/SystemService$/i, rowIds, "file_url")
+        : resource === "sliders"
+        ? getMediaMap(/Slider$/i, rowIds, "file_url")
+        : resource === "suppliers"
+        ? getMediaMap(/Supplier$/i, rowIds, "file_url")
+        : resource === "blogs"
+        ? getMediaMap(/Blog$/i, rowIds, "blog_attachment")
+        : ["customers", "doctors", "receptionists", "pharma", "multivendors"].includes(resource)
         ? getMediaMap("User", rowIds)
         : new Map<number, string>(),
+      ["billing-records", "reviews", "encounters"].includes(resource) && uIds.length
+        ? getMediaMap("User", uIds)
+        : new Map<number, string>(),
     ]);
+
+    const commIdsForEmp = Array.from(new Set(empComms.map((ec) => Number(ec.commission_id || 0)).filter(Boolean)));
+    const commDocsForEmp = commIdsForEmp.length
+      ? await Commission.find({ id: { $in: commIdsForEmp }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+      : [];
+    const commTitleMap = new Map(
+      commDocsForEmp.map((c) => [
+        Number(c.id),
+        `${String(c.title || "Commission")} (${c.commission_type === "fixed" ? String(c.commission_value || 0) : `${c.commission_value || 0}%`})`,
+      ])
+    );
 
     // Fetch clinic names mapped via DoctorClinicMapping / Receptionist / vendorAssignedClinics
     const mappedClinicIds = Array.from(
@@ -368,12 +424,15 @@ export async function GET(
       : [];
 
     const uMap = new Map(usersDocs.map((u) => [Number(u.id), `${u.first_name || ""} ${u.last_name || ""}`.trim()]));
+    const uEmailMap = new Map(usersDocs.map((u) => [Number(u.id), String(u.email || "")]));
+    const uObjMap = new Map(usersDocs.map((u) => [Number(u.id), u]));
     const clMap = new Map([...clinicsDocs, ...extraClinics].map((c) => [Number(c.id), String(c.name || "")]));
     const btMap = new Map(bedTypesDocs.map((b) => [Number(b.id), String(b.type || "")]));
     const bmMap = new Map(bedMastersDocs.map((b) => [Number(b.id), String(b.bed || "")]));
     const medMap = new Map(medsDocs.map((m) => [Number(m.id), String(m.name || "")]));
     const supMap = new Map(supDocs.map((s) => [Number(s.id), `${s.first_name || ""} ${s.last_name || ""}`.trim()]));
     const catMap = new Map(catDocs.map((c) => [Number(c.id), String(c.name || "")]));
+    const sysCatMap = new Map(sysCatDocs.map((c) => [Number(c.id), String(c.name || "")]));
     const medCatMap = new Map(medCatDocs.map((c) => [Number(c.id), String(c.name || "")]));
     const medFormMap = new Map(medFormDocs.map((f) => [Number(f.id), String(f.name || "")]));
     const mfgMap = new Map(mfgDocs.map((m) => [Number(m.id), String(m.name || "")]));
@@ -381,6 +440,7 @@ export async function GET(
     const stMap = new Map(stateDocs.map((s) => [Number(s.id), String(s.name || "")]));
     const coMap = new Map(countryDocs.map((c) => [Number(c.id), String(c.name || "")]));
     const specMap = new Map(specDocs.map((s) => [Number(s.id), String(s.name || "")]));
+    const revSvcMap = new Map(reviewSvcDocs.map((s) => [Number(s.id), String(s.name || "")]));
     const docProfileMap = new Map(docProfiles.map((d) => [Number(d.doctor_id), d]));
     const docClinicMultiMap = new Map<number, number[]>();
     for (const m of docMappings) {
@@ -423,7 +483,16 @@ export async function GET(
         vendorClinicMultiMap.set(vid, list);
       }
     }
-    const empCommMap = new Map(empComms.map((ec) => [Number(ec.employee_id), Number(ec.commission_id)]));
+    const empCommMultiMap = new Map<number, number[]>();
+    for (const ec of empComms) {
+      const eid = Number(ec.employee_id || 0);
+      const cid = Number(ec.commission_id || 0);
+      if (eid && cid) {
+        const list = empCommMultiMap.get(eid) || [];
+        if (!list.includes(cid)) list.push(cid);
+        empCommMultiMap.set(eid, list);
+      }
+    }
 
     sanitized = sanitized.map((r) => {
       const rid = Number(r.id);
@@ -455,13 +524,48 @@ export async function GET(
       const stateVal = Number(r.state_id || r.state || 0);
       const countryVal = Number(r.country_id || r.country || 0);
       const medImg = mediaMap.get(rid);
+      const resolvedFileUrl = resolveAssetOrNull(r.file_url) || medImg || "";
+      const isUserRes = ["customers", "doctors", "receptionists", "pharma", "multivendors"].includes(resource);
+      const profileImage = isUserRes
+        ? normalizeUserAvatar(medImg || r.file_url || r.profile_image || r.avatar)
+        : undefined;
+      const empCids = empCommMultiMap.get(rid) || [];
+      const empCNames = empCids.map((cid) => commTitleMap.get(cid) || `Commission #${cid}`);
+
+      const relPatientObj = uid ? uObjMap.get(uid) : undefined;
+      const relDoctorObj = did ? uObjMap.get(did) : undefined;
+      const patientImage = uid
+        ? normalizeUserAvatar(relatedUserMediaMap.get(uid) || relPatientObj?.file_url || relPatientObj?.avatar)
+        : undefined;
+      const doctorImage = did
+        ? normalizeUserAvatar(relatedUserMediaMap.get(did) || relDoctorObj?.file_url || relDoctorObj?.avatar)
+        : undefined;
 
       return {
         ...r,
-        ...(uid ? { patient_name: uMap.get(uid) || `Patient #${uid}` } : {}),
-        ...(did ? { doctor_id: did, doctor_name: uMap.get(did) ? `Dr. ${uMap.get(did)}` : `Doctor #${did}` } : {}),
+        ...(uid
+          ? {
+              patient_name: uMap.get(uid) || `Patient #${uid}`,
+              patient_email: uEmailMap.get(uid) || "",
+              ...(patientImage ? { patient_image: patientImage } : {}),
+            }
+          : {}),
+        ...(did
+          ? {
+              doctor_id: did,
+              doctor_name: uMap.get(did) ? `Dr. ${uMap.get(did)}` : `Doctor #${did}`,
+              doctor_email: uEmailMap.get(did) || "",
+              ...(doctorImage ? { doctor_image: doctorImage } : {}),
+            }
+          : {}),
         ...(resource === "services"
           ? { doctor_ids: mappedSvcDocs, doctor_count: mappedSvcDocs.length, doctor_names: svcDocNames }
+          : {}),
+        ...(resource === "reviews" && r.service_id
+          ? { service_name: revSvcMap.get(Number(r.service_id)) || `Service #${r.service_id}` }
+          : {}),
+        ...(resource === "blogs" && r.author_id
+          ? { author_name: uMap.get(Number(r.author_id)) || `User #${r.author_id}` }
           : {}),
         ...(resolvedVendorId
           ? { vendor_id: resolvedVendorId, vendor_name: uMap.get(resolvedVendorId) || `Admin #${resolvedVendorId}` }
@@ -488,8 +592,15 @@ export async function GET(
               description: docProf.Description || "",
             }
           : {}),
-        ...(empCommMap.has(rid) ? { commission_id: empCommMap.get(rid) } : {}),
-        ...(medImg && !r.file_url ? { file_url: medImg } : {}),
+        ...(empCids.length
+          ? {
+              commission_id: empCids[0],
+              commission_ids: empCids,
+              commission_names: empCNames,
+            }
+          : { commission_ids: [], commission_names: [] }),
+        ...(resolvedFileUrl ? { file_url: resolvedFileUrl } : {}),
+        ...(profileImage ? { profile_image: profileImage } : {}),
         ...(r.bed_type_id ? { bed_type_name: btMap.get(Number(r.bed_type_id)) || `Type #${r.bed_type_id}` } : {}),
         ...(r.bed_master_id ? { bed_name: bmMap.get(Number(r.bed_master_id)) || `Bed #${r.bed_master_id}` } : {}),
         ...(r.medicine_id ? { medicine_name: medMap.get(Number(r.medicine_id)) || `Medicine #${r.medicine_id}` } : {}),
@@ -497,8 +608,11 @@ export async function GET(
         ...(r.category_id
           ? {
               category_name:
-                (isMedTable ? medCatMap.get(Number(r.category_id)) : catMap.get(Number(r.category_id))) ||
-                `Category #${r.category_id}`,
+                (isMedTable
+                  ? medCatMap.get(Number(r.category_id))
+                  : isSysCatTable
+                  ? sysCatMap.get(Number(r.category_id))
+                  : catMap.get(Number(r.category_id))) || `Category #${r.category_id}`,
             }
           : {}),
         ...(r.form_id ? { form_name: medFormMap.get(Number(r.form_id)) || `Form #${r.form_id}` } : {}),
@@ -581,6 +695,9 @@ export async function POST(
     } else if (body.bulk_type === "change-status") {
       await cfg.model.updateMany({ id: { $in: ids } }, { $set: { status: Number(body.status ?? 1), updated_at: new Date() } });
     }
+    if (resource === "taxes") {
+      await syncAllInclusiveTaxServices();
+    }
     return NextResponse.json({ status: true, message: "Bulk action completed." });
   }
 
@@ -610,6 +727,9 @@ export async function POST(
       { id: Number(body.id) },
       { $set: { status: Number(body.status), updated_at: new Date(), updated_by: user.id } }
     );
+    if (resource === "taxes") {
+      await syncAllInclusiveTaxServices();
+    }
     return NextResponse.json({ status: true, message: "Status updated." });
   }
 
@@ -769,6 +889,12 @@ export async function POST(
     }
   }
 
+  if (resource === "taxes") {
+    const rawCat = String(payload.category || payload.module_type || "services").toLowerCase();
+    payload.category = rawCat === "pharma" ? "medicine" : rawCat;
+    payload.module_type = payload.category === "medicine" ? "pharma" : payload.category;
+  }
+
   if (cfg.isUserType) {
     payload.user_type = cfg.isUserType;
     payload.password = await hashPassword(String(body.password || "12345678"));
@@ -870,6 +996,14 @@ export async function PUT(
     }
   }
 
+  if (resource === "taxes") {
+    const rawCat = String(updatePayload.category || updatePayload.module_type || "").toLowerCase();
+    if (rawCat) {
+      updatePayload.category = rawCat === "pharma" ? "medicine" : rawCat;
+      updatePayload.module_type = updatePayload.category === "medicine" ? "pharma" : updatePayload.category;
+    }
+  }
+
   if (cfg.isUserType) {
     if (updatePayload.password && String(updatePayload.password).length >= 8) {
       updatePayload.password = await hashPassword(String(updatePayload.password));
@@ -939,6 +1073,9 @@ export async function DELETE(
     await cfg.model.updateOne({ id }, { $set: { deleted_at: new Date(), deleted_by: user.id } });
   } else {
     await cfg.model.deleteOne({ id });
+  }
+  if (resource === "taxes") {
+    await syncAllInclusiveTaxServices();
   }
 
   await logActivity({

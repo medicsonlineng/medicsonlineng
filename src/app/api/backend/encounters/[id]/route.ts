@@ -902,9 +902,11 @@ export async function POST(
       });
     }
 
-    // Trigger Pharma commissions if medicines were prescribed
-    const pharmaUser = await User.findOne({ user_type: "pharma", status: 1 }).lean<{ id: number }>();
-    await recordPharmaEncounterCommissions(encounterId, pharmaUser?.id || null);
+    // Trigger Pharma commissions if medicines were prescribed (resolves encounter/medicine/clinic pharmacist inside helper)
+    await recordPharmaEncounterCommissions(
+      encounterId,
+      session.roles.includes("pharma") ? session.id : Number(encounter.pharma_id || 0) || null
+    );
 
     await dispatchNotification({
       type: "checkout_appointment",

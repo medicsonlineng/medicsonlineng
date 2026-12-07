@@ -75,7 +75,7 @@ export default function BackupsPage() {
           </p>
         </div>
         <div className="d-flex gap-2">
-          <Link href="/app/backups/logs" className="btn btn-sm btn-outline-secondary">
+          <Link href="/app/backups/logs" className="btn btn-sm btn-primary-subtle">
             <i className="ph ph-clock-clockwise me-1" /> Activity Logs
           </Link>
           <button type="button" disabled={creating} onClick={createBackup} className="btn btn-sm btn-primary">

@@ -145,10 +145,10 @@ export default function AppointmentsPage() {
           </p>
         </div>
         <div className="d-flex gap-2">
-          <a href="/api/backend/crud/appointments?export=csv" className="btn btn-sm btn-outline-secondary">
+          <a href="/api/backend/crud/appointments?export=csv" className="btn btn-sm btn-primary-subtle">
             <i className="ph ph-download-simple me-1" /> CSV
           </a>
-          <a href="/api/backend/crud/appointments?export=xlsx" className="btn btn-sm btn-outline-secondary">
+          <a href="/api/backend/crud/appointments?export=xlsx" className="btn btn-sm btn-primary-subtle">
             <i className="ph ph-file-xls me-1" /> Excel
           </a>
           <button type="button" onClick={() => setDrawerOpen(true)} className="btn btn-sm btn-primary">
@@ -242,10 +242,11 @@ export default function AppointmentsPage() {
                     <td>
                       <div className="d-flex align-items-center gap-2">
                         <img
-                          src={r.patient_image}
-                          width={34}
-                          height={34}
-                          className="rounded-circle object-fit-cover"
+                          src={r.patient_image || "/img/avatar/avatar.webp"}
+                          onError={(e) => { e.currentTarget.src = "/img/avatar/avatar.webp"; }}
+                          width={40}
+                          height={40}
+                          className="rounded-pill object-fit-cover"
                           alt={r.patient_name}
                         />
                         <div>
@@ -272,10 +273,11 @@ export default function AppointmentsPage() {
                     <td>
                       <div className="d-flex align-items-center gap-2">
                         <img
-                          src={r.doctor_image}
-                          width={28}
-                          height={28}
-                          className="rounded-circle object-fit-cover"
+                          src={r.doctor_image || "/img/avatar/avatar.webp"}
+                          onError={(e) => { e.currentTarget.src = "/img/avatar/avatar.webp"; }}
+                          width={36}
+                          height={36}
+                          className="rounded-pill object-fit-cover"
                           alt={r.doctor_name}
                         />
                         <span className="small">Dr. {r.doctor_name}</span>
@@ -405,7 +407,7 @@ export default function AppointmentsPage() {
                           href={`/api/frontend/invoice/${r.id}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="btn btn-sm btn-outline-secondary"
+                          className="btn btn-sm btn-primary-subtle"
                           title="Download Invoice PDF"
                         >
                           <i className="ph ph-file-pdf" />
@@ -432,7 +434,7 @@ export default function AppointmentsPage() {
           <div className="btn-group btn-group-sm">
             <button
               type="button"
-              className="btn btn-outline-secondary"
+              className="btn btn-outline-primary"
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
@@ -440,7 +442,7 @@ export default function AppointmentsPage() {
             </button>
             <button
               type="button"
-              className="btn btn-outline-secondary"
+              className="btn btn-outline-primary"
               disabled={page >= pages}
               onClick={() => setPage((p) => Math.min(pages, p + 1))}
             >

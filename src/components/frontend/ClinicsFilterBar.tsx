@@ -195,7 +195,7 @@ export function ClinicsFilterBar({
                 setLng("");
                 router.push("/clinics");
               }}
-              className="btn btn-outline-secondary btn-sm"
+              className="btn btn-primary-subtle btn-sm"
             >
               Reset
             </button>

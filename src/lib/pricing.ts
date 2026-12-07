@@ -10,6 +10,9 @@ import {
   Holiday,
   DoctorHoliday,
   Appointment,
+  AppointmentTransaction,
+  BillingRecord,
+  PatientEncounter,
   Commission,
   EmployeeCommission,
   CommissionEarning,
@@ -91,15 +94,28 @@ export function calculateInclusiveTax(
 
 export async function calculateExclusiveTaxes(
   subtotal: number,
-  moduleType: "services" | "pharma" = "services"
+  moduleType: "services" | "pharma" | "medicine" = "services"
 ): Promise<{ taxes: TaxItemBreakdown[]; total_exclusive_tax: number }> {
   await connectDB();
   if (subtotal <= 0) return { taxes: [], total_exclusive_tax: 0 };
+  const isPharma = moduleType === "pharma" || moduleType === "medicine";
   const taxDocs = await Tax.find({
     status: 1,
     deleted_at: null,
     tax_type: "exclusive",
-    $or: [{ module_type: null }, { module_type: "" }, { module_type: moduleType }],
+    ...(isPharma
+      ? {
+          $or: [
+            { module_type: null },
+            { module_type: "" },
+            { module_type: { $in: ["pharma", "medicine"] } },
+            { category: { $in: ["pharma", "medicine"] } },
+          ],
+        }
+      : {
+          $or: [{ module_type: null }, { module_type: "" }, { module_type: "services" }],
+          category: { $nin: ["pharma", "medicine"] },
+        }),
   }).lean<Array<Record<string, unknown>>>();
 
   let total = 0;
@@ -118,6 +134,104 @@ export async function calculateExclusiveTaxes(
     });
   }
   return { taxes, total_exclusive_tax: round2(total) };
+}
+
+async function getActiveInclusiveServiceTaxes(): Promise<Array<Record<string, unknown>>> {
+  return Tax.find({
+    status: 1,
+    deleted_at: null,
+    tax_type: "inclusive",
+    $or: [{ module_type: null }, { module_type: "" }, { module_type: "services" }],
+    category: { $nin: ["pharma", "medicine"] },
+  }).lean<Array<Record<string, unknown>>>();
+}
+
+export function computeInclusiveTaxForPrice(
+  baseAmount: number,
+  inclusiveTaxDocs: Array<Record<string, unknown>>
+): { inclusive_tax: string; inclusive_tax_price: number; breakdown: TaxItemBreakdown[] } {
+  const breakdown: TaxItemBreakdown[] = [];
+  const storedList: Array<Record<string, unknown>> = [];
+  let total = 0;
+  for (const t of inclusiveTaxDocs) {
+    if (t.status !== undefined && Number(t.status) !== 1) continue;
+    const val = Number(t.value || 0);
+    const type = String(t.type || "percent");
+    const amt = round2(type === "percent" ? (baseAmount * val) / 100 : val);
+    total += amt;
+    storedList.push({
+      id: Number(t.id || 0) || undefined,
+      title: String(t.title || "Tax"),
+      type,
+      value: val,
+      tax_type: "inclusive",
+      category: String(t.category || t.module_type || "services"),
+    });
+    if (amt > 0) {
+      breakdown.push({
+        title: String(t.title || "Tax"),
+        type,
+        value: val,
+        amount: amt,
+        tax_scope: "inclusive",
+      });
+    }
+  }
+  return {
+    inclusive_tax: JSON.stringify(storedList),
+    inclusive_tax_price: round2(total),
+    breakdown,
+  };
+}
+
+export async function syncInclusiveTaxForService(serviceId: number): Promise<void> {
+  await connectDB();
+  const svc = await ClinicsService.findOne({ id: serviceId, deleted_at: null }).lean<{
+    charges?: number;
+    is_inclusive_tax?: number;
+  }>();
+  if (!svc) return;
+  if (Number(svc.is_inclusive_tax || 0) === 1) {
+    const taxDocs = await getActiveInclusiveServiceTaxes();
+    const { inclusive_tax, inclusive_tax_price } = computeInclusiveTaxForPrice(
+      Number(svc.charges || 0),
+      taxDocs
+    );
+    await ClinicsService.updateOne(
+      { id: serviceId },
+      { $set: { inclusive_tax, inclusive_tax_price, updated_at: new Date() } }
+    );
+  } else {
+    await ClinicsService.updateOne(
+      { id: serviceId },
+      { $set: { inclusive_tax: null, inclusive_tax_price: 0, updated_at: new Date() } }
+    );
+  }
+}
+
+export async function syncAllInclusiveTaxServices(): Promise<void> {
+  await connectDB();
+  const taxDocs = await getActiveInclusiveServiceTaxes();
+  const services = await ClinicsService.find({ deleted_at: null })
+    .select("id charges is_inclusive_tax")
+    .lean<Array<{ id: number; charges?: number; is_inclusive_tax?: number }>>();
+  for (const svc of services) {
+    if (Number(svc.is_inclusive_tax || 0) === 1) {
+      const { inclusive_tax, inclusive_tax_price } = computeInclusiveTaxForPrice(
+        Number(svc.charges || 0),
+        taxDocs
+      );
+      await ClinicsService.updateOne(
+        { id: svc.id },
+        { $set: { inclusive_tax, inclusive_tax_price, updated_at: new Date() } }
+      );
+    } else {
+      await ClinicsService.updateOne(
+        { id: svc.id },
+        { $set: { inclusive_tax: null, inclusive_tax_price: 0 } }
+      );
+    }
+  }
 }
 
 /**
@@ -172,7 +286,12 @@ export async function calculateServicePricing(
   let totalInclusive = 0;
   let inclusiveTaxes: TaxItemBreakdown[] = [];
   if (Number(service.is_inclusive_tax) === 1) {
-    const inc = calculateInclusiveTax(baseCharges, service.inclusive_tax);
+    let incRaw: unknown = service.inclusive_tax;
+    if (!incRaw || (typeof incRaw === "string" && (incRaw === "[]" || incRaw.trim() === ""))) {
+      const activeIncTaxes = await getActiveInclusiveServiceTaxes();
+      incRaw = activeIncTaxes;
+    }
+    const inc = calculateInclusiveTax(baseCharges, incRaw);
     totalInclusive = inc.total_inclusive_tax;
     inclusiveTaxes = inc.taxes;
     amount = round2(amount + totalInclusive);
@@ -443,9 +562,47 @@ export async function recordAppointmentCommissions(opts: {
 }): Promise<void> {
   await connectDB();
   const status = opts.paymentStatus === 1 ? "unpaid" : "pending";
+
+  let bedCharges = opts.bedCharges;
+  let exclusiveTaxAmount = opts.exclusiveTaxAmount;
+  const [apptDoc, txDoc, billingDoc] = await Promise.all([
+    Appointment.findOne({ id: opts.appointmentId }).lean<{ service_id?: number }>(),
+    exclusiveTaxAmount === undefined
+      ? AppointmentTransaction.findOne({ appointment_id: opts.appointmentId }).lean<{
+          total_exclusive_tax?: number;
+          tax_percentage?: string;
+        }>()
+      : null,
+    bedCharges === undefined || exclusiveTaxAmount === undefined
+      ? BillingRecord.findOne({ appointment_id: opts.appointmentId }).lean<{
+          bed_charges?: number;
+          final_tax_amount?: number;
+        }>()
+      : null,
+  ]);
+
+  if (bedCharges === undefined) {
+    bedCharges = Number(billingDoc?.bed_charges || 0);
+  }
+  if (exclusiveTaxAmount === undefined) {
+    exclusiveTaxAmount = Number(
+      billingDoc?.final_tax_amount ?? txDoc?.total_exclusive_tax ?? 0
+    );
+    if (exclusiveTaxAmount === 0 && txDoc?.tax_percentage) {
+      try {
+        const parsedTax = JSON.parse(String(txDoc.tax_percentage));
+        if (Array.isArray(parsedTax)) {
+          exclusiveTaxAmount = parsedTax.reduce((s, item) => s + Number(item?.amount || 0), 0);
+        }
+      } catch {
+        // ignore invalid JSON
+      }
+    }
+  }
+
   const baseServiceRevenue = Math.max(
     0,
-    round2(opts.finalTotalAmount - (opts.bedCharges || 0) - (opts.exclusiveTaxAmount || 0))
+    round2(opts.finalTotalAmount - (bedCharges || 0) - (exclusiveTaxAmount || 0))
   );
 
   // Clear previous un-paid auto commission records for this appointment so re-calculation is idempotent
@@ -455,7 +612,7 @@ export async function recordAppointmentCommissions(opts: {
     commission_status: { $ne: "paid" },
   });
 
-  // 1. Doctor commission
+  // 1. Doctor commission: strictly from EmployeeCommission rows assigned to this doctor (matching PHP CommissionCalculationService)
   let doctorCommissionAmt = 0;
   const empCommRows = await EmployeeCommission.find({
     employee_id: opts.doctorId,
@@ -464,7 +621,7 @@ export async function recordAppointmentCommissions(opts: {
   const empCommIds = empCommRows.map((e) => Number(e.commission_id));
   const docCommissions = empCommIds.length
     ? await Commission.find({ id: { $in: empCommIds }, status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>()
-    : await Commission.find({ type: "doctor_commission", status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>();
+    : [];
 
   for (const c of docCommissions) {
     const val = Number(c.commission_value || 0);
@@ -485,10 +642,14 @@ export async function recordAppointmentCommissions(opts: {
     });
   }
 
-  // 2. Identify clinic vendor & admin
+  // 2. Identify service/clinic vendor & admin (PHP checks service->vendor_id then clinic->vendor_id)
+  const svcDoc = apptDoc?.service_id
+    ? await ClinicsService.findOne({ id: apptDoc.service_id }).lean<{ vendor_id?: number }>()
+    : null;
   const clinic = await Clinic.findOne({ id: opts.clinicId }).lean<{ vendor_id?: number }>();
-  const vendor = clinic?.vendor_id
-    ? await User.findOne({ id: clinic.vendor_id, user_type: "vendor" }).lean<{ id: number }>()
+  const resolvedVendorId = Number(svcDoc?.vendor_id || clinic?.vendor_id || 0);
+  const vendor = resolvedVendorId
+    ? await User.findOne({ id: resolvedVendorId, user_type: "vendor", deleted_at: null }).lean<{ id: number }>()
     : null;
   const adminUser = await User.findOne({
     user_type: { $in: ["admin", "demo_admin"] },
@@ -560,18 +721,49 @@ export async function recordPharmaEncounterCommissions(
   }).lean<Array<Record<string, unknown>>>();
 
   let totalProfit = 0;
+  let inferredMedPharmaId = 0;
   for (const p of prescriptions) {
     if (!p.medicine_id) continue;
     const med = await Medicine.findOne({ id: p.medicine_id }).lean<{
       selling_price?: number;
       purchase_price?: number;
+      pharma_id?: number;
     }>();
     if (!med) continue;
+    if (!inferredMedPharmaId && med.pharma_id) inferredMedPharmaId = Number(med.pharma_id);
     const profitPerUnit = Number(med.selling_price || 0) - Number(med.purchase_price || 0);
     totalProfit += profitPerUnit * Number(p.quantity || 1);
   }
   totalProfit = round2(Math.max(0, totalProfit));
   if (totalProfit <= 0) return;
+
+  let resolvedPharmaId = Number(pharmaUserId || 0) || inferredMedPharmaId;
+  if (!resolvedPharmaId) {
+    const enc = await PatientEncounter.findOne({ id: encounterId }).lean<{
+      pharma_id?: number;
+      clinic_id?: number;
+    }>();
+    if (enc?.pharma_id) {
+      resolvedPharmaId = Number(enc.pharma_id);
+    } else if (enc?.clinic_id) {
+      const clinicPharma = await User.findOne({
+        user_type: "pharma",
+        clinic_id: enc.clinic_id,
+        deleted_at: null,
+      }).lean<{ id: number }>();
+      if (clinicPharma) resolvedPharmaId = Number(clinicPharma.id);
+    }
+    if (!resolvedPharmaId) {
+      const anyPharma = await User.findOne({
+        user_type: "pharma",
+        status: 1,
+        deleted_at: null,
+      })
+        .sort({ id: 1 })
+        .lean<{ id: number }>();
+      if (anyPharma) resolvedPharmaId = Number(anyPharma.id);
+    }
+  }
 
   await CommissionEarning.deleteMany({
     commissionable_id: encounterId,
@@ -580,17 +772,19 @@ export async function recordPharmaEncounterCommissions(
   });
 
   let pharmaAmt = 0;
-  if (pharmaUserId) {
+  if (resolvedPharmaId) {
     const empIds = (
-      await EmployeeCommission.find({ employee_id: pharmaUserId }).lean<Array<{ commission_id: number }>>()
+      await EmployeeCommission.find({ employee_id: resolvedPharmaId, deleted_at: null }).lean<Array<{ commission_id: number }>>()
     ).map((r) => Number(r.commission_id));
 
-    const pharmaComms = await Commission.find({
-      type: "pharma_commission",
-      status: 1,
-      deleted_at: null,
-      ...(empIds.length ? { id: { $in: empIds } } : {}),
-    }).lean<Array<Record<string, unknown>>>();
+    const pharmaComms = empIds.length
+      ? await Commission.find({
+          type: "pharma_commission",
+          status: 1,
+          deleted_at: null,
+          id: { $in: empIds },
+        }).lean<Array<Record<string, unknown>>>()
+      : [];
 
     for (const c of pharmaComms) {
       const val = Number(c.commission_value || 0);
@@ -600,7 +794,7 @@ export async function recordPharmaEncounterCommissions(
 
     if (pharmaAmt > 0) {
       await createWithAutoId(CommissionEarning, "commission_earnings", {
-        employee_id: pharmaUserId,
+        employee_id: resolvedPharmaId,
         commissionable_id: encounterId,
         commissionable_type: "Modules\\Appointment\\Models\\PatientEncounter",
         commission_amount: pharmaAmt,

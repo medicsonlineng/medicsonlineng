@@ -29,7 +29,22 @@ export default function ServicesAdminPage() {
             </div>
           ),
         },
-        { key: "charges", label: "Charges", render: (r) => <strong className="text-primary">{formatCurrency(Number(r.charges || 0))}</strong> },
+        {
+          key: "charges",
+          label: "Charges",
+          render: (r) => (
+            <div>
+              <strong className="text-primary">{formatCurrency(Number(r.charges || 0))}</strong>
+              {Number(r.is_inclusive_tax) === 1 && (
+                <div className="mt-1">
+                  <span className="badge bg-success-subtle text-success" style={{ fontSize: 10 }}>
+                    Incl. Tax +{formatCurrency(Number(r.inclusive_tax_price || 0))}
+                  </span>
+                </div>
+              )}
+            </div>
+          ),
+        },
         { key: "duration_min", label: "Duration", render: (r) => `${r.duration_min || 30} min` },
         {
           key: "category_name",

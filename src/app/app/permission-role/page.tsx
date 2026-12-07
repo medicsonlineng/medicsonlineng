@@ -223,7 +223,7 @@ export default function PermissionRoleMatrixPage() {
                   <button type="button" onClick={() => toggleAllVisible(true, filteredPerms)} className="btn btn-sm btn-outline-success">
                     Select All
                   </button>
-                  <button type="button" onClick={() => toggleAllVisible(false, filteredPerms)} className="btn btn-sm btn-outline-secondary">
+                  <button type="button" onClick={() => toggleAllVisible(false, filteredPerms)} className="btn btn-sm btn-primary-subtle">
                     Clear
                   </button>
                 </div>

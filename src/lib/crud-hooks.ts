@@ -2,6 +2,7 @@ import type { AuthSessionUser } from "@/lib/auth";
 import type { TenantScope } from "@/lib/rbac";
 import { syncMediaFromUrl } from "@/lib/media";
 import { dispatchNotification } from "@/lib/notifications";
+import { syncAllInclusiveTaxServices, syncInclusiveTaxForService } from "@/lib/pricing";
 import {
   Clinic,
   ClinicServiceMapping,
@@ -90,6 +91,9 @@ async function syncEntityMedia(resource: string, id: number, body: Record<string
     clinics: { modelType: "Clinic", collectionName: "file_url" },
     categories: { modelType: "ClinicsCategory", collectionName: "file_url" },
     services: { modelType: "ClinicsService", collectionName: "file_url" },
+    "system-services": { modelType: "SystemService", collectionName: "file_url" },
+    sliders: { modelType: "Slider", collectionName: "file_url" },
+    suppliers: { modelType: "Supplier", collectionName: "file_url" },
     blogs: { modelType: "Blog", collectionName: "blog_attachment" },
     doctors: { modelType: "User", collectionName: "profile_image" },
     receptionists: { modelType: "User", collectionName: "profile_image" },
@@ -103,32 +107,69 @@ async function syncEntityMedia(resource: string, id: number, body: Record<string
   }
 }
 
-async function upsertEmployeeCommission(
+function parseCommissionIds(rawInput: unknown): number[] | undefined {
+  if (rawInput === undefined) return undefined;
+  if (Array.isArray(rawInput)) {
+    return Array.from(new Set(rawInput.map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0)));
+  }
+  if (typeof rawInput === "string") {
+    const trimmed = rawInput.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return Array.from(new Set(parsed.map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0)));
+        }
+      } catch {
+        // fall through to CSV parse
+      }
+    }
+    return Array.from(
+      new Set(
+        trimmed
+          .split(",")
+          .map((s) => Number(s.trim()))
+          .filter((n) => Number.isFinite(n) && n > 0)
+      )
+    );
+  }
+  const single = Number(rawInput);
+  return Number.isFinite(single) && single > 0 ? [single] : [];
+}
+
+async function syncEmployeeCommissions(
   employeeId: number,
-  explicitCommissionId: number | undefined,
+  rawInput: unknown,
   actorId: number,
-  preferredTypes: string[]
+  allowedTypes: string[],
+  allowDefaultOnEmpty: boolean
 ): Promise<void> {
-  let cid = Number(explicitCommissionId || 0);
-  if (!cid) {
-    const fallback = await Commission.findOne({
+  let cids = parseCommissionIds(rawInput);
+  if (cids === undefined) {
+    if (!allowDefaultOnEmpty) return;
+    const defaults = await Commission.find({
       deleted_at: null,
-      ...(preferredTypes.length ? { type: { $in: preferredTypes } } : {}),
+      status: 1,
+      ...(allowedTypes.length ? { type: { $in: allowedTypes } } : {}),
     })
       .sort({ id: 1 })
-      .lean<{ id: number }>();
-    cid = Number(fallback?.id || 0);
+      .limit(1)
+      .lean<Array<{ id: number }>>();
+    cids = defaults.map((d) => Number(d.id)).filter(Boolean);
+  } else if (cids.length > 0 && allowedTypes.length > 0) {
+    const valid = await Commission.find({
+      id: { $in: cids },
+      deleted_at: null,
+      type: { $in: allowedTypes },
+    })
+      .select("id")
+      .lean<Array<{ id: number }>>();
+    cids = valid.map((v) => Number(v.id)).filter(Boolean);
   }
-  if (!cid) return;
-  const existing = await EmployeeCommission.findOne({ employee_id: employeeId, deleted_at: null }).lean<{
-    id: number;
-  }>();
-  if (existing) {
-    await EmployeeCommission.updateOne(
-      { id: existing.id },
-      { $set: { commission_id: cid, updated_by: actorId, updated_at: new Date() } }
-    );
-  } else {
+
+  await EmployeeCommission.deleteMany({ employee_id: employeeId });
+  for (const cid of cids) {
     await createWithAutoId(EmployeeCommission, "employee_commissions", {
       employee_id: employeeId,
       commission_id: cid,
@@ -303,6 +344,12 @@ export async function applyPostCreateHooks(opts: {
         });
       }
     }
+    await syncInclusiveTaxForService(newId);
+    return;
+  }
+
+  if (resource === "taxes") {
+    await syncAllInclusiveTaxServices();
     return;
   }
 
@@ -384,11 +431,12 @@ export async function applyPostCreateHooks(opts: {
         });
         await ensureDefaultDoctorSessions(newId, cid, user.id);
       }
-      await upsertEmployeeCommission(
+      await syncEmployeeCommissions(
         newId,
-        body.commission_id ? Number(body.commission_id) : undefined,
+        body.commission_ids ?? body.commission_id,
         user.id,
-        ["doctor", "admin_fees", "service"]
+        ["doctor_commission"],
+        true
       );
     } else if (isUserType === "receptionist") {
       const cid = Number(body.clinic_id || 1);
@@ -412,11 +460,12 @@ export async function applyPostCreateHooks(opts: {
           },
         }
       );
-      await upsertEmployeeCommission(
+      await syncEmployeeCommissions(
         newId,
-        body.commission_id ? Number(body.commission_id) : undefined,
+        body.commission_ids ?? body.commission_id,
         user.id,
-        ["pharma", "medicine", "service"]
+        ["pharma_commission"],
+        true
       );
       await dispatchNotification({
         type: "add_pharma",
@@ -449,12 +498,7 @@ export async function applyPostCreateHooks(opts: {
           { $set: { clinic_id: clinicIds[0], updated_at: new Date() } }
         );
       }
-      await upsertEmployeeCommission(
-        newId,
-        body.commission_id ? Number(body.commission_id) : undefined,
-        user.id,
-        ["vendor", "admin_fees", "service"]
-      );
+      // Clinic Admins (Vendors) earn residual service revenue + bed charges; no EmployeeCommission row required in PHP
     } else if (isUserType === "user") {
       await createWithAutoId(Wallet, "wallets", {
         title: `${body.first_name || ""} ${body.last_name || ""}`.trim(),
@@ -539,6 +583,12 @@ export async function applyPostUpdateHooks(opts: {
         }
       }
     }
+    await syncInclusiveTaxForService(id);
+    return;
+  }
+
+  if (resource === "taxes") {
+    await syncAllInclusiveTaxServices();
     return;
   }
 
@@ -589,8 +639,14 @@ export async function applyPostUpdateHooks(opts: {
       }
       await ensureDefaultDoctorSessions(id, cid, user.id);
     }
-    if (body.commission_id) {
-      await upsertEmployeeCommission(id, Number(body.commission_id), user.id, ["doctor"]);
+    if (body.commission_ids !== undefined || body.commission_id !== undefined) {
+      await syncEmployeeCommissions(
+        id,
+        body.commission_ids ?? body.commission_id,
+        user.id,
+        ["doctor_commission"],
+        false
+      );
     }
   } else if (isUserType === "receptionist" && body.clinic_id) {
     const cid = Number(body.clinic_id);
@@ -619,8 +675,14 @@ export async function applyPostUpdateHooks(opts: {
         { $set: { clinic_id: cid, vendor_id: scope.isVendor ? user.id : Number(clinicDoc?.vendor_id || user.id) } }
       );
     }
-    if (body.commission_id) {
-      await upsertEmployeeCommission(id, Number(body.commission_id), user.id, ["pharma", "medicine"]);
+    if (body.commission_ids !== undefined || body.commission_id !== undefined) {
+      await syncEmployeeCommissions(
+        id,
+        body.commission_ids ?? body.commission_id,
+        user.id,
+        ["pharma_commission"],
+        false
+      );
     }
   } else if (isUserType === "vendor") {
     const clinicIds = Array.from(
@@ -647,8 +709,6 @@ export async function applyPostUpdateHooks(opts: {
         );
       }
     }
-    if (body.commission_id) {
-      await upsertEmployeeCommission(id, Number(body.commission_id), user.id, ["vendor"]);
-    }
+    // Clinic Admins (Vendors) earn residual service revenue; remove any stale EmployeeCommission on vendor update if empty
   }
 }

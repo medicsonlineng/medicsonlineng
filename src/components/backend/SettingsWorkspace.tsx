@@ -180,7 +180,7 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
         <button
           type="button"
           onClick={() => callAction({ action: "clear_cache" })}
-          className="btn btn-sm btn-outline-secondary"
+          className="btn btn-sm btn-primary-subtle"
         >
           <i className="ph ph-broom me-1" /> Clear Cache
         </button>
@@ -648,7 +648,7 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                                 mail_from_name: prev.mail_from_name || "MedicsOnline",
                               }))
                             }
-                            className="btn btn-sm btn-outline-secondary"
+                            className="btn btn-sm btn-primary-subtle"
                           >
                             Fill Gmail Fallback
                           </button>

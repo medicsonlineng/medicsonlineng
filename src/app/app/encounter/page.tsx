@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+import { UserCell } from "@/components/backend/UserCell";
 
 export default function EncounterListPage() {
   return (
@@ -13,8 +14,31 @@ export default function EncounterListPage() {
       columns={[
         { key: "id", label: "ID", render: (r) => <strong className="text-primary">#{String(r.id)}</strong> },
         { key: "encounter_date", label: "Date" },
-        { key: "patient_name", label: "Patient", render: (r) => <span className="fw-semibold">{String(r.patient_name || `Patient #${r.user_id}`)}</span> },
-        { key: "doctor_name", label: "Doctor", render: (r) => <span>{String(r.doctor_name || `Doctor #${r.doctor_id}`)}</span> },
+        {
+          key: "patient_name",
+          label: "Patient",
+          render: (r) => (
+            <UserCell
+              name={String(r.patient_name || `Patient #${r.user_id}`)}
+              email={String(r.patient_email || "")}
+              image={String(r.patient_image || "")}
+              href={`/app/customers/patient_detail/${r.user_id}`}
+              size={36}
+            />
+          ),
+        },
+        {
+          key: "doctor_name",
+          label: "Doctor",
+          render: (r) => (
+            <UserCell
+              name={String(r.doctor_name || `Doctor #${r.doctor_id}`)}
+              email={String(r.doctor_email || "")}
+              image={String(r.doctor_image || "")}
+              size={36}
+            />
+          ),
+        },
         { key: "clinic_name", label: "Clinic", render: (r) => <span className="small">{String(r.clinic_name || `Clinic #${r.clinic_id}`)}</span> },
         { key: "description", label: "Description" },
         {

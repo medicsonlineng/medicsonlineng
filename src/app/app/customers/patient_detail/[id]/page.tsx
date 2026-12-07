@@ -2,6 +2,8 @@ import React from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connectDB } from "@/lib/db";
+import { getMediaMap } from "@/lib/media";
+import { resolvePublicAssetUrl } from "@/lib/r2";
 import { getPrimaryCurrency } from "@/lib/settings";
 import { formatCurrencyAmount } from "@/lib/currency";
 import { User, Appointment, PatientEncounter, OtherPatient, Wallet } from "@/models";
@@ -18,8 +20,9 @@ export default async function PatientDetailAdminPage({
   const uid = Number(id);
   await connectDB();
 
-  const [patient, appointments, encounters, otherPatients, wallet, currency] = await Promise.all([
+  const [patient, patientMediaMap, appointments, encounters, otherPatients, wallet, currency] = await Promise.all([
     User.findOne({ id: uid }).lean<Record<string, unknown>>(),
+    getMediaMap("User", [uid]),
     Appointment.find({ user_id: uid, deleted_at: null }).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
     PatientEncounter.find({ user_id: uid, deleted_at: null }).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
     OtherPatient.find({ user_id: uid, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
@@ -29,14 +32,36 @@ export default async function PatientDetailAdminPage({
 
   if (!patient) notFound();
   const fmt = (val: unknown) => formatCurrencyAmount(Number(val || 0), currency);
+  const rawAvatar = String(patientMediaMap.get(uid) || patient.file_url || patient.avatar || "").trim();
+  const patientAvatar =
+    !rawAvatar || /^\/?img\/avatar\/(male|female)\.webp$/i.test(rawAvatar)
+      ? "/img/avatar/avatar.webp"
+      : /^https?:\/\//i.test(rawAvatar)
+      ? resolvePublicAssetUrl(rawAvatar)
+      : rawAvatar.startsWith("/")
+      ? rawAvatar
+      : `/${rawAvatar}`;
 
   return (
     <div>
       <div className="d-flex justify-content-between align-items-center mb-4">
-        <h4 className="fw-bold mb-0">
-          Patient Profile: {String(patient.first_name)} {String(patient.last_name)}
-        </h4>
-        <Link href="/app/customers" className="btn btn-sm btn-light">Back to Patients</Link>
+        <div className="d-flex align-items-center gap-3">
+          <img
+            src={patientAvatar}
+            alt={`${String(patient.first_name || "")} ${String(patient.last_name || "")}`}
+            width={56}
+            height={56}
+            className="rounded-pill object-fit-cover border"
+            style={{ width: 56, height: 56 }}
+          />
+          <div>
+            <h4 className="fw-bold mb-0">
+              {String(patient.first_name)} {String(patient.last_name)}
+            </h4>
+            <div className="small text-muted">{String(patient.email || "--")}</div>
+          </div>
+        </div>
+        <Link href="/app/customers" className="btn btn-sm btn-primary-subtle">Back to Patients</Link>
       </div>
 
       <div className="row g-4 mb-4">

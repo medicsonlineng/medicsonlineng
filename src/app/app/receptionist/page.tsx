@@ -1,6 +1,7 @@
 "use client";
 import { toast } from "sonner";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+import { UserCell } from "@/components/backend/UserCell";
 
 export default function ReceptionistsAdminPage() {
   const verifyRec = async (row: Record<string, unknown>, reload: () => void) => {
@@ -32,11 +33,20 @@ export default function ReceptionistsAdminPage() {
       subtitle="Manage clinic front-desk receptionists and access."
       columns={[
         { key: "id", label: "ID" },
-        { key: "first_name", label: "Name", render: (r) => <strong>{String(r.first_name || "")} {String(r.last_name || "")}</strong> },
+        {
+          key: "first_name",
+          label: "Receptionist",
+          render: (r) => (
+            <UserCell
+              name={`${String(r.first_name || "")} ${String(r.last_name || "")}`.trim()}
+              email={String(r.email || "--")}
+              image={String(r.profile_image || "")}
+            />
+          ),
+        },
         { key: "clinic_name", label: "Assigned Clinic" },
-        { key: "email", label: "Email" },
         { key: "mobile", label: "Phone" },
-        { key: "email_verified_at", label: "Verified", render: (r) => (r.email_verified_at ? <span className="badge bg-success">Verified</span> : <span className="badge bg-warning text-dark">Pending</span>) },
+        { key: "email_verified_at", label: "Verified", render: (r) => (r.email_verified_at ? <span className="badge bg-success-subtle text-success">Verified</span> : <span className="badge bg-warning-subtle text-warning">Pending</span>) },
         { key: "status", label: "Status", type: "status" },
       ]}
       fields={[

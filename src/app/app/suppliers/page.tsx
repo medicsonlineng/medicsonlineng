@@ -2,6 +2,7 @@
 
 import React from "react";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+import { UserCell } from "@/components/backend/UserCell";
 
 export default function SuppliersPage() {
   return (
@@ -11,8 +12,17 @@ export default function SuppliersPage() {
       subtitle="Pharmaceutical distributors & wholesale vendors"
       columns={[
         { key: "id", label: "ID" },
-        { key: "name", label: "Supplier", render: (r) => `${r.first_name || ""} ${r.last_name || ""}`.trim() },
-        { key: "email", label: "Email" },
+        {
+          key: "name",
+          label: "Supplier",
+          render: (r) => (
+            <UserCell
+              name={`${String(r.first_name || "")} ${String(r.last_name || "")}`.trim() || `Supplier #${r.id}`}
+              email={String(r.email || "--")}
+              image={String(r.file_url || "")}
+            />
+          ),
+        },
         { key: "contact_number", label: "Phone" },
         { key: "payment_terms", label: "Terms (Days)" },
         { key: "status", label: "Status", type: "status" },
@@ -24,6 +34,7 @@ export default function SuppliersPage() {
         { name: "contact_number", label: "Phone", required: true, col: "col-md-6" },
         { name: "supplier_type_id", label: "Supplier Type", type: "select", optionsResource: "supplier-types", col: "col-md-6" },
         { name: "payment_terms", label: "Payment Terms (Days)", type: "number", defaultValue: 30, col: "col-md-6" },
+        { name: "file_url", label: "Profile Photo", type: "file", col: "col-md-12" },
         { name: "status", label: "Active", type: "checkbox", defaultValue: 1 },
       ]}
     />

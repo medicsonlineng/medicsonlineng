@@ -131,7 +131,29 @@ export async function GET(request: NextRequest) {
             .lean();
           break;
         case "commissions":
-          out[resName] = await Commission.find({ deleted_at: null })
+          out[resName] = await Commission.find({ deleted_at: null, status: 1 })
+            .select("id title commission_type commission_value type")
+            .sort({ id: 1 })
+            .limit(100)
+            .lean();
+          break;
+        case "doctor-commissions":
+          out[resName] = await Commission.find({
+            deleted_at: null,
+            status: 1,
+            type: "doctor_commission",
+          })
+            .select("id title commission_type commission_value type")
+            .sort({ id: 1 })
+            .limit(100)
+            .lean();
+          break;
+        case "pharma-commissions":
+          out[resName] = await Commission.find({
+            deleted_at: null,
+            status: 1,
+            type: "pharma_commission",
+          })
             .select("id title commission_type commission_value type")
             .sort({ id: 1 })
             .limit(100)

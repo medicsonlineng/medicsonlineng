@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+import { UserCell } from "@/components/backend/UserCell";
 import { useApp } from "@/components/providers/AppProvider";
 
 export default function BillingRecordsPage() {
@@ -19,16 +20,41 @@ export default function BillingRecordsPage() {
           label: "Encounter",
           render: (r) => (
             <Link href={`/app/encounter/encounter-detail-page/${r.encounter_id}`} className="text-decoration-none fw-semibold">
-              Encounter #{String(r.encounter_id)}
+              #{String(r.encounter_id)}
             </Link>
           ),
         },
-        { key: "patient_name", label: "Patient", render: (r) => <strong>{String(r.patient_name || `Patient #${r.user_id}`)}</strong> },
+        {
+          key: "patient_name",
+          label: "Patient",
+          render: (r) => (
+            <UserCell
+              name={String(r.patient_name || `Patient #${r.user_id}`)}
+              email={String(r.patient_email || "")}
+              image={String(r.patient_image || "")}
+              href={`/app/customers/patient_detail/${r.user_id}`}
+              size={34}
+            />
+          ),
+        },
+        {
+          key: "doctor_name",
+          label: "Doctor",
+          render: (r) => (
+            <UserCell
+              name={String(r.doctor_name || `Doctor #${r.doctor_id}`)}
+              email={String(r.doctor_email || "")}
+              image={String(r.doctor_image || "")}
+              size={34}
+            />
+          ),
+        },
         { key: "clinic_name", label: "Clinic", render: (r) => <span className="small">{String(r.clinic_name || `Clinic #${r.clinic_id}`)}</span> },
         { key: "service_name", label: "Primary Service" },
         { key: "date", label: "Date" },
         { key: "service_amount", label: "Services", render: (r) => formatCurrency(Number(r.service_amount || 0)) },
         { key: "bed_charges", label: "Beds", render: (r) => formatCurrency(Number(r.bed_charges || 0)) },
+        { key: "final_tax_amount", label: "Tax", render: (r) => formatCurrency(Number(r.final_tax_amount || 0)) },
         {
           key: "final_total_amount",
           label: "Total",
@@ -52,9 +78,10 @@ export default function BillingRecordsPage() {
         { name: "user_id", label: "Patient", type: "select", optionsResource: "customers", required: true, col: "col-md-6" },
         { name: "service_name", label: "Service Name", required: true, col: "col-md-6" },
         { name: "date", label: "Billing Date", type: "date", required: true, col: "col-md-6" },
-        { name: "service_amount", label: "Service Amount", type: "number", col: "col-md-4" },
-        { name: "bed_charges", label: "Bed Charges", type: "number", col: "col-md-4" },
-        { name: "final_total_amount", label: "Final Total", type: "number", required: true, col: "col-md-4" },
+        { name: "service_amount", label: "Service Amount", type: "number", col: "col-md-3" },
+        { name: "bed_charges", label: "Bed Charges", type: "number", col: "col-md-3" },
+        { name: "final_tax_amount", label: "Exclusive Tax", type: "number", col: "col-md-3" },
+        { name: "final_total_amount", label: "Final Total", type: "number", required: true, col: "col-md-3" },
         {
           name: "payment_status",
           label: "Payment Status",

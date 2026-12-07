@@ -569,10 +569,10 @@ export function KiviCrudModule({
           {headerExtra}
           {canExport && (
             <>
-              <a href={`/api/backend/crud/${resource}?export=csv`} className="btn btn-sm btn-outline-secondary">
+              <a href={`/api/backend/crud/${resource}?export=csv`} className="btn btn-sm btn-primary-subtle">
                 <i className="ph ph-download-simple me-1" /> CSV
               </a>
-              <a href={`/api/backend/crud/${resource}?export=xlsx`} className="btn btn-sm btn-outline-secondary">
+              <a href={`/api/backend/crud/${resource}?export=xlsx`} className="btn btn-sm btn-primary-subtle">
                 <i className="ph ph-file-xls me-1" /> Excel
               </a>
             </>
@@ -603,7 +603,7 @@ export function KiviCrudModule({
               </select>
               <button
                 type="button"
-                className="btn btn-sm btn-primary"
+                className={`btn btn-sm ${!bulkAction || selectedIds.length === 0 ? "btn-gray" : "btn-primary"}`}
                 disabled={!bulkAction || selectedIds.length === 0}
                 onClick={handleBulkApply}
               >
@@ -780,7 +780,7 @@ export function KiviCrudModule({
           <div className="btn-group btn-group-sm">
             <button
               type="button"
-              className="btn btn-outline-secondary"
+              className="btn btn-outline-primary"
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
@@ -788,7 +788,7 @@ export function KiviCrudModule({
             </button>
             <button
               type="button"
-              className="btn btn-outline-secondary"
+              className="btn btn-outline-primary"
               disabled={page >= pages}
               onClick={() => setPage((p) => Math.min(pages, p + 1))}
             >

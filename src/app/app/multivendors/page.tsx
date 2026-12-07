@@ -1,6 +1,7 @@
 "use client";
 import { toast } from "sonner";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+import { UserCell } from "@/components/backend/UserCell";
 
 export default function MultiVendorsAdminPage() {
   const verifyVendor = async (row: Record<string, unknown>, reload: () => void) => {
@@ -42,7 +43,17 @@ export default function MultiVendorsAdminPage() {
       subtitle="Manage independent clinic administrators and multi-vendor accounts."
       columns={[
         { key: "id", label: "ID" },
-        { key: "first_name", label: "Clinic Admin", render: (r) => <strong>{String(r.first_name || "")} {String(r.last_name || "")}</strong> },
+        {
+          key: "first_name",
+          label: "Clinic Admin",
+          render: (r) => (
+            <UserCell
+              name={`${String(r.first_name || "")} ${String(r.last_name || "")}`.trim()}
+              email={String(r.email || "--")}
+              image={String(r.profile_image || "")}
+            />
+          ),
+        },
         {
           key: "clinic_names",
           label: "Assigned Clinic(s)",
@@ -65,8 +76,8 @@ export default function MultiVendorsAdminPage() {
             );
           },
         },
-        { key: "email", label: "Email" },
         { key: "mobile", label: "Mobile" },
+        { key: "gender", label: "Gender", type: "badge" },
         {
           key: "location",
           label: "Location",
@@ -75,8 +86,13 @@ export default function MultiVendorsAdminPage() {
             return <span className="small text-muted">{loc || "Nigeria"}</span>;
           },
         },
-        { key: "email_verified_at", label: "Verified", render: (r) => (r.email_verified_at ? <span className="badge bg-success">Verified</span> : <span className="badge bg-warning text-dark">Pending</span>) },
-        { key: "is_banned", label: "Access", render: (r) => (Number(r.is_banned) === 1 ? <span className="badge bg-danger">Blocked</span> : <span className="badge bg-success-subtle text-success">Allowed</span>) },
+        {
+          key: "commission_model",
+          label: "Commission Share",
+          render: () => <span className="badge bg-info-subtle text-info">Residual Profit Share + Beds</span>,
+        },
+        { key: "email_verified_at", label: "Verified", render: (r) => (r.email_verified_at ? <span className="badge bg-success-subtle text-success">Verified</span> : <span className="badge bg-warning-subtle text-warning">Pending</span>) },
+        { key: "is_banned", label: "Access", render: (r) => (Number(r.is_banned) === 1 ? <span className="badge bg-danger-subtle text-danger">Blocked</span> : <span className="badge bg-success-subtle text-success">Allowed</span>) },
         { key: "status", label: "Status", type: "status" },
       ]}
       fields={[
@@ -88,7 +104,6 @@ export default function MultiVendorsAdminPage() {
         { name: "date_of_birth", label: "Date of Birth", type: "date", col: "col-md-6" },
         { name: "gender", label: "Gender", type: "select", defaultValue: "male", options: [{ value: "male", label: "Male" }, { value: "female", label: "Female" }], col: "col-md-6" },
         { name: "clinic_ids", label: "Assign Hospital(s)", type: "multiselect", optionsResource: "clinics", col: "col-md-6" },
-        { name: "commission_id", label: "Commission Plan", type: "select", optionsResource: "commissions", optionLabelKey: "title", col: "col-md-6" },
         { name: "file_url", label: "Profile Photo", type: "file", col: "col-md-6" },
         { name: "country", label: "Country", type: "select", optionsResource: "countries", defaultValue: 160, col: "col-md-4" },
         { name: "state", label: "State", type: "select", optionsResource: "states", dependsOn: "country", filterKey: "country_id", col: "col-md-4" },
@@ -98,7 +113,7 @@ export default function MultiVendorsAdminPage() {
       ]}
       extraActions={[
         { label: "Verify Vendor", icon: "ph ph-check-circle", className: "btn-outline-success", onClick: verifyVendor },
-        { label: "Block / Unblock", icon: "ph ph-prohibit", className: "btn-outline-secondary", onClick: toggleBan },
+        { label: "Block / Unblock", icon: "ph ph-prohibit", className: "btn-primary-subtle", onClick: toggleBan },
         { label: "Change Password", icon: "ph ph-key", className: "btn-outline-warning", onClick: changePwd },
       ]}
     />
