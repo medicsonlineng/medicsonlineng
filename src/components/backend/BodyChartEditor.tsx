@@ -277,7 +277,7 @@ export function BodyChartEditor({
         </div>
       </div>
 
-      <div className="card-body text-center bg-white">
+      <div className="card-body text-center">
         <canvas
           ref={canvasRef}
           width={defaultWidth}
@@ -286,8 +286,8 @@ export function BodyChartEditor({
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
           onMouseLeave={handleMouseUp}
-          className="border rounded shadow-sm img-fluid"
-          style={{ cursor: tool === "text" ? "text" : "crosshair", maxHeight: 480, background: "#fff" }}
+          className="border rounded shadow-sm img-fluid keep-bg-white"
+          style={{ cursor: tool === "text" ? "text" : "crosshair", maxHeight: 480 }}
         />
 
         <div className="row g-2 mt-3 text-start">

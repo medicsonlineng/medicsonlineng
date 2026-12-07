@@ -9,7 +9,7 @@ export default function ClinicAppointmentDetailPage() {
   const id = Number(params?.id || 0);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [data, setData] = useState<any>(null);
-  const [currency, setCurrency] = useState("$");
+  const [currency, setCurrency] = useState("₦");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -19,7 +19,7 @@ export default function ClinicAppointmentDetailPage() {
       .then((d) => {
         if (d.status) {
           setData(d.data);
-          setCurrency(d.currency?.symbol || "$");
+          setCurrency(d.currency?.symbol || d.currency?.currency_symbol || "₦");
         }
       })
       .finally(() => setLoading(false));

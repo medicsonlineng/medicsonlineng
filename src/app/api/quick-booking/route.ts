@@ -27,11 +27,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ status: true, data: services });
   }
   if (step === "clinics") {
-    const clinics = await getEnrichedClinics({ serviceId });
+    let clinics = await getEnrichedClinics({ serviceId });
+    if (clinics.length === 0) clinics = await getEnrichedClinics({ limit: 20 });
     return NextResponse.json({ status: true, data: clinics });
   }
   if (step === "doctors") {
-    const doctors = await getEnrichedDoctors({ clinicId, serviceId });
+    let doctors = await getEnrichedDoctors({ clinicId, serviceId });
+    if (doctors.length === 0 && clinicId) doctors = await getEnrichedDoctors({ clinicId });
+    if (doctors.length === 0) doctors = await getEnrichedDoctors({ limit: 20 });
     return NextResponse.json({ status: true, data: doctors });
   }
   if (step === "slots" && clinicId && doctorId) {

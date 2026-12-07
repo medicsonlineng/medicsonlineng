@@ -9,10 +9,10 @@ import { useApp } from "@/components/providers/AppProvider";
 function PatientLoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { branding, flags, t, refreshAuth } = useApp();
+  const { branding, flags, theme, t, refreshAuth } = useApp();
 
   const useGoogle2fa = searchParams.get("google2fa") === "1";
-  const redirectParam = searchParams.get("redirect") || "/";
+  const redirectParam = searchParams.get("redirect") || searchParams.get("next") || "/";
   const urlError = searchParams.get("error");
 
   const [email, setEmail] = useState(flags.dummyCredentials ? "john@gmail.com" : "");
@@ -79,7 +79,7 @@ function PatientLoginForm() {
               <div className="text-center">
                 <div className="mb-4">
                   <Link href="/" className="navbar-brand text-primary">
-                    <img src={branding.logo} height={46} alt={branding.app_name} />
+                    <img src={theme === "dark" ? branding.dark_logo : branding.logo} height={46} alt={branding.app_name} />
                   </Link>
                 </div>
 

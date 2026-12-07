@@ -287,15 +287,30 @@ export async function generateAvailableTimeSlots(opts: {
   const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const dayName = days[dateObj.getUTCDay()];
 
-  const session = await DoctorSession.findOne({
+  let session = await DoctorSession.findOne({
     clinic_id: opts.clinicId,
     doctor_id: doctorUserId,
     day: new RegExp(`^${dayName}$`, "i"),
     deleted_at: null,
   }).lean<Record<string, unknown>>();
 
-  if (!session || Number(session.is_holiday) === 1) {
+  if (!session) {
+    session = await DoctorSession.findOne({
+      doctor_id: doctorUserId,
+      day: new RegExp(`^${dayName}$`, "i"),
+      deleted_at: null,
+    }).lean<Record<string, unknown>>();
+  }
+
+  if (session && Number(session.is_holiday) === 1) {
     return { rawSlots: [], formattedSlots: [] };
+  }
+
+  if (!session) {
+    if (dayName === "Sunday") {
+      return { rawSlots: [], formattedSlots: [] };
+    }
+    session = { start_time: "09:00", end_time: "17:00", breaks: [], is_holiday: 0 };
   }
 
   const startMin = parseTimeToMinutes(String(session.start_time || "09:00"));

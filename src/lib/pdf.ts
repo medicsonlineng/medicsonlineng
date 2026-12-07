@@ -35,7 +35,9 @@ export interface InvoicePdfData {
 
 export function generateInvoicePdfBuffer(data: InvoicePdfData): Buffer {
   const doc = new jsPDF({ unit: "pt", format: "a4" });
-  const sym = data.currencySymbol || "$";
+  const rawSym = data.currencySymbol || "NGN ";
+  // Built-in jsPDF Helvetica font does not include the Unicode Naira glyph (₦), so format as "NGN " in PDFs
+  const sym = rawSym === "₦" ? "NGN " : rawSym;
 
   // Header band (#5670CC KiviCare Primary)
   doc.setFillColor(86, 112, 204);

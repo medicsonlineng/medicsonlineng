@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
 
 export default function QuickBookingWidgetPage() {
-  const { branding, formatCurrency } = useApp();
+  const { branding, theme, formatCurrency } = useApp();
   const [step, setStep] = useState(1);
   const [services, setServices] = useState<Array<Record<string, unknown>>>([]);
   const [clinics, setClinics] = useState<Array<Record<string, unknown>>>([]);
@@ -96,7 +96,7 @@ export default function QuickBookingWidgetPage() {
         <div className="container" style={{ maxWidth: 920 }}>
           <div className="text-center mb-4">
             <Link href="/">
-              <img src={branding.logo} height={42} alt={branding.app_name} />
+              <img src={theme === "dark" ? branding.dark_logo : branding.logo} height={42} alt={branding.app_name} />
             </Link>
             <h4 className="mt-2 fw-bold">Quick Appointment Booking</h4>
           </div>

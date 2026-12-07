@@ -2,8 +2,10 @@
 
 import React from "react";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+import { useApp } from "@/components/providers/AppProvider";
 
 export default function BedAllocationPage() {
+  const { formatCurrency } = useApp();
   return (
     <KiviCrudModule
       resource="bed-allocations"
@@ -15,7 +17,7 @@ export default function BedAllocationPage() {
         { key: "bed_master_id", label: "Bed ID", render: (r) => `Bed #${r.bed_master_id}` },
         { key: "assign_date", label: "Assign Date" },
         { key: "discharge_date", label: "Discharge Date" },
-        { key: "charge", label: "Charge", render: (r) => `$${Number(r.charge || 0).toFixed(2)}` },
+        { key: "charge", label: "Charge", render: (r) => formatCurrency(Number(r.charge || 0)) },
         { key: "temperature", label: "Temp" },
         { key: "status", label: "Active", type: "status" },
       ]}

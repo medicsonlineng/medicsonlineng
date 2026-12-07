@@ -26,7 +26,7 @@ export function EarningsView({
   subtitle: string;
 }) {
   const [rows, setRows] = useState<EarningRow[]>([]);
-  const [currency, setCurrency] = useState("$");
+  const [currency, setCurrency] = useState("₦");
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async () => {
@@ -36,7 +36,7 @@ export function EarningsView({
       const d = await res.json();
       if (d.status) {
         setRows(d.data || []);
-        setCurrency(d.currency?.symbol || "$");
+        setCurrency(d.currency?.symbol || d.currency?.currency_symbol || "₦");
       }
     } finally {
       setLoading(false);

@@ -13,7 +13,7 @@ export default function EncounterDetailPage() {
   const encounterId = Number(params?.id || 0);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [ws, setWs] = useState<any>(null);
-  const [currency, setCurrency] = useState("$");
+  const [currency, setCurrency] = useState("₦");
   const [pharmaActive, setPharmaActive] = useState(true);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TabKey>("clinical");
@@ -70,7 +70,7 @@ export default function EncounterDetailPage() {
       const d = await res.json();
       if (d.status) {
         setWs(d.data);
-        setCurrency(d.currency?.symbol || "$");
+        setCurrency(d.currency?.symbol || d.currency?.currency_symbol || "₦");
         setPharmaActive(Boolean(d.pharmaActive));
         setSoap({
           subjective: d.data.soap?.subjective || "",

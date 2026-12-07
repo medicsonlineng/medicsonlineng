@@ -26,7 +26,7 @@ export function DashboardView({
   roleOverride?: string;
   heading?: string;
 }) {
-  const { user, formatCurrency } = useApp();
+  const { user, theme, formatCurrency } = useApp();
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -59,49 +59,61 @@ export function DashboardView({
 
   // Mount ApexCharts cleanly on client
   useEffect(() => {
-    if (!data) return;
+    if (!data?.charts) return;
+    let cancelled = false;
     let revChart: { destroy: () => void } | null = null;
     let statusChart: { destroy: () => void } | null = null;
 
-    import("apexcharts").then(({ default: ApexCharts }) => {
-      if (revChartRef.current) {
-        revChartRef.current.innerHTML = "";
-        const chart = new ApexCharts(revChartRef.current, {
-          chart: { type: "area", height: 290, toolbar: { show: false } },
-          colors: ["#5670CC", "#F67E7D"],
-          dataLabels: { enabled: false },
-          stroke: { curve: "smooth", width: 2.5 },
-          series: [
-            { name: "Revenue", data: data.charts.revenue_values },
-            { name: "Appointments", data: data.charts.booking_counts },
-          ],
-          xaxis: { categories: data.charts.revenue_months },
-          fill: { type: "gradient", gradient: { opacityFrom: 0.35, opacityTo: 0.05 } },
-        });
-        chart.render();
-        revChart = chart;
-      }
+    const isDark = theme === "dark";
+    const chartTextColor = isDark ? "#E4E7EE" : "#3F4552";
+    const chartGridColor = isDark ? "#323442" : "#E5E7EB";
 
-      if (statusChartRef.current) {
-        statusChartRef.current.innerHTML = "";
-        const st = data.charts.appointment_status;
-        const chart = new ApexCharts(statusChartRef.current, {
-          chart: { type: "donut", height: 290 },
-          labels: ["Pending", "Confirmed", "Check In", "Checkout", "Cancelled"],
-          colors: ["#e5a900", "#6E6EEF", "#D68AF1", "#3ABA61", "#D1D1D1"],
-          series: [st.pending || 0, st.confirmed || 0, st.check_in || 0, st.checkout || 0, st.cancelled || 0],
-          legend: { position: "bottom" },
-        });
-        chart.render();
-        statusChart = chart;
-      }
-    });
+    import("apexcharts")
+      .then(({ default: ApexCharts }) => {
+        if (cancelled) return;
+        if (revChartRef.current) {
+          revChartRef.current.innerHTML = "";
+          const chart = new ApexCharts(revChartRef.current, {
+            chart: { type: "area", height: 290, toolbar: { show: false }, foreColor: chartTextColor, background: "transparent" },
+            theme: { mode: isDark ? "dark" : "light" },
+            colors: ["#5670CC", "#F67E7D"],
+            dataLabels: { enabled: false },
+            stroke: { curve: "smooth", width: 2.5 },
+            grid: { borderColor: chartGridColor },
+            series: [
+              { name: "Revenue", data: data.charts.revenue_values || [] },
+              { name: "Appointments", data: data.charts.booking_counts || [] },
+            ],
+            xaxis: { categories: data.charts.revenue_months || [] },
+            fill: { type: "gradient", gradient: { opacityFrom: 0.35, opacityTo: 0.05 } },
+          });
+          chart.render();
+          revChart = chart;
+        }
+
+        if (statusChartRef.current) {
+          statusChartRef.current.innerHTML = "";
+          const st = data.charts.appointment_status || {};
+          const chart = new ApexCharts(statusChartRef.current, {
+            chart: { type: "donut", height: 290, foreColor: chartTextColor, background: "transparent" },
+            theme: { mode: isDark ? "dark" : "light" },
+            labels: ["Pending", "Confirmed", "Check In", "Checkout", "Cancelled"],
+            colors: ["#e5a900", "#6E6EEF", "#D68AF1", "#3ABA61", "#9CA3AF"],
+            series: [st.pending || 0, st.confirmed || 0, st.check_in || 0, st.checkout || 0, st.cancelled || 0],
+            legend: { position: "bottom", labels: { colors: chartTextColor } },
+          });
+          chart.render();
+          statusChart = chart;
+        }
+      })
+      .catch((err) => console.error("[DashboardView ApexCharts]", err));
 
     return () => {
-      revChart?.destroy();
-      statusChart?.destroy();
+      cancelled = true;
+      try { revChart?.destroy(); } catch {}
+      try { statusChart?.destroy(); } catch {}
     };
-  }, [data]);
+  }, [data, theme]);
 
   const role = roleOverride || data?.role || "admin";
   const k = data?.kpis || {};
@@ -114,11 +126,11 @@ export function DashboardView({
           { title: "Expired Medicines", value: k.expired_medicines ?? 0, icon: "ph-clock-countdown", color: "danger" },
           { title: "Prescriptions", value: k.total_prescriptions ?? 0, icon: "ph-notepad", color: "info" },
           { title: "Total Suppliers", value: k.total_suppliers ?? 0, icon: "ph-handshake", color: "secondary" },
-          { title: "Pharma Earnings", value: formatCurrency(k.pharma_earning ?? 0), icon: "ph-currency-dollar", color: "success" },
+          { title: "Pharma Earnings", value: formatCurrency(k.pharma_earning ?? 0), icon: "ph-money", color: "success" },
         ]
       : [
           { title: "Total Appointments", value: k.total_appointments ?? 0, icon: "ph-calendar-check", color: "primary" },
-          { title: "Total Revenue", value: formatCurrency(k.total_revenue ?? 0), icon: "ph-currency-dollar", color: "success" },
+          { title: "Total Revenue", value: formatCurrency(k.total_revenue ?? 0), icon: "ph-money", color: "success" },
           { title: "Total Patients", value: k.total_users ?? 0, icon: "ph-users", color: "info" },
           { title: "Total Doctors", value: k.total_doctors ?? 0, icon: "ph-stethoscope", color: "secondary" },
           { title: "Total Clinics", value: k.total_clinics ?? 0, icon: "ph-hospital", color: "warning" },

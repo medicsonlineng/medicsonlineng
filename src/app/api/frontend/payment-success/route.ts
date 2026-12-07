@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
     sp.get("tx_id") ||
     `${gateway.toUpperCase()}-${Date.now()}`;
 
-  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+  const baseUrl = (request.nextUrl.origin || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
 
   if (appointmentId > 0) {
     await finalizeAppointmentPayment({

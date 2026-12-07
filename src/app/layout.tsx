@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { Toaster } from "sonner";
 import { AppProvider } from "@/components/providers/AppProvider";
@@ -6,6 +6,13 @@ import { LOCALE_COOKIE_NAME } from "@/lib/auth";
 import { normalizeLocale, isRtlLocale } from "@/lib/i18n";
 import { BRAND_NAME } from "@/lib/settings";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: "cover",
+};
 
 export const metadata: Metadata = {
   title: {
@@ -32,6 +39,11 @@ export default async function RootLayout({
   return (
     <html lang={locale} dir={dir} data-bs-theme="light" className="theme-fs-md" suppressHydrationWarning>
       <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem("data-bs-theme");if(t==="dark"||t==="light"){document.documentElement.setAttribute("data-bs-theme",t);}}catch(e){}})();`,
+          }}
+        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link

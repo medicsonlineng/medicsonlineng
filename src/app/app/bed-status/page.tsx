@@ -29,7 +29,7 @@ export default function BedStatusPage() {
   const [stats, setStats] = useState({ total: 0, available: 0, occupied: 0, maintenance: 0 });
   const [clinics, setClinics] = useState<Array<{ id: number; name: string }>>([]);
   const [bedTypes, setBedTypes] = useState<Array<{ id: number; type: string }>>([]);
-  const [currency, setCurrency] = useState("$");
+  const [currency, setCurrency] = useState("₦");
   const [clinicId, setClinicId] = useState("");
   const [bedTypeId, setBedTypeId] = useState("");
   const [stateFilter, setStateFilter] = useState("");
@@ -49,7 +49,7 @@ export default function BedStatusPage() {
         setStats(d.stats || { total: 0, available: 0, occupied: 0, maintenance: 0 });
         setClinics(d.clinics || []);
         setBedTypes(d.bedTypes || []);
-        setCurrency(d.currency?.symbol || "$");
+        setCurrency(d.currency?.symbol || d.currency?.currency_symbol || "₦");
       }
     } finally {
       setLoading(false);
@@ -200,7 +200,7 @@ export default function BedStatusPage() {
 
                     {b.allocation ? (
                       <div className="bg-light rounded p-2 small mb-3">
-                        <div className="fw-semibold text-dark">{b.allocation.patient_name}</div>
+                        <div className="fw-semibold">{b.allocation.patient_name}</div>
                         <div className="text-muted">
                           {b.allocation.assign_date} → {b.allocation.discharge_date || "Ongoing"}
                         </div>

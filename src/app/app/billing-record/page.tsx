@@ -3,8 +3,10 @@
 import React from "react";
 import Link from "next/link";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+import { useApp } from "@/components/providers/AppProvider";
 
 export default function BillingRecordsPage() {
+  const { formatCurrency } = useApp();
   return (
     <KiviCrudModule
       resource="billing-records"
@@ -23,12 +25,12 @@ export default function BillingRecordsPage() {
         },
         { key: "service_name", label: "Primary Service" },
         { key: "date", label: "Date" },
-        { key: "service_amount", label: "Services", render: (r) => `$${Number(r.service_amount || 0).toFixed(2)}` },
-        { key: "bed_charges", label: "Beds", render: (r) => `$${Number(r.bed_charges || 0).toFixed(2)}` },
+        { key: "service_amount", label: "Services", render: (r) => formatCurrency(Number(r.service_amount || 0)) },
+        { key: "bed_charges", label: "Beds", render: (r) => formatCurrency(Number(r.bed_charges || 0)) },
         {
           key: "final_total_amount",
           label: "Total",
-          render: (r) => <strong>${Number(r.final_total_amount || r.total_amount || 0).toFixed(2)}</strong>,
+          render: (r) => <strong>{formatCurrency(Number(r.final_total_amount || r.total_amount || 0))}</strong>,
         },
         {
           key: "payment_status",

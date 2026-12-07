@@ -21,7 +21,7 @@ interface PrescriptionOrder {
 export default function PharmaPrescriptionQueuePage() {
   const [rows, setRows] = useState<PrescriptionOrder[]>([]);
   const [medicines, setMedicines] = useState<Array<{ id: number; name: string; quntity: number; selling_price: number }>>([]);
-  const [currency, setCurrency] = useState("$");
+  const [currency, setCurrency] = useState("₦");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [addingFor, setAddingFor] = useState<number | null>(null);
@@ -35,7 +35,7 @@ export default function PharmaPrescriptionQueuePage() {
       if (d.status) {
         setRows(d.data || []);
         setMedicines(d.medicines || []);
-        setCurrency(d.currency?.symbol || "$");
+        setCurrency(d.currency?.symbol || d.currency?.currency_symbol || "₦");
       }
     } finally {
       setLoading(false);

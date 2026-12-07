@@ -82,7 +82,7 @@ export async function GET(request: NextRequest) {
         ...encounter,
         problems: history.filter((h) => h.type === "encounter_problem"),
         observations: history.filter((h) => h.type === "encounter_observations"),
-        notes: history.filter((h) => h.type === "encounter_note"),
+        notes: history.filter((h) => h.type === "encounter_note" || h.type === "encounter_notes"),
         reports,
         prescriptions,
         prescription_billing: rxBill,
@@ -237,7 +237,7 @@ export async function POST(request: NextRequest) {
       cancellation_charge_amount: calc.chargeAmount,
       message:
         calc.refundAmount > 0
-          ? `Appointment cancelled. ${calc.refundAmount} refunded to your wallet.`
+          ? `Appointment cancelled. ₦${calc.refundAmount.toLocaleString("en-NG", { minimumFractionDigits: 2 })} refunded to your wallet.`
           : "Appointment cancelled successfully.",
     });
   }
@@ -258,6 +258,7 @@ export async function POST(request: NextRequest) {
       isAdvance: false,
       isRemainingPayment: true,
       customerEmail: user.email,
+      origin: request.nextUrl.origin,
       customerName: user.full_name,
       customerPhone: user.mobile || "",
     });

@@ -104,7 +104,7 @@ export default function MultiFactorAuthPage() {
 
             {info.qr_image && (
               <div className="mb-3">
-                <img src={info.qr_image} alt="2FA QR Code" width={180} height={180} className="border rounded p-2 bg-white" />
+                <img src={info.qr_image} alt="2FA QR Code" width={180} height={180} className="border rounded p-2 keep-bg-white" />
                 {info.secret && (
                   <p className="font-size-12 text-muted mt-2 mb-0">
                     Manual Key: <code>{info.secret}</code>

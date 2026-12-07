@@ -36,7 +36,7 @@ const STATUS_BADGE: Record<string, string> = {
 
 export default function AppointmentsPage() {
   const [rows, setRows] = useState<AppointmentRow[]>([]);
-  const [currency, setCurrency] = useState("$");
+  const [currency, setCurrency] = useState("₦");
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
@@ -57,7 +57,7 @@ export default function AppointmentsPage() {
       const d = await res.json();
       if (d.status) {
         setRows(d.data || []);
-        setCurrency(d.currency?.symbol || "$");
+        setCurrency(d.currency?.symbol || d.currency?.currency_symbol || "₦");
         setTotal(d.pagination?.total || 0);
         setPages(d.pagination?.pages || 1);
       }

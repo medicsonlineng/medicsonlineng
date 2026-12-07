@@ -26,6 +26,7 @@ export interface PaymentInitRequest {
   customerEmail: string;
   customerName: string;
   customerPhone?: string;
+  origin?: string;
 }
 
 export interface PaymentInitResponse {
@@ -230,7 +231,7 @@ export async function initiatePaymentGateway(
 ): Promise<PaymentInitResponse> {
   const settings = await getSettingsMap();
   const currency = await getPrimaryCurrency();
-  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+  const baseUrl = (req.origin || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
   const method = req.method.toLowerCase();
   const successBase = `${baseUrl}/api/frontend/payment-success?appointment_id=${req.appointmentId}&gateway=${encodeURIComponent(method)}&advance=${req.isAdvance ? 1 : 0}&amount=${req.amount}`;
 
@@ -274,7 +275,7 @@ export async function initiatePaymentGateway(
 
   // 3. STRIPE
   if (method === "stripe") {
-    const secretKey = settings.stripe_secretkey;
+    const secretKey = settings.stripe_secretkey || process.env.STRIPE_SECRET_KEY;
     if (!secretKey) return { status: false, mode: "completed", message: "Stripe secret key is not configured." };
     const stripe = new Stripe(secretKey);
     const session = await stripe.checkout.sessions.create({
@@ -299,7 +300,7 @@ export async function initiatePaymentGateway(
 
   // 4. PAYSTACK
   if (method === "paystack") {
-    const secretKey = settings.paystack_secretkey;
+    const secretKey = settings.paystack_secretkey || process.env.PAYSTACK_SECRET_KEY;
     if (!secretKey) return { status: false, mode: "completed", message: "Paystack secret key is not configured." };
     const res = await fetch("https://api.paystack.co/transaction/initialize", {
       method: "POST",
@@ -324,7 +325,7 @@ export async function initiatePaymentGateway(
 
   // 5. FLUTTERWAVE
   if (method === "flutterwave") {
-    const secretKey = settings.flutterwave_secretkey;
+    const secretKey = settings.flutterwave_secretkey || process.env.FLUTTERWAVE_SECRET_KEY;
     if (!secretKey) return { status: false, mode: "completed", message: "Flutterwave secret key is not configured." };
     const txRef = `MO-${req.appointmentId}-${Date.now()}`;
     const res = await fetch("https://api.flutterwave.com/v3/payments", {

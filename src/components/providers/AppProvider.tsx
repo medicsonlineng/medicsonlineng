@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import type { AuthSessionUser } from "@/lib/auth";
-import type { PrimaryCurrencyInfo } from "@/lib/settings";
+import type { PrimaryCurrencyInfo } from "@/lib/currency";
 import { translate, type LocaleCode, AVAILABLE_LOCALES } from "@/lib/i18n";
 
 export interface AppBranding {
@@ -48,9 +48,10 @@ export interface AppContextValue {
 
 const DEFAULT_CURRENCY: PrimaryCurrencyInfo = {
   id: 1,
-  currency_name: "United States Dollar",
-  currency_symbol: "$",
-  currency_code: "USD",
+  currency_name: "Nigerian Naira",
+  currency_symbol: "₦",
+  symbol: "₦",
+  currency_code: "NGN",
   currency_position: "left",
   no_of_decimal: 2,
   thousand_separator: ",",
@@ -129,6 +130,7 @@ export function AppProvider({
     const saved = (localStorage.getItem("data-bs-theme") as "light" | "dark") || "light";
     setTheme(saved);
     document.documentElement.setAttribute("data-bs-theme", saved);
+    document.body.setAttribute("data-bs-theme", saved);
     refreshAuth();
   }, [refreshAuth]);
 
@@ -137,6 +139,7 @@ export function AppProvider({
       const next = prev === "dark" ? "light" : "dark";
       localStorage.setItem("data-bs-theme", next);
       document.documentElement.setAttribute("data-bs-theme", next);
+      document.body.setAttribute("data-bs-theme", next);
       return next;
     });
   }, []);
@@ -166,7 +169,7 @@ export function AppProvider({
       const [intP, decP] = fixed.split(".");
       const formattedInt = intP.replace(/\B(?=(\d{3})+(?!\d))/g, currency.thousand_separator || ",");
       const numberStr = decP !== undefined ? `${formattedInt}${currency.decimal_separator || "."}${decP}` : formattedInt;
-      const sym = currency.currency_symbol || "$";
+      const sym = currency.currency_symbol || "₦";
       if (currency.currency_position === "right") return `${numberStr}${sym}`;
       if (currency.currency_position === "left_with_space") return `${sym} ${numberStr}`;
       if (currency.currency_position === "right_with_space") return `${numberStr} ${sym}`;

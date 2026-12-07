@@ -1,14 +1,390 @@
-/* MedicsOnline (KiviCare v1.9.1 Exact Parity) Global Bridge Helpers */
-:root {
+/* MedicsOnline (KiviCare v1.9.1 Exact Parity) — Light & Dark Theme Text Color & Surface System */
+
+:root,
+[data-bs-theme="light"] {
   --kivi-primary: #5670cc;
   --kivi-secondary: #f67e7d;
+  --kivi-surface: #ffffff;
+  --kivi-surface-subtle: #f5f6fa;
+  --kivi-surface-hover: #eef1f7;
+  --kivi-text-primary: #1e2433;
+  --kivi-text-body: #3f4552;
+  --kivi-text-muted: #646d7a;
+  --kivi-border: #e5e7eb;
+
+  --bs-body-color: #3f4552;
+  --bs-body-color-rgb: 63, 69, 82;
+  --bs-emphasis-color: #1e2433;
+  --bs-emphasis-color-rgb: 30, 36, 51;
+  --bs-heading-color: #1e2433;
+  --bs-secondary-color: #646d7a;
+  --bs-secondary-color-rgb: 100, 109, 122;
+  --bs-tertiary-color: #7d8590;
+  --bs-body-bg: #f5f6fa;
+  --bs-body-bg-rgb: 245, 246, 250;
+  --bs-border-color: #e5e7eb;
+  --bs-link-color: #5670cc;
+  --bs-link-hover-color: #3f57b0;
+}
+
+[data-bs-theme="dark"] {
+  color-scheme: dark;
+  --kivi-primary: #7c95f0;
+  --kivi-secondary: #f67e7d;
+  --kivi-surface: #1e1e24;
+  --kivi-surface-subtle: #26262f;
+  --kivi-surface-hover: #2d2e3a;
+  --kivi-text-primary: #ffffff;
+  --kivi-text-body: #e4e7ee;
+  --kivi-text-muted: #a3aab5;
+  --kivi-border: #323442;
+
+  --bs-body-color: #e4e7ee;
+  --bs-body-color-rgb: 228, 231, 238;
+  --bs-emphasis-color: #ffffff;
+  --bs-emphasis-color-rgb: 255, 255, 255;
+  --bs-heading-color: #ffffff;
+  --bs-secondary-color: #a3aab5;
+  --bs-secondary-color-rgb: 163, 170, 181;
+  --bs-tertiary-color: #878f9c;
+  --bs-body-bg: #141417;
+  --bs-body-bg-rgb: 20, 20, 23;
+  --bs-secondary-bg: #1e1e24;
+  --bs-secondary-bg-rgb: 30, 30, 36;
+  --bs-tertiary-bg: #26262f;
+  --bs-tertiary-bg-rgb: 38, 38, 47;
+  --bs-light: #26262f;
+  --bs-light-rgb: 38, 38, 47;
+  --bs-border-color: #323442;
+  --bs-border-color-translucent: rgba(255, 255, 255, 0.12);
+  --bs-link-color: #8ca2f5;
+  --bs-link-hover-color: #b0c0fb;
 }
 
 body {
   font-family: "Inter Tight", sans-serif;
   margin: 0;
+  color: var(--kivi-text-body);
+  background-color: var(--bs-body-bg);
 }
 
+/* Crisp Headings & Typography Contrast in Both Modes */
+h1, h2, h3, h4, h5, h6,
+.h1, .h2, .h3, .h4, .h5, .h6 {
+  color: var(--kivi-text-primary);
+}
+
+p, li, td, th, label, summary {
+  color: var(--kivi-text-body);
+}
+
+.text-muted,
+small.text-muted {
+  color: var(--kivi-text-muted) !important;
+}
+
+.text-body {
+  color: var(--kivi-text-body) !important;
+}
+
+.form-label {
+  color: var(--kivi-text-primary);
+}
+
+/* Keep explicit white text crisp on primary/secondary/dark banners */
+.text-white,
+.text-white h1, .text-white h2, .text-white h3, .text-white h4, .text-white h5, .text-white h6,
+.text-white p, .text-white span,
+.bg-primary, .bg-primary * {
+  color: #ffffff;
+}
+
+.text-white-50 {
+  color: rgba(255, 255, 255, 0.8) !important;
+}
+
+/* Preserve readable dark ink on yellow warning badges in BOTH light & dark modes */
+.badge.bg-warning,
+.badge.bg-warning.text-dark {
+  color: #141417 !important;
+}
+
+/* Light Mode Surface & Control Refinements */
+[data-bs-theme="light"] .card,
+[data-bs-theme="light"] .modal-content,
+[data-bs-theme="light"] .offcanvas,
+[data-bs-theme="light"] .dropdown-menu,
+[data-bs-theme="light"] .sidebar,
+[data-bs-theme="light"] .iq-navbar {
+  background-color: #ffffff;
+  color: var(--kivi-text-body);
+}
+
+[data-bs-theme="light"] .services-card,
+[data-bs-theme="light"] .clinics-card,
+[data-bs-theme="light"] .doctor-card,
+[data-bs-theme="light"] .blog-card {
+  background-color: #ffffff;
+  color: var(--kivi-text-body);
+}
+
+[data-bs-theme="light"] .nav-link,
+[data-bs-theme="light"] .sidebar .nav-link {
+  color: #2c3345;
+}
+
+[data-bs-theme="light"] .nav-link:hover,
+[data-bs-theme="light"] .nav-link.active {
+  color: #5670cc;
+}
+
+[data-bs-theme="light"] .nav-link.active.bg-primary,
+[data-bs-theme="light"] .nav-pills .nav-link.active {
+  color: #ffffff !important;
+}
+
+[data-bs-theme="light"] .btn-light {
+  background-color: #eef1f7;
+  border-color: #dfe4ee;
+  color: #1e2433;
+}
+
+[data-bs-theme="light"] .btn-light:hover {
+  background-color: #e2e7f0;
+  color: #1e2433;
+}
+
+/* Dark Mode Surface, Text, Table, Form & Control Refinements */
+[data-bs-theme="dark"] .card,
+[data-bs-theme="dark"] .modal-content,
+[data-bs-theme="dark"] .offcanvas,
+[data-bs-theme="dark"] .dropdown-menu,
+[data-bs-theme="dark"] .sidebar,
+[data-bs-theme="dark"] .iq-navbar,
+[data-bs-theme="dark"] .footer.bg-body,
+[data-bs-theme="dark"] .services-card,
+[data-bs-theme="dark"] .clinics-card,
+[data-bs-theme="dark"] .doctor-card,
+[data-bs-theme="dark"] .category-card,
+[data-bs-theme="dark"] .blog-card,
+[data-bs-theme="dark"] .book-appointment-box {
+  background-color: var(--kivi-surface) !important;
+  color: var(--kivi-text-body);
+  border-color: var(--kivi-border) !important;
+}
+
+[data-bs-theme="dark"] .section-bg {
+  background-color: var(--kivi-surface) !important;
+  color: var(--kivi-text-body);
+}
+
+[data-bs-theme="dark"] .bg-white:not(.keep-bg-white) {
+  background-color: var(--kivi-surface) !important;
+  color: var(--kivi-text-body) !important;
+}
+
+[data-bs-theme="dark"] .bg-light:not(.keep-bg-white) {
+  background-color: var(--kivi-surface-subtle) !important;
+  color: var(--kivi-text-body) !important;
+}
+
+[data-bs-theme="dark"] .text-dark:not(.bg-warning):not(.keep-text-dark),
+[data-bs-theme="dark"] .text-black {
+  color: var(--kivi-text-primary) !important;
+}
+
+[data-bs-theme="dark"] .text-primary,
+[data-bs-theme="dark"] .link-primary {
+  color: #8ca2f5 !important;
+}
+
+[data-bs-theme="dark"] a:not(.btn):not(.nav-link):not(.dropdown-item):not(.badge) {
+  color: #9cb0f8;
+}
+
+[data-bs-theme="dark"] h1 a,
+[data-bs-theme="dark"] h2 a,
+[data-bs-theme="dark"] h3 a,
+[data-bs-theme="dark"] h4 a,
+[data-bs-theme="dark"] h5 a,
+[data-bs-theme="dark"] h6 a {
+  color: #ffffff;
+}
+
+[data-bs-theme="dark"] h1 a:hover,
+[data-bs-theme="dark"] h2 a:hover,
+[data-bs-theme="dark"] h3 a:hover,
+[data-bs-theme="dark"] h4 a:hover,
+[data-bs-theme="dark"] h5 a:hover,
+[data-bs-theme="dark"] h6 a:hover {
+  color: #9cb0f8;
+}
+
+[data-bs-theme="dark"] .nav-link,
+[data-bs-theme="dark"] .sidebar .nav-link,
+[data-bs-theme="dark"] .iq-navbar .nav-link,
+[data-bs-theme="dark"] .dropdown-item,
+[data-bs-theme="dark"] .list-group-item,
+[data-bs-theme="dark"] .breadcrumb-item,
+[data-bs-theme="dark"] .breadcrumb-item.active {
+  color: #e4e7ee;
+}
+
+[data-bs-theme="dark"] .sidebar .nav-link:hover,
+[data-bs-theme="dark"] .iq-navbar .nav-link:hover,
+[data-bs-theme="dark"] .dropdown-item:hover,
+[data-bs-theme="dark"] .list-group-item-action:hover {
+  background-color: var(--kivi-surface-hover);
+  color: #ffffff;
+}
+
+[data-bs-theme="dark"] .list-group-item {
+  background-color: var(--kivi-surface);
+  border-color: var(--kivi-border);
+}
+
+[data-bs-theme="dark"] .list-group-item.active,
+[data-bs-theme="dark"] .nav-link.active.bg-primary,
+[data-bs-theme="dark"] .nav-pills .nav-link.active {
+  background-color: #5670cc !important;
+  border-color: #5670cc !important;
+  color: #ffffff !important;
+}
+
+/* Dark Mode Tables */
+[data-bs-theme="dark"] .table {
+  --bs-table-color: #e4e7ee;
+  --bs-table-bg: transparent;
+  --bs-table-border-color: var(--kivi-border);
+  --bs-table-hover-color: #ffffff;
+  --bs-table-hover-bg: rgba(140, 162, 245, 0.08);
+  color: #e4e7ee;
+}
+
+[data-bs-theme="dark"] .table-light,
+[data-bs-theme="dark"] .table-light > tr,
+[data-bs-theme="dark"] .table-light > tr > th,
+[data-bs-theme="dark"] .table > thead.table-light th {
+  --bs-table-bg: var(--kivi-surface-subtle);
+  --bs-table-color: #f1f3f7;
+  background-color: var(--kivi-surface-subtle) !important;
+  color: #f1f3f7 !important;
+  border-color: var(--kivi-border) !important;
+}
+
+/* Dark Mode Form Inputs & Selects */
+[data-bs-theme="dark"] .form-control,
+[data-bs-theme="dark"] .form-select,
+[data-bs-theme="dark"] .input-group-text {
+  background-color: #17171d !important;
+  border-color: #363848 !important;
+  color: #f1f3f7 !important;
+}
+
+[data-bs-theme="dark"] .form-control::placeholder,
+[data-bs-theme="dark"] textarea::placeholder {
+  color: #8a92a0 !important;
+}
+
+[data-bs-theme="dark"] .form-control:focus,
+[data-bs-theme="dark"] .form-select:focus {
+  border-color: #7c95f0 !important;
+  box-shadow: 0 0 0 0.2rem rgba(86, 112, 204, 0.28);
+}
+
+[data-bs-theme="dark"] .form-control:disabled,
+[data-bs-theme="dark"] .form-select:disabled {
+  background-color: #22232c !important;
+  color: #8a92a0 !important;
+}
+
+[data-bs-theme="dark"] option {
+  background-color: #1e1e24;
+  color: #f1f3f7;
+}
+
+/* Dark Mode Buttons & Badges */
+[data-bs-theme="dark"] .btn-light {
+  background-color: #2a2b36 !important;
+  border-color: #3a3c4a !important;
+  color: #f1f3f7 !important;
+}
+
+[data-bs-theme="dark"] .btn-light:hover {
+  background-color: #353746 !important;
+  color: #ffffff !important;
+}
+
+[data-bs-theme="dark"] .btn-outline-secondary {
+  color: #d1d5db;
+  border-color: #4b5063;
+}
+
+[data-bs-theme="dark"] .btn-outline-secondary:hover {
+  background-color: #353746;
+  color: #ffffff;
+}
+
+[data-bs-theme="dark"] .btn-primary-subtle {
+  background-color: rgba(86, 112, 204, 0.22);
+  color: #b5c5fb;
+  border-color: rgba(86, 112, 204, 0.35);
+}
+
+[data-bs-theme="dark"] .btn-primary-subtle:hover {
+  background-color: #5670cc;
+  color: #ffffff;
+}
+
+[data-bs-theme="dark"] .badge.bg-primary-subtle {
+  background-color: rgba(86, 112, 204, 0.25) !important;
+  color: #b5c5fb !important;
+}
+
+[data-bs-theme="dark"] .badge.bg-success-subtle {
+  background-color: rgba(33, 150, 83, 0.22) !important;
+  color: #7ae2a6 !important;
+}
+
+[data-bs-theme="dark"] .badge.bg-info-subtle {
+  background-color: rgba(33, 150, 243, 0.22) !important;
+  color: #7cc5ff !important;
+}
+
+[data-bs-theme="dark"] .badge.bg-warning-subtle {
+  background-color: rgba(255, 172, 51, 0.22) !important;
+  color: #ffd188 !important;
+}
+
+[data-bs-theme="dark"] .badge.bg-danger-subtle {
+  background-color: rgba(215, 28, 28, 0.24) !important;
+  color: #ff9c9c !important;
+}
+
+[data-bs-theme="dark"] .badge.bg-secondary-subtle {
+  background-color: rgba(163, 170, 181, 0.2) !important;
+  color: #d6dae2 !important;
+}
+
+[data-bs-theme="dark"] .btn-close {
+  filter: invert(1) grayscale(100%) brightness(200%);
+}
+
+[data-bs-theme="dark"] .border,
+[data-bs-theme="dark"] .border-top,
+[data-bs-theme="dark"] .border-bottom,
+[data-bs-theme="dark"] .border-start,
+[data-bs-theme="dark"] .border-end,
+[data-bs-theme="dark"] hr {
+  border-color: var(--kivi-border) !important;
+}
+
+/* Keep QR Codes & Canvas backgrounds bright white even in Dark Mode */
+.keep-bg-white {
+  background-color: #ffffff !important;
+}
+
+/* Shared Utility Helpers */
 .cursor-pointer {
   cursor: pointer;
 }
@@ -22,14 +398,14 @@ body {
 .react-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.55);
+  background: rgba(15, 23, 42, 0.58);
   z-index: 1045;
 }
 
 .react-offcanvas-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
+  background: rgba(15, 23, 42, 0.48);
   z-index: 1044;
 }
 
@@ -75,4 +451,193 @@ body {
   background: linear-gradient(90deg, rgba(130, 138, 144, 0.12) 25%, rgba(130, 138, 144, 0.22) 50%, rgba(130, 138, 144, 0.12) 75%);
   background-size: 800px 100%;
   animation: kiviShimmer 1.4s infinite linear;
+}
+
+/* ==========================================================================
+   HEADER DROPDOWNS (VIEWPORT-SAFE — NEVER CLIPPED OR HIDDEN)
+   ========================================================================== */
+.kivi-frontend-header,
+.kivi-frontend-header .navbar,
+.kivi-frontend-header .navbar-inner,
+.iq-navbar {
+  overflow: visible !important;
+}
+
+.kivi-header-dropdown {
+  position: absolute !important;
+  top: calc(100% + 10px) !important;
+  right: 0 !important;
+  left: auto !important;
+  z-index: 1085 !important;
+  max-width: calc(100vw - 24px) !important;
+  max-height: calc(100vh - 90px) !important;
+  overflow-y: auto !important;
+  border: 1px solid var(--kivi-border) !important;
+  border-radius: 12px !important;
+}
+
+.kivi-user-dropdown-menu {
+  width: 340px !important;
+  min-width: 300px !important;
+  padding: 18px !important;
+}
+
+.kivi-notif-dropdown {
+  width: 330px !important;
+}
+
+.kivi-staff-dropdown {
+  width: 260px !important;
+}
+
+/* ==========================================================================
+   HOPE UI BACKEND RESPONSIVE SIDEBAR & MAIN CONTENT
+   ========================================================================== */
+.kivi-backend-sidebar {
+  position: fixed !important;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 256px;
+  z-index: 1030;
+  overflow-y: auto;
+  transition: transform 0.22s ease, width 0.2s ease;
+}
+
+.kivi-backend-sidebar.sidebar-mini {
+  width: 78px;
+}
+
+.kivi-backend-main {
+  margin-left: 256px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  transition: margin-left 0.2s ease;
+  min-width: 0;
+}
+
+.kivi-backend-main.is-mini {
+  margin-left: 78px;
+}
+
+/* ==========================================================================
+   FULL MOBILE RESPONSIVENESS & ANTI-ZOOM ON INPUT FOCUS (LARAVEL PARITY)
+   ========================================================================== */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+/* Prevent iOS Safari & mobile Chrome automatic zoom when tapping input fields */
+@media (max-width: 991.98px) {
+  input,
+  select,
+  textarea,
+  .form-control,
+  .form-select,
+  .form-control-sm,
+  .form-select-sm {
+    font-size: 16px !important;
+  }
+}
+
+/* Mobile & Tablet Backend Sidebar Collapse (< 1200px) */
+@media (max-width: 1199.98px) {
+  .kivi-backend-sidebar {
+    transform: translateX(-100%);
+    width: 268px !important;
+  }
+
+  .kivi-backend-sidebar.sidebar-open {
+    transform: translateX(0);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  }
+
+  .kivi-backend-main,
+  .kivi-backend-main.is-mini {
+    margin-left: 0 !important;
+  }
+
+  /* Frontend Mobile Navigation Drawer */
+  #navbar_main.mobile-offcanvas {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    width: 290px !important;
+    max-width: 86vw !important;
+    background-color: var(--kivi-surface) !important;
+    z-index: 1060 !important;
+    padding: 20px !important;
+    overflow-y: auto !important;
+    transform: translateX(-105%);
+    visibility: hidden;
+    transition: transform 0.25s ease, visibility 0.25s ease;
+    display: block !important;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+  }
+
+  #navbar_main.mobile-offcanvas.kivi-mobile-nav-open {
+    transform: translateX(0) !important;
+    visibility: visible !important;
+  }
+
+  #navbar_main.mobile-offcanvas .navbar-nav {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 4px;
+  }
+
+  #navbar_main.mobile-offcanvas .nav-link {
+    padding: 10px 12px !important;
+    border-radius: 8px;
+  }
+}
+
+/* Mobile Viewport-Clamped Dropdowns, Modals, Offcanvas & Hero Banner (< 768px) */
+@media (max-width: 767.98px) {
+  .kivi-brand-logo {
+    height: 30px !important;
+    max-width: 150px;
+    object-fit: contain;
+  }
+
+  .kivi-header-dropdown.kivi-user-dropdown-menu,
+  .kivi-header-dropdown.kivi-notif-dropdown,
+  .kivi-header-dropdown.kivi-staff-dropdown {
+    position: fixed !important;
+    top: 66px !important;
+    left: 12px !important;
+    right: 12px !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    max-height: calc(100vh - 82px) !important;
+  }
+
+  .offcanvas.show {
+    width: 100vw !important;
+    max-width: 100vw !important;
+  }
+
+  .main-banner {
+    min-height: 380px !important;
+  }
+
+  .main-banner-image {
+    height: 410px !important;
+  }
+
+  .banner-content-title {
+    font-size: 1.5rem !important;
+    line-height: 1.3 !important;
+  }
+
+  .appointments-steps-list {
+    overflow-x: auto;
+    flex-wrap: nowrap !important;
+    padding-bottom: 8px;
+  }
 }

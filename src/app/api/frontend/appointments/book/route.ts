@@ -123,6 +123,7 @@ export async function POST(request: NextRequest) {
       customerEmail: user.email,
       customerName: user.full_name,
       customerPhone: user.mobile || "",
+      origin: request.nextUrl.origin,
     });
 
     if (!payment.status) {

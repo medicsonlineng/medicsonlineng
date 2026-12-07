@@ -1,5 +1,12 @@
 import { connectDB } from "@/lib/db";
 import { Setting, Currency, FrontendSetting, Plugin } from "@/models";
+import {
+  type PrimaryCurrencyInfo,
+  DEFAULT_NGN_CURRENCY,
+  formatCurrencyAmount,
+} from "@/lib/currency";
+
+export { type PrimaryCurrencyInfo, DEFAULT_NGN_CURRENCY, formatCurrencyAmount };
 
 export const BRAND_NAME = "MedicsOnline";
 export const DEFAULT_LOGOS = {
@@ -155,78 +162,26 @@ export async function isPluginActive(slug: string): Promise<boolean> {
   return Number(plugin.status) === 1;
 }
 
-export interface PrimaryCurrencyInfo {
-  id: number;
-  currency_name: string;
-  currency_symbol: string;
-  symbol?: string;
-  currency_code: string;
-  currency_position: string;
-  no_of_decimal: number;
-  thousand_separator: string;
-  decimal_separator: string;
-}
-
 export async function getPrimaryCurrency(): Promise<PrimaryCurrencyInfo> {
   await connectDB();
-  const cur = await Currency.findOne({ is_primary: 1, deleted_at: null }).lean<PrimaryCurrencyInfo>();
+  const cur =
+    (await Currency.findOne({ is_primary: 1, deleted_at: null }).lean<PrimaryCurrencyInfo>()) ||
+    (await Currency.findOne({ currency_code: "NGN", deleted_at: null }).lean<PrimaryCurrencyInfo>());
   if (cur) {
-    const sym = cur.currency_symbol || "$";
+    const sym = cur.currency_symbol || "₦";
     return {
-      id: cur.id || 1,
-      currency_name: cur.currency_name || "United States Dollar",
+      id: cur.id || 2,
+      currency_name: cur.currency_name || "Nigerian Naira",
       currency_symbol: sym,
       symbol: sym,
-      currency_code: cur.currency_code || "USD",
+      currency_code: cur.currency_code || "NGN",
       currency_position: cur.currency_position || "left",
       no_of_decimal: Number(cur.no_of_decimal ?? 2),
       thousand_separator: cur.thousand_separator || ",",
       decimal_separator: cur.decimal_separator || ".",
     };
   }
-  return {
-    id: 1,
-    currency_name: "United States Dollar",
-    currency_symbol: "$",
-    symbol: "$",
-    currency_code: "USD",
-    currency_position: "left",
-    no_of_decimal: 2,
-    thousand_separator: ",",
-    decimal_separator: ".",
-  };
-}
-
-export function formatCurrencyAmount(
-  amount: number | string | null | undefined,
-  currency: Pick<
-    PrimaryCurrencyInfo,
-    "currency_symbol" | "currency_position" | "no_of_decimal" | "thousand_separator" | "decimal_separator"
-  >
-): string {
-  const num = Number(amount || 0);
-  const decimals = Number(currency.no_of_decimal ?? 2);
-  const fixed = num.toFixed(decimals);
-  const [intPart, decPart] = fixed.split(".");
-  const formattedInt = intPart.replace(
-    /\B(?=(\d{3})+(?!\d))/g,
-    currency.thousand_separator || ","
-  );
-  const numberStr = decPart !== undefined
-    ? `${formattedInt}${currency.decimal_separator || "."}${decPart}`
-    : formattedInt;
-
-  const sym = currency.currency_symbol || "$";
-  switch (currency.currency_position) {
-    case "right":
-      return `${numberStr}${sym}`;
-    case "left_with_space":
-      return `${sym} ${numberStr}`;
-    case "right_with_space":
-      return `${numberStr} ${sym}`;
-    default:
-      return `${sym}${numberStr}`;
-  }
+  return DEFAULT_NGN_CURRENCY;
 }
 
 export async function getFrontendSettingsMap(): Promise<Record<string, Record<string, unknown>>> {

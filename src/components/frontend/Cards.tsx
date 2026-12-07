@@ -1,7 +1,7 @@
 import React from "react";
 import Link from "next/link";
 import type { EnrichedCategory, EnrichedClinic, EnrichedDoctor, EnrichedService } from "@/lib/frontend-data";
-import { formatCurrencyAmount, type PrimaryCurrencyInfo } from "@/lib/settings";
+import { formatCurrencyAmount, type PrimaryCurrencyInfo } from "@/lib/currency";
 
 export function Breadcrumb({
   title,

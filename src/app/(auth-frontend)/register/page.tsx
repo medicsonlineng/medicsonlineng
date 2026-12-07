@@ -8,7 +8,7 @@ import { useApp } from "@/components/providers/AppProvider";
 
 export default function PatientRegisterPage() {
   const router = useRouter();
-  const { branding, refreshAuth } = useApp();
+  const { branding, theme, refreshAuth } = useApp();
 
   const [form, setForm] = useState({
     first_name: "",
@@ -69,7 +69,7 @@ export default function PatientRegisterPage() {
             <div className="auth-card">
               <div className="text-center mb-4">
                 <Link href="/" className="navbar-brand text-primary">
-                  <img src={branding.logo} height={46} alt={branding.app_name} />
+                  <img src={theme === "dark" ? branding.dark_logo : branding.logo} height={46} alt={branding.app_name} />
                 </Link>
                 <h5 className="mt-3 mb-1">Create Patient Account</h5>
                 <p className="text-body font-size-14 mb-0">Book appointments and track your care effortlessly</p>

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="490" height="114" viewBox="0 0 490 114">
+  
+  <defs>
+    <linearGradient id="coralGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FA8B8A"/>
+      <stop offset="100%" stop-color="#F26E6D"/>
+    </linearGradient>
+    <linearGradient id="blueGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F0F4FF"/>
+      <stop offset="100%" stop-color="#DCE5FF"/>
+    </linearGradient>
+    <clipPath id="crossClip">
+      <path d="M35 8 H65 A9 9 0 0 1 74 17 V35 H92 A9 9 0 0 1 101 44 V74 A9 9 0 0 1 92 83 H74 V101 A9 9 0 0 1 65 110 H35 A9 9 0 0 1 26 101 V83 H8 A9 9 0 0 1 -1 74 V44 A9 9 0 0 1 8 35 H26 V17 A9 9 0 0 1 35 8 Z" transform="translate(5, -4) scale(0.95)"/>
+    </clipPath>
+  </defs>
+  <g transform="translate(4, 4)">
+    <!-- Top-left coral medical cross half (exact KiviCare split cross geometry) -->
+    <path d="M34 4 H62 A8 8 0 0 1 70 12 V26 C42 29 22 50 19 78 H12 A8 8 0 0 1 4 70 V42 A8 8 0 0 1 12 34 H26 V12 A8 8 0 0 1 34 4 Z" fill="url(#coralGrad)"/>
+    <!-- Bottom-right royal blue sweeping half -->
+    <path d="M74 34 H92 A8 8 0 0 1 100 42 V70 A8 8 0 0 1 92 78 H74 V96 A8 8 0 0 1 66 104 H38 A8 8 0 0 1 30 96 V82 C30 52 50 34 74 34 Z" fill="url(#blueGrad)"/>
+    <!-- Subtle inner leaf highlight matching KiviCare's layered depth -->
+    <path d="M30 78 C31 52 50 34 74 34 L74 52 C60 66 48 76 30 78 Z" fill="#B7C7F5" opacity="0.22"/>
+  </g>
+  
+  <text x="118" y="79" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="60" letter-spacing="-1.2" fill="#FFFFFF">
+    <tspan font-weight="700">Medics</tspan><tspan font-weight="300">Online</tspan>
+  </text>
+</svg>

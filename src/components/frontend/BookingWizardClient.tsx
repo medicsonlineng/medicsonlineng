@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { EnrichedClinic, EnrichedDoctor, EnrichedService } from "@/lib/frontend-data";
@@ -35,7 +36,7 @@ export function BookingWizardClient({
   initialDoctorId?: number;
 }) {
   const router = useRouter();
-  const { formatCurrency } = useApp();
+  const { user, formatCurrency } = useApp();
 
   const steps = ["Choose Clinic", "Choose Doctor", "Choose Date & Time", "Review & Pay"];
   const [step, setStep] = useState<number>(initialClinicId ? (initialDoctorId ? 2 : 1) : 0);
@@ -71,9 +72,17 @@ export function BookingWizardClient({
   const [pricing, setPricing] = useState<PricingState | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const filteredDoctors = selectedClinic
+  const clinicMatchedDoctors = selectedClinic
     ? doctors.filter((d) => d.clinic_ids.length === 0 || d.clinic_ids.includes(selectedClinic.id))
     : doctors;
+  const filteredDoctors = clinicMatchedDoctors.length > 0 ? clinicMatchedDoctors : doctors;
+
+  // Keep a valid doctor selected whenever clinic changes
+  useEffect(() => {
+    if (filteredDoctors.length > 0 && (!selectedDoctor || !filteredDoctors.some((d) => d.id === selectedDoctor.id))) {
+      setSelectedDoctor(filteredDoctors[0]);
+    }
+  }, [selectedClinic?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadOtherPatients = useCallback(async () => {
     const res = await fetch("/api/frontend/patient?section=other_patients");
@@ -151,9 +160,24 @@ export function BookingWizardClient({
     }
   };
 
+  const loginRedirectUrl = `/login?redirect=${encodeURIComponent(
+    `/booking/${service.id}?clinic_id=${selectedClinic?.id || ""}&doctor_id=${selectedDoctor?.doctor_id || ""}`
+  )}`;
+
   const handleConfirmBooking = async () => {
+    if (!user) {
+      toast.info("Please sign in to complete your appointment booking.");
+      router.push(loginRedirectUrl);
+      return;
+    }
     if (!selectedClinic || !selectedDoctor || !selectedSlot) {
       toast.error("Please select clinic, doctor, and an available time slot.");
+      return;
+    }
+    if (paymentMethod.toLowerCase() === "wallet" && pricing && pricing.wallet_balance < payableNow) {
+      toast.error(
+        `Insufficient wallet balance (${formatCurrency(pricing.wallet_balance)}). Please choose Paystack, Flutterwave, Cash, or top up your wallet.`
+      );
       return;
     }
     setSubmitting(true);
@@ -488,6 +512,16 @@ export function BookingWizardClient({
             {step === 3 && (
               <div>
                 <h5 className="fw-semibold mb-3">Choose Payment Method</h5>
+                {!user && (
+                  <div className="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                    <span className="font-size-14">
+                      <i className="ph ph-info me-1" /> Sign in to your MedicsOnline account to confirm and pay for this booking.
+                    </span>
+                    <Link href={loginRedirectUrl} className="btn btn-sm btn-primary">
+                      Sign In Now
+                    </Link>
+                  </div>
+                )}
                 <div className="section-bg rounded p-3 d-flex flex-column gap-2">
                   {(pricing?.payment_methods || ["cash", "Wallet", "Stripe", "Paystack", "Flutterwave"]).map(
                     (method) => (

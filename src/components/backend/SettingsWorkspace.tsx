@@ -215,7 +215,7 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
             <KiviCrudModule
               resource="currencies"
               title="Currencies"
-              subtitle="Manage multi-currency formatting & primary billing currency (USD, NGN, EUR, GBP)"
+              subtitle="Manage multi-currency formatting & primary billing currency (NGN prioritized, USD, EUR, GBP)"
               columns={[
                 { key: "id", label: "ID" },
                 { key: "currency_name", label: "Currency" },
@@ -234,9 +234,9 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                   defaultValue: "left",
                   col: "col-md-6",
                   options: [
-                    { value: "left", label: "Left ($100)" },
-                    { value: "right", label: "Right (100$)" },
-                    { value: "left_with_space", label: "Left with Space ($ 100)" },
+                    { value: "left", label: "Left (₦100)" },
+                    { value: "right", label: "Right (100₦)" },
+                    { value: "left_with_space", label: "Left with Space (₦ 100)" },
                   ],
                 },
                 { name: "no_of_decimal", label: "Decimals", type: "number", defaultValue: 2, col: "col-md-6" },

@@ -14,7 +14,7 @@ export function ReportView({
   showDateFilter?: boolean;
 }) {
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
-  const [currency, setCurrency] = useState("$");
+  const [currency, setCurrency] = useState("₦");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [loading, setLoading] = useState(true);
@@ -29,7 +29,7 @@ export function ReportView({
       const d = await res.json();
       if (d.status) {
         setRows(d.data || []);
-        setCurrency(d.currency?.symbol || "$");
+        setCurrency(d.currency?.symbol || d.currency?.currency_symbol || "₦");
       }
     } finally {
       setLoading(false);

@@ -360,23 +360,29 @@ async function main() {
   });
   await syncSequence("plugins", 1);
 
-  // Add Nigerian Naira (NGN) alongside USD so admin can switch anytime in Settings -> Currency
-  const curCount = await Currency.countDocuments();
-  await Currency.collection.insertOne({
-    id: curCount + 1,
-    currency_name: "Nigerian Naira",
-    currency_symbol: "₦",
-    currency_code: "NGN",
-    is_primary: 0,
-    currency_position: "left",
-    no_of_decimal: 2,
-    thousand_separator: ",",
-    decimal_separator: ".",
-    created_at: now,
-    updated_at: now,
-    deleted_at: null,
-  });
-  await syncSequence("currencies", curCount + 1);
+  // Prioritize Nigerian Naira (NGN / ₦) as default primary currency (USD kept available in Settings -> Currency)
+  await Currency.updateMany({}, { $set: { is_primary: 0 } });
+  const existingNgn = await Currency.findOne({ currency_code: "NGN" });
+  if (existingNgn) {
+    await Currency.updateOne({ _id: existingNgn._id }, { $set: { is_primary: 1, currency_symbol: "₦", updated_at: now } });
+  } else {
+    const curCount = await Currency.countDocuments();
+    await Currency.collection.insertOne({
+      id: curCount + 1,
+      currency_name: "Nigerian Naira",
+      currency_symbol: "₦",
+      currency_code: "NGN",
+      is_primary: 1,
+      currency_position: "left",
+      no_of_decimal: 2,
+      thousand_separator: ",",
+      decimal_separator: ".",
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+    });
+    await syncSequence("currencies", curCount + 1);
+  }
 
   if (isDemo) {
     // Seed Bed Types & Bed Master so Bed Management & Live Bed Status work immediately
@@ -391,11 +397,11 @@ async function main() {
       await syncSequence("bed_type", 4);
 
       await BedMaster.collection.insertMany([
-        { id: 1, bed: "GW-101", bed_type_id: 1, charges: 120, capacity: 1, description: "Window bed, Ward A", status: 1, is_under_maintenance: 0, clinic_id: 1, clinic_admin_id: 3, created_at: now, updated_at: now, deleted_at: null },
-        { id: 2, bed: "GW-102", bed_type_id: 1, charges: 120, capacity: 1, description: "Standard bed, Ward A", status: 1, is_under_maintenance: 0, clinic_id: 1, clinic_admin_id: 3, created_at: now, updated_at: now, deleted_at: null },
-        { id: 3, bed: "ICU-201", bed_type_id: 2, charges: 450, capacity: 1, description: "Ventilator equipped ICU bay", status: 1, is_under_maintenance: 0, clinic_id: 1, clinic_admin_id: 3, created_at: now, updated_at: now, deleted_at: null },
-        { id: 4, bed: "PS-301", bed_type_id: 3, charges: 280, capacity: 1, description: "Executive private suite", status: 1, is_under_maintenance: 0, clinic_id: 1, clinic_admin_id: 3, created_at: now, updated_at: now, deleted_at: null },
-        { id: 5, bed: "MAT-401", bed_type_id: 4, charges: 220, capacity: 1, description: "Maternity care room", status: 1, is_under_maintenance: 1, clinic_id: 1, clinic_admin_id: 3, created_at: now, updated_at: now, deleted_at: null },
+        { id: 1, bed: "GW-101", bed_type_id: 1, charges: 25000, capacity: 1, description: "Window bed, Ward A", status: 1, is_under_maintenance: 0, clinic_id: 1, clinic_admin_id: 3, created_at: now, updated_at: now, deleted_at: null },
+        { id: 2, bed: "GW-102", bed_type_id: 1, charges: 25000, capacity: 1, description: "Standard bed, Ward A", status: 1, is_under_maintenance: 0, clinic_id: 1, clinic_admin_id: 3, created_at: now, updated_at: now, deleted_at: null },
+        { id: 3, bed: "ICU-201", bed_type_id: 2, charges: 180000, capacity: 1, description: "Ventilator equipped ICU bay", status: 1, is_under_maintenance: 0, clinic_id: 1, clinic_admin_id: 3, created_at: now, updated_at: now, deleted_at: null },
+        { id: 4, bed: "PS-301", bed_type_id: 3, charges: 75000, capacity: 1, description: "Executive private suite", status: 1, is_under_maintenance: 0, clinic_id: 1, clinic_admin_id: 3, created_at: now, updated_at: now, deleted_at: null },
+        { id: 5, bed: "MAT-401", bed_type_id: 4, charges: 45000, capacity: 1, description: "Maternity care room", status: 1, is_under_maintenance: 1, clinic_id: 1, clinic_admin_id: 3, created_at: now, updated_at: now, deleted_at: null },
       ]);
       await syncSequence("bed_master", 5);
     }
@@ -433,18 +439,18 @@ async function main() {
       await syncSequence("supplier_types", 2);
 
       await Supplier.collection.insertMany([
-        { id: 1, first_name: "MedSupply", last_name: "Global", email: "orders@medsupply.com", contact_number: "+1-800-555-0199", supplier_type_id: 1, payment_terms: "Net 30", pharma_id: 5, status: 1, created_at: now, updated_at: now, deleted_at: null },
-        { id: 2, first_name: "HealthDirect", last_name: "Distributors", email: "supply@healthdirect.com", contact_number: "+1-800-555-0144", supplier_type_id: 2, payment_terms: "Net 15", pharma_id: 5, status: 1, created_at: now, updated_at: now, deleted_at: null },
+        { id: 1, first_name: "Fidson", last_name: "MedSupply NG", email: "orders@fidsonmed.medicsonline.ng", contact_number: "+234 809 111 4000", supplier_type_id: 1, payment_terms: "Net 30", pharma_id: 5, status: 1, created_at: now, updated_at: now, deleted_at: null },
+        { id: 2, first_name: "Emzor", last_name: "Pharma Direct", email: "supply@emzordirect.medicsonline.ng", contact_number: "+234 803 222 5000", supplier_type_id: 2, payment_terms: "Net 15", pharma_id: 5, status: 1, created_at: now, updated_at: now, deleted_at: null },
       ]);
       await syncSequence("suppliers", 2);
 
       const futureDate = "2028-12-31";
       const soonDate = "2026-01-01";
       await Medicine.collection.insertMany([
-        { id: 1, name: "Amoxicillin 500mg", dosage: "500mg", category_id: 1, form_id: 2, manufacturer_id: 3, supplier_id: 1, pharma_id: 5, clinic_id: 1, batch_no: "AMX-2026-01", expiry_date: futureDate, quntity: 250, re_order_level: 30, purchase_price: 8, selling_price: 15, is_inclusive_tax: 0, note: "Take after meals", status: 1, created_at: now, updated_at: now, deleted_at: null },
-        { id: 2, name: "Paracetamol 500mg", dosage: "500mg", category_id: 2, form_id: 1, manufacturer_id: 3, supplier_id: 1, pharma_id: 5, clinic_id: 1, batch_no: "PCM-2026-04", expiry_date: futureDate, quntity: 500, re_order_level: 50, purchase_price: 3, selling_price: 8, is_inclusive_tax: 0, note: "Fever & pain relief", status: 1, created_at: now, updated_at: now, deleted_at: null },
-        { id: 3, name: "Atorvastatin 20mg", dosage: "20mg", category_id: 3, form_id: 1, manufacturer_id: 1, supplier_id: 2, pharma_id: 5, clinic_id: 1, batch_no: "ATR-2026-09", expiry_date: futureDate, quntity: 18, re_order_level: 25, purchase_price: 14, selling_price: 28, is_inclusive_tax: 0, note: "Low stock sample", status: 1, created_at: now, updated_at: now, deleted_at: null },
-        { id: 4, name: "Vitamin D3 Syrup", dosage: "100ml", category_id: 4, form_id: 3, manufacturer_id: 2, supplier_id: 2, pharma_id: 5, clinic_id: 1, batch_no: "VTD-2025-02", expiry_date: soonDate, quntity: 12, re_order_level: 10, purchase_price: 6, selling_price: 12, is_inclusive_tax: 0, note: "Expired sample batch", status: 1, created_at: now, updated_at: now, deleted_at: null },
+        { id: 1, name: "Amoxicillin 500mg", dosage: "500mg", category_id: 1, form_id: 2, manufacturer_id: 3, supplier_id: 1, pharma_id: 5, clinic_id: 1, batch_no: "AMX-2026-01", expiry_date: futureDate, quntity: 250, re_order_level: 30, purchase_price: 2200, selling_price: 3500, is_inclusive_tax: 0, note: "Take after meals", status: 1, created_at: now, updated_at: now, deleted_at: null },
+        { id: 2, name: "Paracetamol 500mg", dosage: "500mg", category_id: 2, form_id: 1, manufacturer_id: 3, supplier_id: 1, pharma_id: 5, clinic_id: 1, batch_no: "PCM-2026-04", expiry_date: futureDate, quntity: 500, re_order_level: 50, purchase_price: 650, selling_price: 1200, is_inclusive_tax: 0, note: "Fever & pain relief", status: 1, created_at: now, updated_at: now, deleted_at: null },
+        { id: 3, name: "Atorvastatin 20mg", dosage: "20mg", category_id: 3, form_id: 1, manufacturer_id: 1, supplier_id: 2, pharma_id: 5, clinic_id: 1, batch_no: "ATR-2026-09", expiry_date: futureDate, quntity: 18, re_order_level: 25, purchase_price: 5800, selling_price: 8500, is_inclusive_tax: 0, note: "Low stock sample", status: 1, created_at: now, updated_at: now, deleted_at: null },
+        { id: 4, name: "Vitamin D3 Syrup", dosage: "100ml", category_id: 4, form_id: 3, manufacturer_id: 2, supplier_id: 2, pharma_id: 5, clinic_id: 1, batch_no: "VTD-2025-02", expiry_date: soonDate, quntity: 12, re_order_level: 10, purchase_price: 3400, selling_price: 5200, is_inclusive_tax: 0, note: "Expired sample batch", status: 1, created_at: now, updated_at: now, deleted_at: null },
       ]);
       await syncSequence("medicines", 4);
     }

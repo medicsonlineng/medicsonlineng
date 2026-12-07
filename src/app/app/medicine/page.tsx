@@ -4,8 +4,10 @@ import React from "react";
 import { toast } from "sonner";
 import Swal from "sweetalert2";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+import { useApp } from "@/components/providers/AppProvider";
 
 export default function MedicinesPage() {
+  const { formatCurrency } = useApp();
   return (
     <KiviCrudModule
       resource="medicines"
@@ -29,8 +31,8 @@ export default function MedicinesPage() {
             );
           },
         },
-        { key: "purchase_price", label: "Purchase", render: (r) => `$${Number(r.purchase_price || 0).toFixed(2)}` },
-        { key: "selling_price", label: "Selling", render: (r) => `$${Number(r.selling_price || 0).toFixed(2)}` },
+        { key: "purchase_price", label: "Purchase", render: (r) => formatCurrency(Number(r.purchase_price || 0)) },
+        { key: "selling_price", label: "Selling", render: (r) => formatCurrency(Number(r.selling_price || 0)) },
         { key: "expiry_date", label: "Expiry" },
       ]}
       fields={[

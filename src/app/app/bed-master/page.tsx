@@ -3,8 +3,10 @@
 import React from "react";
 import { toast } from "sonner";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+import { useApp } from "@/components/providers/AppProvider";
 
 export default function BedMasterPage() {
+  const { formatCurrency } = useApp();
   return (
     <KiviCrudModule
       resource="bed-master"
@@ -15,7 +17,7 @@ export default function BedMasterPage() {
         { key: "bed", label: "Bed Name / Code" },
         { key: "bed_type_id", label: "Type ID" },
         { key: "clinic_id", label: "Clinic ID" },
-        { key: "charges", label: "Daily Charge", render: (r) => `$${Number(r.charges || 0).toFixed(2)}` },
+        { key: "charges", label: "Daily Charge", render: (r) => formatCurrency(Number(r.charges || 0)) },
         { key: "capacity", label: "Capacity" },
         {
           key: "is_under_maintenance",

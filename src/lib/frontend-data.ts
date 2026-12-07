@@ -432,7 +432,10 @@ export async function getHomeLandingData() {
   }));
 
   const rUserIds = ratingsRaw.map((r) => Number(r.user_id)).filter(Boolean);
-  const rUsers = await User.find({ id: { $in: rUserIds } }).lean<Array<Record<string, unknown>>>();
+  const [rUsers, rUserMedia] = await Promise.all([
+    User.find({ id: { $in: rUserIds } }).lean<Array<Record<string, unknown>>>(),
+    getMediaMap("User", rUserIds),
+  ]);
   const rUserMap = new Map(rUsers.map((u) => [Number(u.id), `${u.first_name || ""} ${u.last_name || ""}`.trim()]));
 
   const ratings = ratingsRaw.map((r) => ({
@@ -441,6 +444,7 @@ export async function getHomeLandingData() {
     review_msg: String(r.review_msg || ""),
     rating: Number(r.rating || 5),
     user_name: rUserMap.get(Number(r.user_id)) || "Verified Patient",
+    user_image: rUserMedia.get(Number(r.user_id)) || "/img/avatar/avatar.webp",
     created_at: r.created_at ? String(r.created_at) : "",
   }));
 

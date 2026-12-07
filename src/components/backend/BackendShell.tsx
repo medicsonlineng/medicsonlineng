@@ -422,21 +422,20 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className={`backend-wrapper ${sidebarMini ? "sidebar-mini" : ""}`}>
+      {/* Mobile Sidebar Backdrop */}
+      {mobileSidebar && (
+        <div
+          className="d-xl-none react-offcanvas-backdrop"
+          style={{ zIndex: 1025 }}
+          onClick={() => setMobileSidebar(false)}
+        />
+      )}
+
       {/* Hope UI Left Sidebar */}
       <aside
-        className={`sidebar sidebar-default sidebar-base navs-rounded-all ${
+        className={`sidebar sidebar-default sidebar-base navs-rounded-all kivi-backend-sidebar ${
           sidebarMini ? "sidebar-mini" : ""
         } ${mobileSidebar ? "sidebar-open" : ""}`}
-        style={{
-          position: "fixed",
-          top: 0,
-          bottom: 0,
-          left: 0,
-          width: sidebarMini ? 78 : 256,
-          zIndex: 1030,
-          overflowY: "auto",
-          transition: "width 0.2s ease",
-        }}
       >
         <div className="sidebar-header d-flex align-items-center justify-content-between px-3 py-3 border-bottom">
           <Link href={dashboardHref} className="navbar-brand d-flex align-items-center gap-2 m-0">
@@ -514,6 +513,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                               <li key={ch.href} className="nav-item mb-1">
                                 <Link
                                   href={ch.href}
+                                  onClick={() => setMobileSidebar(false)}
                                   className={`nav-link d-flex align-items-center gap-2 px-3 py-1 rounded ${
                                     active ? "active bg-primary text-white" : ""
                                   }`}
@@ -539,6 +539,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                   <li key={item.key} className={`nav-item mb-1 ${item.blurred ? "blurred-menu" : ""}`}>
                     <Link
                       href={item.href || "#"}
+                      onClick={() => setMobileSidebar(false)}
                       title={item.blurred ? "Pharma plugin deactivated" : item.title}
                       className={`nav-link d-flex align-items-center gap-2 px-3 py-2 rounded ${
                         active ? "active bg-primary text-white" : ""
@@ -555,18 +556,9 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Main Content Area */}
-      <div
-        className="main-content"
-        style={{
-          marginLeft: sidebarMini ? 78 : 256,
-          minHeight: "100vh",
-          display: "flex",
-          flexDirection: "column",
-          transition: "margin-left 0.2s ease",
-        }}
-      >
+      <div className={`main-content kivi-backend-main ${sidebarMini ? "is-mini" : ""}`}>
         {/* Top Hope UI Navbar */}
-        <nav className="nav navbar navbar-expand-lg navbar-light iq-navbar border-bottom px-4 py-2 sticky-top bg-body">
+        <nav className="nav navbar navbar-expand-lg iq-navbar border-bottom px-3 px-md-4 py-2 sticky-top bg-body">
           <div className="container-fluid p-0 d-flex align-items-center justify-content-between gap-3">
             <div className="d-flex align-items-center gap-3">
               <button
@@ -639,7 +631,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                   <span className="d-none d-md-inline">{locale.toUpperCase()}</span>
                 </button>
                 {showLangMenu && (
-                  <div className="dropdown-menu dropdown-menu-end show mt-1">
+                  <div className="dropdown-menu dropdown-menu-end shadow show kivi-header-dropdown">
                     {(Object.keys(AVAILABLE_LOCALES) as LocaleCode[]).map((loc) => (
                       <button
                         key={loc}
@@ -678,22 +670,35 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                   <div className="d-none d-md-block text-start lh-1">
                     <div className="small fw-semibold">{user?.full_name || "Staff"}</div>
                     <small className="text-muted text-capitalize" style={{ fontSize: 11 }}>
-                      {user?.roles[0] || user?.user_type || ""}
+                      {user?.roles?.[0] || user?.user_type || ""}
                     </small>
                   </div>
                 </button>
                 {showProfileMenu && (
-                  <div className="dropdown-menu dropdown-menu-end show mt-1">
-                    <Link href="/app/my-profile" onClick={() => setShowProfileMenu(false)} className="dropdown-item">
+                  <div className="dropdown-menu dropdown-menu-end shadow-lg show kivi-header-dropdown kivi-staff-dropdown p-2">
+                    <div className="bg-primary-subtle rounded p-2 mb-2 d-flex align-items-center gap-2">
+                      <img
+                        src={user?.profile_image || "/img/avatar/avatar.webp"}
+                        width={36}
+                        height={36}
+                        className="rounded-circle object-fit-cover flex-shrink-0"
+                        alt={user?.full_name || "Staff"}
+                      />
+                      <div className="min-w-0">
+                        <div className="fw-semibold small text-primary text-truncate">{user?.full_name || "Staff"}</div>
+                        <div className="text-muted text-truncate" style={{ fontSize: 11 }}>{user?.email || ""}</div>
+                      </div>
+                    </div>
+                    <Link href="/app/my-profile" onClick={() => setShowProfileMenu(false)} className="dropdown-item rounded">
                       <i className="ph ph-user me-2" /> My Profile
                     </Link>
                     {(isAdmin || isVendor || isDoctor) && (
-                      <Link href="/app/settings" onClick={() => setShowProfileMenu(false)} className="dropdown-item">
+                      <Link href="/app/settings" onClick={() => setShowProfileMenu(false)} className="dropdown-item rounded">
                         <i className="ph ph-gear-six me-2" /> Settings
                       </Link>
                     )}
                     <div className="dropdown-divider" />
-                    <button type="button" onClick={handleLogout} className="dropdown-item text-danger">
+                    <button type="button" onClick={handleLogout} className="dropdown-item rounded text-danger">
                       <i className="ph ph-sign-out me-2" /> Logout
                     </button>
                   </div>
@@ -714,6 +719,17 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
           </div>
         </footer>
       </div>
+
+      {/* Click-outside catcher for backend header dropdowns */}
+      {(showLangMenu || showProfileMenu) && (
+        <div
+          onClick={() => {
+            setShowLangMenu(false);
+            setShowProfileMenu(false);
+          }}
+          style={{ position: "fixed", inset: 0, zIndex: 1065 }}
+        />
+      )}
 
       {/* Global "+ Appointment" Slide-Over Booking Drawer */}
       <GlobalBookingOffcanvas

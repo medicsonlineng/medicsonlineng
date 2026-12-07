@@ -6,7 +6,7 @@ import Link from "next/link";
 export default function PharmaBillingRecordsPage() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [rows, setRows] = useState<any[]>([]);
-  const [currency, setCurrency] = useState("$");
+  const [currency, setCurrency] = useState("₦");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -15,7 +15,7 @@ export default function PharmaBillingRecordsPage() {
       .then((d) => {
         if (d.status) {
           setRows(d.data || []);
-          setCurrency(d.currency?.symbol || "$");
+          setCurrency(d.currency?.symbol || d.currency?.currency_symbol || "₦");
         }
       })
       .finally(() => setLoading(false));

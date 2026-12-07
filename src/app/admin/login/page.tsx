@@ -9,7 +9,7 @@ import { useApp } from "@/components/providers/AppProvider";
 function AdminLoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { branding, flags, refreshAuth } = useApp();
+  const { branding, flags, theme, refreshAuth } = useApp();
 
   const [email, setEmail] = useState(flags.dummyCredentials ? "admin@kivicare.com" : "");
   const [password, setPassword] = useState(flags.dummyCredentials ? "12345678" : "");
@@ -68,7 +68,7 @@ function AdminLoginForm() {
               <div className="card-body p-4 p-sm-5">
                 <div className="text-center mb-4">
                   <Link href="/">
-                    <img src={branding.logo} height={46} alt={branding.app_name} />
+                    <img src={theme === "dark" ? branding.dark_logo : branding.logo} height={46} alt={branding.app_name} />
                   </Link>
                   <h5 className="mt-3 mb-1 fw-semibold">Staff &amp; Admin Portal</h5>
                   <p className="text-muted small mb-0">Sign in to manage {branding.app_name}</p>
