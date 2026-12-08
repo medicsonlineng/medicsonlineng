@@ -8,6 +8,15 @@ import { useApp } from "@/components/providers/AppProvider";
 
 type TxFilter = "all" | "credit" | "debit";
 
+interface ApprovedGateway {
+  id: string;
+  key: string;
+  label: string;
+  description: string;
+  icon: string;
+  configured: boolean;
+}
+
 const ACTIVITY_LABELS: Record<string, string> = {
   paid_for_appointment: "Paid for Appointment",
   wallet_deduction: "Wallet Deduction",
@@ -20,11 +29,12 @@ export default function PatientWalletHistoryPage() {
   const { formatCurrency, refreshAuth } = useApp();
   const [balance, setBalance] = useState(0);
   const [history, setHistory] = useState<Array<Record<string, unknown>>>([]);
+  const [approvedMethods, setApprovedMethods] = useState<ApprovedGateway[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<TxFilter>("all");
   const [showTopupModal, setShowTopupModal] = useState(false);
   const [topupAmount, setTopupAmount] = useState("10000");
-  const [topupMethod, setTopupMethod] = useState("Paystack");
+  const [topupMethod, setTopupMethod] = useState("");
   const [toppingUp, setToppingUp] = useState(false);
 
   const loadWallet = useCallback(async (silent = false) => {
@@ -34,6 +44,12 @@ export default function PatientWalletHistoryPage() {
       const d = await r.json();
       setBalance(Number(d.balance || 0));
       setHistory(d.data || []);
+      const methods: ApprovedGateway[] = Array.isArray(d.payment_methods) ? d.payment_methods : [];
+      setApprovedMethods(methods);
+      setTopupMethod((prev) => {
+        if (prev && methods.some((m) => m.id === prev)) return prev;
+        return methods[0]?.id || "";
+      });
     } finally {
       if (!silent) setLoading(false);
     }
@@ -41,13 +57,33 @@ export default function PatientWalletHistoryPage() {
 
   useEffect(() => {
     loadWallet();
-  }, [loadWallet]);
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const status = sp.get("payment");
+      const reason = sp.get("reason");
+      if (status === "success") {
+        toast.success("Wallet funded successfully! Payment verified.");
+        refreshAuth();
+        window.history.replaceState({}, "", "/wallet-history");
+      } else if (status === "failed") {
+        toast.error(reason || "Wallet funding payment verification failed.");
+        window.history.replaceState({}, "", "/wallet-history");
+      } else if (status === "cancelled") {
+        toast.info("Wallet funding was cancelled.");
+        window.history.replaceState({}, "", "/wallet-history");
+      }
+    }
+  }, [loadWallet, refreshAuth]);
 
   const handleTopup = async (e: React.FormEvent) => {
     e.preventDefault();
     const amt = Number(topupAmount || 0);
     if (!Number.isFinite(amt) || amt < 100) {
       toast.error("Please enter at least ₦100 to top up your wallet.");
+      return;
+    }
+    if (!topupMethod) {
+      toast.error("Please select an admin-approved payment gateway.");
       return;
     }
     setToppingUp(true);
@@ -59,15 +95,14 @@ export default function PatientWalletHistoryPage() {
       });
       const d = await res.json();
       if (!d.status) {
-        toast.error(d.message || "Top-up failed.");
+        toast.error(d.message || "Could not start payment gateway checkout.");
         return;
       }
-      toast.success(d.message || "Wallet funded!");
-      if (d.balance !== undefined) {
-        setBalance(Number(d.balance));
+      if (d.payment?.redirectUrl) {
+        window.location.href = d.payment.redirectUrl;
+        return;
       }
-      setShowTopupModal(false);
-      await Promise.all([loadWallet(true), refreshAuth()]);
+      toast.error("Real-time checkout redirect URL not returned by gateway.");
     } finally {
       setToppingUp(false);
     }
@@ -246,24 +281,58 @@ export default function PatientWalletHistoryPage() {
                       />
                     </div>
                     <div>
-                      <label className="form-label fw-semibold font-size-14">Funding Source</label>
-                      <select
-                        className="form-select"
-                        value={topupMethod}
-                        onChange={(e) => setTopupMethod(e.target.value)}
-                      >
-                        <option value="Paystack">Paystack (Card / Bank Transfer / USSD)</option>
-                        <option value="Flutterwave">Flutterwave</option>
-                        <option value="Stripe">Stripe Card</option>
-                      </select>
+                      <label className="form-label fw-semibold font-size-14 mb-2">
+                        Approved Payment Gateways
+                      </label>
+                      {approvedMethods.length === 0 ? (
+                        <div className="alert alert-warning font-size-13 mb-0">
+                          No online payment gateways are currently enabled by the administrator.
+                        </div>
+                      ) : (
+                        <div className="d-flex flex-column gap-2">
+                          {approvedMethods.map((gw) => (
+                            <label
+                              key={gw.id}
+                              className={`d-flex align-items-center justify-content-between p-3 rounded border cursor-pointer ${
+                                topupMethod === gw.id ? "border-primary border-2 bg-primary-subtle bg-opacity-25" : "bg-body"
+                              }`}
+                            >
+                              <span className="d-flex align-items-center gap-3">
+                                <img
+                                  src={gw.icon}
+                                  width={26}
+                                  height={26}
+                                  alt={gw.label}
+                                  className="flex-shrink-0"
+                                />
+                                <span>
+                                  <span className="d-block fw-semibold font-size-14">{gw.label}</span>
+                                  <small className="text-muted">{gw.description}</small>
+                                </span>
+                              </span>
+                              <input
+                                type="radio"
+                                className="form-check-input ms-2"
+                                name="wallet_topup_gateway"
+                                checked={topupMethod === gw.id}
+                                onChange={() => setTopupMethod(gw.id)}
+                              />
+                            </label>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="modal-footer border-top">
                     <button type="button" className="btn btn-light" onClick={() => setShowTopupModal(false)}>
                       Cancel
                     </button>
-                    <button type="submit" disabled={toppingUp} className="btn btn-secondary px-4">
-                      {toppingUp ? "Processing..." : `Add ${formatCurrency(Number(topupAmount || 0))}`}
+                    <button
+                      type="submit"
+                      disabled={toppingUp || approvedMethods.length === 0 || !topupMethod}
+                      className="btn btn-secondary px-4"
+                    >
+                      {toppingUp ? "Connecting Gateway..." : `Pay ${formatCurrency(Number(topupAmount || 0))}`}
                     </button>
                   </div>
                 </form>

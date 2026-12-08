@@ -8,7 +8,7 @@ import {
 } from "@/lib/rbac";
 import { getMediaMap } from "@/lib/media";
 import { resolvePublicAssetUrl } from "@/lib/r2";
-import { calculateExclusiveTaxes, recordPharmaEncounterCommissions } from "@/lib/pricing";
+import { calculateExclusiveTaxes, calculateMedicineLineTotals, recordPharmaEncounterCommissions } from "@/lib/pricing";
 import { getPrimaryCurrency } from "@/lib/settings";
 import {
   PatientEncounter,
@@ -236,7 +236,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ status: false, message: "Insufficient stock." }, { status: 422 });
     }
 
-    const price = Number(med.selling_price || 0);
+    const medLine = await calculateMedicineLineTotals(
+      Number(med.selling_price || 0),
+      qty,
+      Number(med.is_inclusive_tax || 0) === 1
+    );
     await Medicine.updateOne({ id: medId }, { $inc: { quntity: -qty } });
     await createWithAutoId(StockLog, "stock_logs", {
       medicine_id: medId,
@@ -253,11 +257,32 @@ export async function POST(request: NextRequest) {
       frequency: String(body.frequency || "1-0-1"),
       duration: String(body.duration || "5"),
       quantity: qty,
-      medicine_price: price,
-      total_amount: Math.round(price * qty * 100) / 100,
+      medicine_price: medLine.unitPrice,
+      inclusive_tax_amount: medLine.inclusiveTaxAmount,
+      inclusive_tax: medLine.inclusiveTaxJson,
+      total_amount: medLine.totalAmount,
       instruction: String(body.instruction || "Dispensed by pharmacy"),
       created_by: session.id,
     });
+
+    const allItems = await EncounterPrescription.find({ encounter_id: encounterId, deleted_at: null }).lean<Array<Record<string, unknown>>>();
+    const rxSub = allItems.reduce((s, i) => s + Number(i.total_amount || 0), 0);
+    const rxExc = await calculateExclusiveTaxes(rxSub, "pharma");
+    const rxTotal = Math.round((rxSub + rxExc.total_exclusive_tax) * 100) / 100;
+    const existingRxBill = await EncounterPrescriptionBillingDetail.findOne({ encounter_id: encounterId }).lean<{ id: number }>();
+    if (existingRxBill) {
+      await EncounterPrescriptionBillingDetail.updateOne(
+        { id: existingRxBill.id },
+        {
+          $set: {
+            exclusive_tax: JSON.stringify(rxExc.taxes),
+            exclusive_tax_amount: rxExc.total_exclusive_tax,
+            total_amount: rxTotal,
+            updated_at: new Date(),
+          },
+        }
+      );
+    }
 
     return NextResponse.json({ status: true, message: "Extra medicine added & stock deducted." });
   }

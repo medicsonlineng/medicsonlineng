@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import type { EnrichedClinic, EnrichedService } from "@/lib/frontend-data";
 import { sortClinicsByDistance } from "@/lib/location";
 import { useApp } from "@/components/providers/AppProvider";
+import { getGatewayDisplayLabel, getGatewayIconUrl } from "@/lib/payment-gateways";
 
 function formatSlot12h(hhmm: string): string {
   const [hStr, mStr] = hhmm.split(":");
@@ -258,16 +259,13 @@ export function HomeBannerClient({
                           >
                             <span className="d-flex align-items-center gap-2">
                               <img
-                                src={`/dummy-images/payment_icons/${key}.svg`}
+                                src={getGatewayIconUrl(m)}
                                 width={22}
                                 height={22}
-                                alt={m}
-                                onError={(e) => {
-                                  (e.currentTarget as HTMLImageElement).style.display = "none";
-                                }}
+                                alt={getGatewayDisplayLabel(m)}
                               />
                               <span className="fw-semibold">
-                                {GATEWAY_LABELS[key] || m}
+                                {GATEWAY_LABELS[key] || getGatewayDisplayLabel(m)}
                                 {key === "wallet" && user && (
                                   <small className="text-success ms-2 fw-semibold">
                                     (Balance: {formatCurrency(walletBalance)})

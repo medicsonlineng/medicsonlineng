@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import { calculateServicePricing } from "@/lib/pricing";
 import { initiatePaymentGateway } from "@/lib/payments";
 import { provisionTelemedLink } from "@/lib/telemed";
+import { resolveRequestOrigin } from "@/lib/settings";
 import {
   Appointment,
   AppointmentTransaction,
@@ -143,7 +144,7 @@ export async function POST(request: NextRequest) {
       customerEmail: user.email,
       customerName: user.full_name,
       customerPhone: user.mobile || "",
-      origin: request.nextUrl.origin,
+      origin: resolveRequestOrigin(request),
     });
 
     if (!payment.status) {

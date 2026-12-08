@@ -1014,6 +1014,9 @@ export async function POST(
   try {
     const created = await createWithAutoId(cfg.model, cfg.table, payload);
     const newId = Number(created.id);
+    if (resource === "taxes") {
+      await syncAllInclusiveTaxServices();
+    }
 
     await applyPostCreateHooks({
       resource,
@@ -1130,6 +1133,9 @@ export async function PUT(
 
   try {
     await cfg.model.updateOne({ id }, { $set: updatePayload });
+    if (resource === "taxes") {
+      await syncAllInclusiveTaxServices();
+    }
     await applyPostUpdateHooks({
       resource,
       isUserType: cfg.isUserType,

@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { cache } from "react";
 import { connectDB } from "@/lib/db";
 import { Setting, Currency, FrontendSetting, Plugin } from "@/models";
+import { PAYMENT_GATEWAY_SPECS } from "@/lib/payment-gateways";
 import {
   type PrimaryCurrencyInfo,
   DEFAULT_NGN_CURRENCY,
@@ -249,28 +250,75 @@ export const getFrontendSettingsMap = cache(async (): Promise<Record<string, Rec
   return out;
 });
 
-export async function getEnabledPaymentMethods(includeCash = true): Promise<string[]> {
-  const map = await getSettingsMap();
-  const list: Array<[string, string]> = [
-    ["Stripe", "str_payment_method"],
-    ["Paystack", "paystack_payment_method"],
-    ["PayPal", "paypal_payment_method"],
-    ["Flutterwave", "flutterwave_payment_method"],
-    ["Airtel", "airtel_payment_method"],
-    ["PhonePay", "phonepay_payment_method"],
-    ["Midtrans", "midtrans_payment_method"],
-    ["Cinet", "cinet_payment_method"],
-    ["Sadad", "sadad_payment_method"],
-    ["Razor", "razor_payment_method"],
-  ];
+export interface ApprovedPaymentGateway {
+  id: string;
+  key: string;
+  label: string;
+  description: string;
+  icon: string;
+  isDigital: boolean;
+  configured: boolean;
+}
 
-  const enabled: string[] = includeCash ? ["cash", "Wallet"] : ["Wallet"];
-  for (const [label, key] of list) {
-    if (map[key] === "1") {
-      enabled.push(label);
+export async function getApprovedPaymentGateways(opts?: {
+  includeCash?: boolean;
+  includeWallet?: boolean;
+}): Promise<ApprovedPaymentGateway[]> {
+  const map = await getSettingsMap();
+  const includeCash = opts?.includeCash ?? true;
+  const includeWallet = opts?.includeWallet ?? true;
+
+  const out: ApprovedPaymentGateway[] = [];
+  for (const spec of PAYMENT_GATEWAY_SPECS) {
+    if (spec.id === "cash") {
+      if (!includeCash || map.cash === "0") continue;
+      out.push({
+        id: spec.id,
+        key: spec.toggleKey,
+        label: spec.label,
+        description: spec.description,
+        icon: spec.icon,
+        isDigital: false,
+        configured: true,
+      });
+      continue;
     }
+    if (spec.id === "Wallet") {
+      if (!includeWallet || map.wallet === "0") continue;
+      out.push({
+        id: spec.id,
+        key: spec.toggleKey,
+        label: spec.label,
+        description: spec.description,
+        icon: spec.icon,
+        isDigital: false,
+        configured: true,
+      });
+      continue;
+    }
+    if (map[spec.toggleKey] !== "1") continue;
+    const hasSettingCreds =
+      spec.requiredSettingKeys.length === 0 ||
+      spec.requiredSettingKeys.every((k) => Boolean(map[k] && map[k].trim()));
+    const hasEnvCreds =
+      Boolean(spec.requiredEnvKeys?.length) &&
+      spec.requiredEnvKeys!.every((ek) => Boolean(process.env[ek]?.trim()));
+    out.push({
+      id: spec.id,
+      key: spec.toggleKey,
+      label: spec.label,
+      description: spec.description,
+      icon: spec.icon,
+      isDigital: true,
+      configured: hasSettingCreds || hasEnvCreds,
+    });
   }
-  return enabled;
+  return out;
+}
+
+export async function getEnabledPaymentMethods(includeCash = true): Promise<string[]> {
+  const gateways = await getApprovedPaymentGateways({ includeCash, includeWallet: true });
+  return gateways.map((g) => g.id);
 }
 
 export function resolveRequestOrigin(request?: {

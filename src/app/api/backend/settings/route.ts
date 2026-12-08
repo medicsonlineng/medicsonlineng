@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { hasPermission, isSuperAdminRole } from "@/lib/rbac";
 import { getSettingsMap, upsertSettings, invalidateSettingsCache, BRAND_NAME } from "@/lib/settings";
+import { clearFrontendDataCache } from "@/lib/frontend-data";
 import { sendMailDetailed } from "@/lib/mail";
 import { logActivity } from "@/lib/notifications";
 import {
@@ -82,6 +83,7 @@ export async function POST(request: NextRequest) {
 
   if (action === "clear_cache") {
     invalidateSettingsCache();
+    clearFrontendDataCache();
     return NextResponse.json({ status: true, message: "Application & settings cache cleared." });
   }
 
@@ -188,6 +190,7 @@ export async function POST(request: NextRequest) {
   // Standard settings key-value save
   const pairs: Record<string, string | number | boolean> = body.settings || {};
   await upsertSettings(pairs, session.id);
+  clearFrontendDataCache();
   await logActivity({
     logName: "settings",
     event: "updated",

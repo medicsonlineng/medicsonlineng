@@ -5,6 +5,9 @@ import { assertRecordTenantAccess, hasResourcePermission, resolveTenantScope } f
 import { attachMediaFromBuffer, getMediaMap } from "@/lib/media";
 import {
   calculateExclusiveTaxes,
+  calculateInclusiveTax,
+  calculateMedicineLineTotals,
+  getActiveInclusiveServiceTaxes,
   recordAppointmentCommissions,
   recordPharmaEncounterCommissions,
 } from "@/lib/pricing";
@@ -548,6 +551,8 @@ export async function POST(
     let medicinePrice = 0;
     const quantity = Math.max(1, Number(body.quantity || 1));
     let totalAmount = 0;
+    let inclusiveTaxAmount = 0;
+    let inclusiveTaxJson = "[]";
 
     if (medicineId > 0) {
       const med = await Medicine.findOne({ id: medicineId, deleted_at: null }).lean<Record<string, unknown>>();
@@ -560,8 +565,15 @@ export async function POST(
         );
       }
       name = String(med.name);
-      medicinePrice = Number(med.selling_price || 0);
-      totalAmount = round2(medicinePrice * quantity);
+      const medLine = await calculateMedicineLineTotals(
+        Number(med.selling_price || 0),
+        quantity,
+        Number(med.is_inclusive_tax || 0) === 1
+      );
+      medicinePrice = medLine.unitPrice;
+      inclusiveTaxAmount = medLine.inclusiveTaxAmount;
+      inclusiveTaxJson = medLine.inclusiveTaxJson;
+      totalAmount = medLine.totalAmount;
 
       // Deduct stock + log StockLog
       await Medicine.updateOne({ id: medicineId }, { $inc: { quntity: -quantity }, $set: { updated_at: new Date() } });
@@ -585,6 +597,8 @@ export async function POST(
       duration: String(body.duration || "5"),
       quantity,
       medicine_price: medicinePrice,
+      inclusive_tax_amount: inclusiveTaxAmount,
+      inclusive_tax: inclusiveTaxJson,
       total_amount: totalAmount,
       instruction: String(body.instruction || ""),
       is_from_template: 0,
@@ -830,11 +844,25 @@ export async function POST(
     const itemName = String(body.item_name || svc?.name || "Clinical Service");
     const qty = Math.max(1, Number(body.quantity || 1));
     const unitPrice = Number(body.service_amount ?? svc?.charges ?? 0);
+
+    let unitInclusiveTax = 0;
+    let incTaxesData: Array<Record<string, unknown>> = [];
+    if (svc && Number(svc.is_inclusive_tax) === 1) {
+      let incRaw: unknown = svc.inclusive_tax;
+      if (!incRaw || (typeof incRaw === "string" && (incRaw === "[]" || incRaw.trim() === ""))) {
+        incRaw = await getActiveInclusiveServiceTaxes();
+      }
+      const inc = calculateInclusiveTax(unitPrice, incRaw);
+      unitInclusiveTax = inc.total_inclusive_tax;
+      incTaxesData = inc.taxes as unknown as Array<Record<string, unknown>>;
+    }
+    const inclusiveTaxTotal = round2(unitInclusiveTax * qty);
+    const amountWithInclusive = round2(unitPrice * qty + inclusiveTaxTotal);
+
     const discountVal = Number(body.discount_value || 0);
     const discountType = String(body.discount_type || "fixed");
-    const subtotal = unitPrice * qty;
-    const discAmt = discountType === "percentage" ? (subtotal * discountVal) / 100 : discountVal;
-    const lineTotal = Math.max(0, round2(subtotal - discAmt));
+    const discAmt = discountType === "percentage" ? round2((amountWithInclusive * discountVal) / 100) : round2(discountVal * qty);
+    const lineTotal = Math.max(0, round2(amountWithInclusive - discAmt));
 
     await createWithAutoId(BillingItem, "billing_item", {
       billing_id: Number(billing.id),
@@ -844,6 +872,8 @@ export async function POST(
       service_amount: unitPrice,
       discount_value: discountVal,
       discount_type: discountType,
+      inclusive_tax_amount: inclusiveTaxTotal,
+      inclusive_tax: JSON.stringify(incTaxesData),
       total_amount: lineTotal,
     });
 
@@ -920,6 +950,17 @@ export async function POST(
 
       await recordAppointmentCommissions({
         appointmentId: apptId,
+        doctorId: Number(encounter.doctor_id),
+        clinicId: Number(encounter.clinic_id),
+        finalTotalAmount: calc.grandTotal,
+        bedCharges: calc.bedCharges,
+        exclusiveTaxAmount: calc.exclusiveTax,
+        paymentStatus,
+      });
+    } else if (Number(billing.id)) {
+      // Walk-in clinical encounter without linked online booking
+      await recordAppointmentCommissions({
+        billingRecordId: Number(billing.id),
         doctorId: Number(encounter.doctor_id),
         clinicId: Number(encounter.clinic_id),
         finalTotalAmount: calc.grandTotal,

@@ -7,8 +7,25 @@ import { useApp } from "@/components/providers/AppProvider";
 export default function TaxPage() {
   const { formatCurrency } = useApp();
   return (
-    <KiviCrudModule
-      resource="taxes"
+    <div className="d-flex flex-column gap-3">
+      <div className="card border-0 shadow-sm bg-body-tertiary">
+        <div className="card-body py-3 px-4">
+          <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+            <h6 className="fw-bold mb-0">Tax Calculation Rules (Services vs Medicine / Pharma)</h6>
+            <span className="badge bg-primary-subtle text-primary">Auto-Synced at Checkout</span>
+          </div>
+          <div className="row g-3 small text-muted">
+            <div className="col-md-6">
+              <strong className="text-body">Inclusive Tax (Services &amp; Medicines):</strong> Added into a service&apos;s listed charge when <em>Inclusive Tax</em> is enabled on that service, or added to prescription medicine totals when enabled on a medicine. Calculated on the base price before service discounts.
+            </div>
+            <div className="col-md-6">
+              <strong className="text-body">Exclusive Tax (Checkout &amp; Billing):</strong> Applied on top of the discounted subtotal at checkout. <strong>Services</strong> exclusive taxes apply only to consultation/encounter bills; <strong>Medicine / Pharma</strong> exclusive taxes apply only to prescription billing. Taxes are never subject to vendor/doctor/admin commissions.
+            </div>
+          </div>
+        </div>
+      </div>
+      <KiviCrudModule
+        resource="taxes"
       title="Taxes"
       subtitle="Configure inclusive & exclusive service and medicine/pharma taxes"
       columns={[
@@ -87,6 +104,7 @@ export default function TaxPage() {
         },
         { name: "status", label: "Active", type: "checkbox", defaultValue: 1 },
       ]}
-    />
+      />
+    </div>
   );
 }

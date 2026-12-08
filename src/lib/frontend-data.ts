@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { connectDB } from "@/lib/db";
 import { getMediaMap } from "@/lib/media";
-import { calculateInclusiveTax } from "@/lib/pricing";
+import { calculateInclusiveTax, getActiveInclusiveServiceTaxes } from "@/lib/pricing";
 import { sortClinicsByDistance } from "@/lib/location";
 import { getFrontendSettingsMap, getSettingsMap, getEnabledPaymentMethods, getPrimaryCurrency } from "@/lib/settings";
 import {
@@ -201,11 +201,17 @@ export const getEnrichedServices = cache(async (opts?: {
   const ids = services.map((s) => Number(s.id));
   const catIds = Array.from(new Set(services.map((s) => Number(s.category_id)).filter(Boolean)));
 
-  const [mediaMap, cats, clinicMaps, docMaps] = await Promise.all([
+  const needsFallbackInclusive = services.some(
+    (s) =>
+      Number(s.is_inclusive_tax) === 1 &&
+      (!s.inclusive_tax || String(s.inclusive_tax).trim() === "" || String(s.inclusive_tax).trim() === "[]")
+  );
+  const [mediaMap, cats, clinicMaps, docMaps, fallbackInclusiveTaxes] = await Promise.all([
     getMediaMap("ClinicsService", ids, "file_url"),
     catIds.length ? ClinicsCategory.find({ id: { $in: catIds } }).select("id name").lean<Array<{ id: number; name: string }>>() : [],
     ClinicServiceMapping.find({ service_id: { $in: ids } }).select("service_id clinic_id").lean<Array<{ service_id: number; clinic_id: number }>>(),
     DoctorServiceMapping.find({ service_id: { $in: ids } }).select("service_id doctor_id").lean<Array<{ service_id: number; doctor_id: number }>>(),
+    needsFallbackInclusive ? getActiveInclusiveServiceTaxes() : Promise.resolve([]),
   ]);
 
   const catMap = new Map(cats.map((c) => [Number(c.id), c.name]));
@@ -227,8 +233,14 @@ export const getEnrichedServices = cache(async (opts?: {
   return services.map((s) => {
     const id = Number(s.id);
     const charges = Number(s.charges || 0);
+    const hasExplicitInc =
+      s.inclusive_tax !== undefined &&
+      s.inclusive_tax !== null &&
+      String(s.inclusive_tax).trim() !== "" &&
+      String(s.inclusive_tax).trim() !== "[]";
+    const incSource = hasExplicitInc ? s.inclusive_tax : fallbackInclusiveTaxes;
     const incTax = Number(s.is_inclusive_tax) === 1
-      ? calculateInclusiveTax(charges, s.inclusive_tax).total_inclusive_tax
+      ? calculateInclusiveTax(charges, incSource).total_inclusive_tax
       : 0;
     const baseWithInc = charges + incTax;
     const hasDiscount = Number(s.discount) === 1 && Number(s.discount_value || 0) > 0;

@@ -29,6 +29,7 @@ import {
 } from "@/models";
 import { getMediaMap, getModelMediaList } from "@/lib/media";
 import { resolvePublicAssetUrl } from "@/lib/r2";
+import { getApprovedPaymentGateways, resolveRequestOrigin } from "@/lib/settings";
 
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
     const appt = await Appointment.findOne({ id, user_id: user.id, deleted_at: null }).lean<Record<string, unknown>>();
     if (!appt) return NextResponse.json({ status: false, message: "Appointment not found" }, { status: 404 });
 
-    const [tx, clinic, service, doctor, encounter, review, uploadedReports] = await Promise.all([
+    const [tx, clinic, service, doctor, encounter, review, uploadedReports, paymentMethods] = await Promise.all([
       AppointmentTransaction.findOne({ appointment_id: id }).lean<Record<string, unknown>>(),
       Clinic.findOne({ id: appt.clinic_id }).lean<Record<string, unknown>>(),
       ClinicsService.findOne({ id: appt.service_id }).lean<Record<string, unknown>>(),
@@ -51,6 +52,7 @@ export async function GET(request: NextRequest) {
       PatientEncounter.findOne({ appointment_id: id, deleted_at: null }).lean<Record<string, unknown>>(),
       DoctorRating.findOne({ doctor_id: appt.doctor_id, user_id: user.id }).lean<Record<string, unknown>>(),
       getModelMediaList("Appointment", id, "file_url"),
+      getApprovedPaymentGateways({ includeCash: false, includeWallet: true }),
     ]);
 
     const previewCancel = request.nextUrl.searchParams.get("preview_cancel") === "1";
@@ -136,6 +138,7 @@ export async function GET(request: NextRequest) {
         bed_allocations: bedAllocations,
         uploaded_reports: uploadedReports,
         review,
+        payment_methods: paymentMethods,
       },
     });
   }
@@ -249,7 +252,7 @@ export async function POST(request: NextRequest) {
       isAdvance: false,
       isRemainingPayment: true,
       customerEmail: user.email,
-      origin: request.nextUrl.origin,
+      origin: resolveRequestOrigin(request),
       customerName: user.full_name,
       customerPhone: user.mobile || "",
     });

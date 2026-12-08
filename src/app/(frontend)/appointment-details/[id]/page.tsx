@@ -6,6 +6,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { Breadcrumb } from "@/components/frontend/Cards";
 import { useApp } from "@/components/providers/AppProvider";
+import { getGatewayDisplayLabel, getGatewayIconUrl } from "@/lib/payment-gateways";
 
 interface ReviewRecord {
   id: number;
@@ -77,9 +78,30 @@ export default function PatientAppointmentDetailPage({
     }
   };
 
+  const approvedMethods = (
+    Array.isArray(data?.payment_methods) && (data.payment_methods as Array<{ id: string; label: string; icon: string }>).length > 0
+      ? (data.payment_methods as Array<{ id: string; label: string; icon: string }>)
+      : [{ id: "Wallet", label: "Patient Wallet", icon: "/dummy-images/payment_icons/wallet.svg" }]
+  );
+
   useEffect(() => {
     setMounted(true);
-  }, []);
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const paymentFlag = sp.get("payment");
+      const reason = sp.get("reason");
+      if (paymentFlag === "success") {
+        toast.success("Payment verified and confirmed!");
+        window.history.replaceState({}, "", `/appointment-details/${id}`);
+      } else if (paymentFlag === "failed") {
+        toast.error(reason || "Payment could not be verified.");
+        window.history.replaceState({}, "", `/appointment-details/${id}`);
+      } else if (paymentFlag === "cancelled") {
+        toast.info("Payment was cancelled.");
+        window.history.replaceState({}, "", `/appointment-details/${id}`);
+      }
+    }
+  }, [id]);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -88,11 +110,15 @@ export default function PatientAppointmentDetailPage({
       const json = await res.json();
       if (json.status) {
         setData(json.data);
+        const list = Array.isArray(json.data?.payment_methods) ? json.data.payment_methods : [];
+        if (list.length > 0 && !list.some((m: { id: string }) => m.id.toLowerCase() === payMethod.toLowerCase())) {
+          setPayMethod(list[0].id);
+        }
       }
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [id]);
+  }, [id, payMethod]);
 
   useEffect(() => {
     load();
@@ -714,22 +740,44 @@ export default function PatientAppointmentDetailPage({
 
                 {!isPaid && apptStatus !== "cancelled" && remaining > 0 && (
                   <div className="mt-4 pt-3 border-top">
-                    <label className="form-label font-size-13 fw-semibold">
+                    <label className="form-label font-size-13 fw-semibold mb-2">
                       Pay Remaining Balance ({formatCurrency(remaining)})
                     </label>
-                    <select
-                      className="form-select mb-2"
-                      value={payMethod}
-                      onChange={(e) => setPayMethod(e.target.value)}
-                    >
-                      <option value="Wallet">Wallet (Balance: {formatCurrency(walletBalance)})</option>
-                      <option value="Paystack">Paystack</option>
-                      <option value="Flutterwave">Flutterwave</option>
-                      <option value="Stripe">Stripe</option>
-                      <option value="PayPal">PayPal</option>
-                      <option value="Razor">Razorpay</option>
-                    </select>
-                    {payMethod === "Wallet" && walletBalance < remaining && (
+                    <div className="d-flex flex-column gap-2 mb-3">
+                      {approvedMethods.map((gw) => (
+                        <label
+                          key={gw.id}
+                          className={`d-flex align-items-center justify-content-between p-2 px-3 rounded border cursor-pointer ${
+                            payMethod.toLowerCase() === gw.id.toLowerCase()
+                              ? "border-primary border-2 bg-primary-subtle bg-opacity-25"
+                              : "bg-body"
+                          }`}
+                        >
+                          <span className="d-flex align-items-center gap-2">
+                            <img
+                              src={gw.icon || getGatewayIconUrl(gw.id)}
+                              width={20}
+                              height={20}
+                              alt={gw.label || getGatewayDisplayLabel(gw.id)}
+                            />
+                            <span className="fw-semibold font-size-13">
+                              {gw.label || getGatewayDisplayLabel(gw.id)}
+                              {gw.id.toLowerCase() === "wallet" && (
+                                <small className="text-success ms-1">({formatCurrency(walletBalance)})</small>
+                              )}
+                            </span>
+                          </span>
+                          <input
+                            type="radio"
+                            className="form-check-input"
+                            name="remaining_pay_method"
+                            checked={payMethod.toLowerCase() === gw.id.toLowerCase()}
+                            onChange={() => setPayMethod(gw.id)}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    {payMethod.toLowerCase() === "wallet" && walletBalance < remaining && (
                       <div className="small text-danger mb-2">
                         Insufficient wallet balance.{" "}
                         <Link href="/wallet-history" className="fw-semibold text-decoration-underline">

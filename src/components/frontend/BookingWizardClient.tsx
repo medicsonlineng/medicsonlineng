@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import type { EnrichedClinic, EnrichedDoctor, EnrichedService } from "@/lib/frontend-data";
 import { sortClinicsByDistance } from "@/lib/location";
 import { useApp } from "@/components/providers/AppProvider";
+import { getGatewayDisplayLabel, getGatewayIconUrl } from "@/lib/payment-gateways";
 
 interface PricingState {
   service_price: number;
@@ -577,7 +578,7 @@ export function BookingWizardClient({
                   </div>
                 )}
                 <div className="section-bg rounded p-3 d-flex flex-column gap-2">
-                  {(pricing?.payment_methods || ["cash", "Wallet", "Stripe", "Paystack", "Flutterwave"]).map(
+                  {(pricing?.payment_methods || ["cash", "Wallet"]).map(
                     (method) => (
                       <label
                         key={method}
@@ -587,16 +588,13 @@ export function BookingWizardClient({
                       >
                         <span className="d-flex align-items-center gap-3">
                           <img
-                            src={`/dummy-images/payment_icons/${method.toLowerCase()}.svg`}
+                            src={getGatewayIconUrl(method)}
                             width={24}
                             height={24}
-                            alt={method}
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = "none";
-                            }}
+                            alt={getGatewayDisplayLabel(method)}
                           />
-                          <span className="fw-semibold text-capitalize">
-                            {method}
+                          <span className="fw-semibold">
+                            {getGatewayDisplayLabel(method)}
                             {method.toLowerCase() === "wallet" && pricing && (
                               <small className="text-success ms-2">
                                 (Balance: {formatCurrency(pricing.wallet_balance)})

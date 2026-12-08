@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser, verifyPassword, hashPassword, clearSessionCookie, clearAuthCache } from "@/lib/auth";
-import { creditWallet, getOrCreateWallet } from "@/lib/payments";
+import { getOrCreateWallet, initiateWalletTopupGateway } from "@/lib/payments";
+import { getApprovedPaymentGateways, resolveRequestOrigin } from "@/lib/settings";
 import { clearModelMedia, syncMediaFromUrl } from "@/lib/media";
 import { dispatchNotification } from "@/lib/notifications";
 import {
@@ -66,11 +67,12 @@ export async function GET(request: NextRequest) {
   }
 
   if (section === "wallet") {
-    const [wallet, history] = await Promise.all([
+    const [wallet, history, paymentMethods] = await Promise.all([
       getOrCreateWallet(user.id),
       WalletHistory.find({ user_id: user.id }).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
+      getApprovedPaymentGateways({ includeCash: false, includeWallet: false }),
     ]);
-    return NextResponse.json({ status: true, balance: wallet.amount, data: history });
+    return NextResponse.json({ status: true, balance: wallet.amount, data: history, payment_methods: paymentMethods });
   }
 
   if (section === "other_patients") {
@@ -279,23 +281,51 @@ export async function POST(request: NextRequest) {
 
   if (action === "wallet_topup") {
     const amount = Number(body.amount || 0);
-    const paymentMethod = String(body.payment_method || "paystack");
+    const requestedMethod = String(body.payment_method || "").trim();
     if (!Number.isFinite(amount) || amount < 100 || amount > 5000000) {
       return NextResponse.json(
         { status: false, message: "Please enter a valid top-up amount between ₦100 and ₦5,000,000." },
         { status: 422 }
       );
     }
-    const newBalance = await creditWallet({
+
+    const approvedGateways = await getApprovedPaymentGateways({ includeCash: false, includeWallet: false });
+    const matched = approvedGateways.find(
+      (g) => g.id.toLowerCase() === requestedMethod.toLowerCase() || g.label.toLowerCase() === requestedMethod.toLowerCase()
+    );
+    if (!matched) {
+      return NextResponse.json(
+        {
+          status: false,
+          message: approvedGateways.length
+            ? "Selected payment gateway is not approved by administrator."
+            : "No online payment gateway is currently approved by administrator.",
+        },
+        { status: 422 }
+      );
+    }
+
+    const payment = await initiateWalletTopupGateway({
       userId: user.id,
       amount,
-      activityType: "wallet_topup",
-      activityMessage: `Wallet top-up via ${paymentMethod}`,
+      method: matched.id,
+      customerEmail: user.email,
+      customerName: user.full_name,
+      customerPhone: user.mobile || "",
+      origin: resolveRequestOrigin(request),
     });
+
+    if (!payment.status || !payment.redirectUrl) {
+      return NextResponse.json(
+        { status: false, message: payment.message || `Could not initiate ${matched.label} checkout.` },
+        { status: 400 }
+      );
+    }
+
     return NextResponse.json({
       status: true,
-      balance: newBalance,
-      message: `₦${amount.toLocaleString("en-NG", { minimumFractionDigits: 2 })} added to your wallet!`,
+      payment,
+      message: `Redirecting to ${matched.label} checkout...`,
     });
   }
 

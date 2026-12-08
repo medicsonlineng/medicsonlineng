@@ -77,7 +77,7 @@ export function calculateInclusiveTax(
     if (t.status !== undefined && Number(t.status) !== 1) continue;
     const val = Number(t.value || 0);
     const type = String(t.type || "percent");
-    const amt = type === "percent" ? (baseAmount * val) / 100 : val;
+    const amt = type === "percent" || type === "percentage" ? (baseAmount * val) / 100 : val;
     if (amt > 0) {
       total += amt;
       taxes.push({
@@ -106,15 +106,26 @@ export async function calculateExclusiveTaxes(
     ...(isPharma
       ? {
           $or: [
-            { module_type: null },
-            { module_type: "" },
             { module_type: { $in: ["pharma", "medicine"] } },
             { category: { $in: ["pharma", "medicine"] } },
+            {
+              module_type: { $in: [null, ""] },
+              category: { $in: [null, ""] },
+            },
           ],
         }
       : {
-          $or: [{ module_type: null }, { module_type: "" }, { module_type: "services" }],
-          category: { $nin: ["pharma", "medicine"] },
+          $and: [
+            {
+              $or: [
+                { module_type: "services" },
+                { category: "services" },
+                { module_type: { $in: [null, ""] }, category: { $in: [null, ""] } },
+              ],
+            },
+            { module_type: { $nin: ["pharma", "medicine"] } },
+            { category: { $nin: ["pharma", "medicine"] } },
+          ],
         }),
   }).lean<Array<Record<string, unknown>>>();
 
@@ -123,7 +134,7 @@ export async function calculateExclusiveTaxes(
   for (const t of taxDocs) {
     const val = Number(t.value || 0);
     const type = String(t.type || "percent");
-    const amt = type === "percent" ? (subtotal * val) / 100 : val;
+    const amt = type === "percent" || type === "percentage" ? (subtotal * val) / 100 : val;
     total += amt;
     taxes.push({
       title: String(t.title || "Tax"),
@@ -136,14 +147,91 @@ export async function calculateExclusiveTaxes(
   return { taxes, total_exclusive_tax: round2(total) };
 }
 
-async function getActiveInclusiveServiceTaxes(): Promise<Array<Record<string, unknown>>> {
+export async function getActiveInclusiveServiceTaxes(): Promise<Array<Record<string, unknown>>> {
   return Tax.find({
     status: 1,
     deleted_at: null,
     tax_type: "inclusive",
-    $or: [{ module_type: null }, { module_type: "" }, { module_type: "services" }],
-    category: { $nin: ["pharma", "medicine"] },
+    $and: [
+      {
+        $or: [
+          { module_type: "services" },
+          { category: "services" },
+          { module_type: { $in: [null, ""] }, category: { $in: [null, ""] } },
+        ],
+      },
+      { module_type: { $nin: ["pharma", "medicine"] } },
+      { category: { $nin: ["pharma", "medicine"] } },
+    ],
   }).lean<Array<Record<string, unknown>>>();
+}
+
+export async function getActiveInclusiveMedicineTaxes(): Promise<Array<Record<string, unknown>>> {
+  return Tax.find({
+    status: 1,
+    deleted_at: null,
+    tax_type: "inclusive",
+    $or: [
+      { module_type: { $in: ["pharma", "medicine"] } },
+      { category: { $in: ["pharma", "medicine"] } },
+      { module_type: { $in: [null, ""] }, category: { $in: [null, ""] } },
+    ],
+  }).lean<Array<Record<string, unknown>>>();
+}
+
+export async function calculateMedicineLineTotals(
+  unitPrice: number,
+  quantity: number,
+  isInclusiveTax: boolean
+): Promise<{
+  unitPrice: number;
+  quantity: number;
+  inclusiveTaxUnit: number;
+  inclusiveTaxAmount: number;
+  inclusiveTaxJson: string;
+  totalAmount: number;
+}> {
+  const cleanPrice = Math.max(0, round2(unitPrice));
+  const cleanQty = Math.max(1, Number(quantity || 1));
+  if (!isInclusiveTax || cleanPrice <= 0) {
+    return {
+      unitPrice: cleanPrice,
+      quantity: cleanQty,
+      inclusiveTaxUnit: 0,
+      inclusiveTaxAmount: 0,
+      inclusiveTaxJson: "[]",
+      totalAmount: round2(cleanPrice * cleanQty),
+    };
+  }
+  await connectDB();
+  const medTaxes = await getActiveInclusiveMedicineTaxes();
+  const stored: Array<Record<string, unknown>> = [];
+  let unitTax = 0;
+  for (const t of medTaxes) {
+    const val = Number(t.value || 0);
+    const type = String(t.type || "percent");
+    const tAmt = type === "percent" || type === "percentage" ? round2((cleanPrice * val) / 100) : round2(val);
+    if (tAmt > 0) {
+      unitTax += tAmt;
+      stored.push({
+        id: Number(t.id || 0) || undefined,
+        title: String(t.title || "Tax"),
+        type,
+        value: val,
+        tax_type: "inclusive",
+        amount: round2(tAmt * cleanQty),
+      });
+    }
+  }
+  const incTotal = round2(unitTax * cleanQty);
+  return {
+    unitPrice: cleanPrice,
+    quantity: cleanQty,
+    inclusiveTaxUnit: round2(unitTax),
+    inclusiveTaxAmount: incTotal,
+    inclusiveTaxJson: JSON.stringify(stored),
+    totalAmount: round2(cleanPrice * cleanQty + incTotal),
+  };
 }
 
 export function computeInclusiveTaxForPrice(
