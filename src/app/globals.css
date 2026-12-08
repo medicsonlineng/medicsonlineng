@@ -1241,23 +1241,17 @@ body {
   }
 }
 
-/* Interactive Leaflet Location Picker Theme Sync */
-.medicsonline-leaflet-canvas {
-  z-index: 1;
+/* Google Maps Embed Location Container (matching PHP / original UI) */
+.location-map {
+  width: 100%;
+  overflow: hidden;
+  background-color: var(--bs-tertiary-bg);
 }
 
-.medicsonline-leaflet-canvas .leaflet-control-attribution {
-  font-size: 10px;
-}
-
-[data-bs-theme="dark"] .medicsonline-leaflet-canvas .leaflet-tile-pane {
-  filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
-}
-
-[data-bs-theme="dark"] .medicsonline-leaflet-canvas .leaflet-popup-content-wrapper,
-[data-bs-theme="dark"] .medicsonline-leaflet-canvas .leaflet-popup-tip {
-  background: var(--bs-body-bg);
-  color: var(--bs-body-color);
+.location-map iframe {
+  width: 100%;
+  border: 0;
+  display: block;
 }
 
 .hover-bg-light:hover {

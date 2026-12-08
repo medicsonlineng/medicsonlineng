@@ -94,13 +94,16 @@ export default async function ClinicDetailsPage({
             </div>
           </div>
 
-          {clinic.latitude && clinic.longitude && (
+          {(clinic.address || clinic.city_name || clinic.state_name || (clinic.latitude && clinic.longitude)) && (
             <div className="mt-4">
               <LocationPickerMap
                 readOnly
-                height={260}
+                height={300}
                 titleLabel={clinic.name}
-                address={[clinic.address, clinic.city_name, clinic.state_name, clinic.country_name].filter(Boolean).join(", ")}
+                address={clinic.address || ""}
+                cityName={clinic.city_name || ""}
+                stateName={clinic.state_name || ""}
+                countryName={clinic.country_name || "Nigeria"}
                 latitude={clinic.latitude}
                 longitude={clinic.longitude}
               />
