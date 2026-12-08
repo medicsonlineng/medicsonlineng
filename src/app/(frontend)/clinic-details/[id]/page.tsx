@@ -86,8 +86,8 @@ export default async function ClinicDetailsPage({
                       {clinic.sessions.map((s, idx) => (
                         <div key={idx} className="col">
                           <div className="bg-body rounded p-2">
-                            <div className="fw-semibold text-capitalize">{String(s.day || "")}</div>
-                            <div className={Number(s.is_holiday) === 1 ? "text-danger" : "text-muted"}>
+                            <div className="clinic-sessions-day text-capitalize">{String(s.day || "")}</div>
+                            <div className={Number(s.is_holiday) === 1 ? "text-danger clinic-sessions-time fw-medium" : "clinic-sessions-time fw-semibold"}>
                               {Number(s.is_holiday) === 1
                                 ? "Closed"
                                 : `${String(s.start_time || "").slice(0, 5)} - ${String(s.end_time || "").slice(0, 5)}`}

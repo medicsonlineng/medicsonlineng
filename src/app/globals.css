@@ -1,4 +1,4 @@
-/* MedicsOnline (KiviCare v1.9.1 Exact Parity) — Light & Dark Theme Text Color & Surface System */
+/* MedicsOnline (KiviCare v1.9.1 Exact PHP Parity) — Typography, Font Sizes & Theme Color Logic */
 
 html:root,
 html[data-bs-theme="light"],
@@ -8,25 +8,48 @@ html[data-bs-theme="light"],
   --kivi-surface: #ffffff;
   --kivi-surface-subtle: #f5f6fa;
   --kivi-surface-hover: #eef1f7;
-  --kivi-text-primary: #212636;
-  --kivi-text-body: #495057;
-  --kivi-text-muted: #6c757d;
-  --kivi-border: #e5e7eb;
+  --kivi-text-primary: #3F414D;
+  --kivi-text-emphasis: #22292E;
+  --kivi-text-body: #828A90;
+  --kivi-text-muted: rgba(130, 138, 144, 0.75);
+  --kivi-border: #EEEEEE;
 
-  --bs-body-color: #495057;
-  --bs-body-color-rgb: 73, 80, 87;
-  --bs-emphasis-color: #212636;
-  --bs-emphasis-color-rgb: 33, 38, 54;
-  --bs-heading-color: #212636;
-  --bs-secondary-color: #6c757d;
-  --bs-secondary-color-rgb: 108, 117, 125;
-  --bs-tertiary-color: #7c8591;
-  --bs-gray-400: #6c757d;
-  --bs-body-bg: #f5f6fa;
+  --bs-black: #22292E;
+  --bs-black-rgb: 34, 41, 46;
+  --bs-dark: #22292E;
+  --bs-dark-rgb: 34, 41, 46;
+  --bs-body-color: #828A90;
+  --bs-body-color-rgb: 130, 138, 144;
+  --bs-emphasis-color: #22292E;
+  --bs-emphasis-color-rgb: 34, 41, 46;
+  --bs-heading-color: #3F414D;
+  --bs-secondary-color: rgba(130, 138, 144, 0.75);
+  --bs-secondary-color-rgb: 130, 138, 144;
+  --bs-tertiary-color: rgba(130, 138, 144, 0.5);
+  --bs-body-bg: #F5F6FA;
   --bs-body-bg-rgb: 245, 246, 250;
-  --bs-border-color: #e5e7eb;
-  --bs-link-color: #5670cc;
-  --bs-link-hover-color: #3f57b0;
+  --bs-border-color: #EEEEEE;
+  --bs-link-color: #5670CC;
+  --bs-link-hover-color: rgb(68.8, 89.6, 163.2);
+}
+
+/* PHP Backend Hope UI Light Mode Tokens (matches resources/backend.css) */
+html[data-bs-theme="light"] .kivi-backend-main,
+html[data-bs-theme="light"] .kivi-backend-sidebar {
+  --kivi-text-emphasis: #1E1E24;
+  --kivi-text-body: #6C757D;
+  --kivi-text-muted: rgba(108, 117, 125, 0.75);
+  --bs-black: #1E1E24;
+  --bs-black-rgb: 30, 30, 36;
+  --bs-dark: #1E1E24;
+  --bs-dark-rgb: 30, 30, 36;
+  --bs-emphasis-color: #1E1E24;
+  --bs-emphasis-color-rgb: 30, 30, 36;
+  --bs-body-color: #6C757D;
+  --bs-body-color-rgb: 108, 117, 125;
+  --bs-secondary-color: rgba(108, 117, 125, 0.75);
+  --bs-secondary-color-rgb: 108, 117, 125;
+  --bs-border-color: #f1f1f1;
 }
 
 html.dark,
@@ -39,19 +62,22 @@ html[data-bs-theme="dark"],
   --kivi-surface-subtle: #26262f;
   --kivi-surface-hover: #2d2e3a;
   --kivi-text-primary: #ffffff;
-  --kivi-text-body: #d7dbdf;
-  --kivi-text-muted: #a5aeb8;
-  --kivi-border: #323442;
+  --kivi-text-emphasis: #ffffff;
+  --kivi-text-body: #D8D9D9;
+  --kivi-text-muted: rgba(216, 217, 217, 0.75);
+  --kivi-border: #3F414D;
 
-  --bs-body-color: #d7dbdf;
-  --bs-body-color-rgb: 215, 219, 223;
+  --bs-body-color: #D8D9D9;
+  --bs-body-color-rgb: 216, 217, 217;
   --bs-emphasis-color: #ffffff;
   --bs-emphasis-color-rgb: 255, 255, 255;
   --bs-heading-color: #ffffff;
-  --bs-secondary-color: #a5aeb8;
-  --bs-secondary-color-rgb: 165, 174, 184;
-  --bs-tertiary-color: #8f98a6;
-  --bs-gray-400: #a5aeb8;
+  --bs-secondary-color: rgba(216, 217, 217, 0.75);
+  --bs-secondary-color-rgb: 216, 217, 217;
+  --bs-tertiary-color: rgba(216, 217, 217, 0.5);
+  --bs-gray-900: #1E1E24;
+  --bs-gray-800: #1E1E24;
+  --bs-gray-400: rgba(216, 217, 217, 0.75);
   --bs-body-bg: #141417;
   --bs-body-bg-rgb: 20, 20, 23;
   --bs-secondary-bg: #1e1e24;
@@ -60,55 +86,39 @@ html[data-bs-theme="dark"],
   --bs-tertiary-bg-rgb: 38, 38, 47;
   --bs-light: #26262f;
   --bs-light-rgb: 38, 38, 47;
-  --bs-border-color: #323442;
-  --bs-border-color-translucent: rgba(255, 255, 255, 0.12);
-  --bs-link-color: #8ca2f5;
-  --bs-link-hover-color: #b0c0fb;
+  --bs-border-color: #3F414D;
+  --bs-border-color-translucent: rgba(255, 255, 255, 0.15);
+  --bs-link-color: rgb(153.6, 169.2, 224.4);
+  --bs-link-hover-color: rgb(173.88, 186.36, 230.52);
 }
 
 body {
-  font-family: "Inter Tight", sans-serif;
+  font-family: var(--bs-body-font-family, "Inter Tight", sans-serif);
   margin: 0;
-  color: var(--kivi-text-body);
+  color: var(--bs-body-color);
   background-color: var(--bs-body-bg);
 }
 
-/* Crisp Headings & Typography Contrast in Both Modes */
-html h1, html h2, html h3, html h4, html h5, html h6,
-html .h1, html .h2, html .h3, html .h4, html .h5, html .h6 {
-  color: var(--kivi-text-primary);
+/* Match PHP Heading & Contrast Token Cascade */
+h1, h2, h3, h4, h5, h6,
+.h1, .h2, .h3, .h4, .h5, .h6 {
+  color: var(--bs-heading-color);
 }
 
-html p, html li, html td, html th, html label, html summary {
-  color: var(--kivi-text-body);
-}
-
-/* Override late-loaded custom.css (.text-muted { color: var(--bs-gray-400) !important; }) & style.css (0.75 alpha) */
-html[data-bs-theme="light"] .text-muted,
-html[data-bs-theme="light"] small.text-muted,
-html[data-bs-theme="light"] .text-body-secondary,
-html[data-bs-theme="light"] .form-text,
-html[data-bs-theme="dark"] .text-muted,
-html[data-bs-theme="dark"] small.text-muted,
-html[data-bs-theme="dark"] .text-body-secondary,
-html[data-bs-theme="dark"] .form-text {
-  color: var(--kivi-text-muted) !important;
-}
-
-html[data-bs-theme] .text-body-tertiary {
-  color: var(--bs-tertiary-color) !important;
-}
-
-html[data-bs-theme] .text-black-50 {
-  color: var(--kivi-text-muted) !important;
-}
-
-html[data-bs-theme] .text-body {
-  color: var(--kivi-text-body) !important;
+/* Fix late-loaded backend custom.css (.text-muted { color: var(--bs-gray-400) !important; }) */
+html[data-bs-theme] .kivi-backend-main .text-muted,
+html[data-bs-theme] .kivi-backend-sidebar .text-muted {
+  color: var(--bs-secondary-color, #6c757d) !important;
 }
 
 html .form-label {
-  color: var(--kivi-text-primary);
+  color: var(--bs-heading-color);
+}
+
+/* Exact PHP light mode black/dark utility ink & dark mode white contrast */
+html[data-bs-theme="light"] .text-dark,
+html[data-bs-theme="light"] .text-black {
+  color: rgba(var(--bs-black-rgb, 34, 41, 46), var(--bs-text-opacity, 1)) !important;
 }
 
 /* Keep explicit white text crisp on primary/secondary/dark banners */
@@ -128,13 +138,13 @@ html .footer .footer-top,
 html .footer .footer-top p,
 html .footer .footer-top li,
 html .footer .footer-top .footer-title {
-  color: #e4e7ee;
+  color: #ffffff;
 }
 html .footer .footer-top .footer-menu > li a {
-  color: #d7dbdf !important;
+  color: var(--bs-body-color, #828A90);
 }
 html .footer .footer-top .footer-menu > li a:hover {
-  color: #8ca2f5 !important;
+  color: var(--bs-primary, #5670CC) !important;
 }
 
 /* Preserve readable dark ink on yellow warning badges in BOTH light & dark modes */
@@ -160,7 +170,7 @@ html[data-bs-theme="dark"] .order-details .section .section-title {
   color: var(--kivi-text-primary) !important;
 }
 
-/* Light Mode Surface & Control Refinements */
+/* Light Mode Card Surfaces */
 [data-bs-theme="light"] .card,
 [data-bs-theme="light"] .modal-content,
 [data-bs-theme="light"] .offcanvas,
@@ -168,25 +178,15 @@ html[data-bs-theme="dark"] .order-details .section .section-title {
 [data-bs-theme="light"] .sidebar,
 [data-bs-theme="light"] .iq-navbar {
   background-color: #ffffff;
-  color: var(--kivi-text-body);
+  color: var(--bs-body-color);
 }
 
 [data-bs-theme="light"] .services-card,
 [data-bs-theme="light"] .clinics-card,
 [data-bs-theme="light"] .doctor-card,
 [data-bs-theme="light"] .blog-card {
-  background-color: #ffffff;
-  color: var(--kivi-text-body);
-}
-
-[data-bs-theme="light"] .nav-link,
-[data-bs-theme="light"] .sidebar .nav-link {
-  color: #2c3345;
-}
-
-[data-bs-theme="light"] .nav-link:hover,
-[data-bs-theme="light"] .nav-link.active {
-  color: #5670cc;
+  background-color: var(--bs-gray-900, #ffffff);
+  color: var(--bs-body-color);
 }
 
 [data-bs-theme="light"] .nav-link.active.bg-primary,
@@ -755,20 +755,14 @@ html body .btn-warning-subtle:focus-visible {
 }
 
 .banner-section-wrapper .banner-content .banner-content-wrapper {
-  padding: 3.125em !important;
+  padding: 3.125em;
   border-radius: var(--bs-border-radius-lg);
   position: relative;
   z-index: 1;
 }
 
-.banner-section-wrapper .banner-content .banner-content-title {
-  font-size: clamp(1.65rem, 2.55vw, 2.45rem) !important;
-  font-weight: 700 !important;
-  line-height: 1.22 !important;
-}
-
 [data-bs-theme="light"] .banner-section-wrapper .banner-content .banner-content-wrapper::after {
-  background-color: #ffffff !important;
+  background-color: var(--bs-gray-900, #ffffff) !important;
   opacity: 0.8 !important;
   border: none !important;
   box-shadow: none !important;
@@ -776,21 +770,21 @@ html body .btn-warning-subtle:focus-visible {
 
 [data-bs-theme="light"] .banner-section-wrapper .banner-content .banner-content-title,
 [data-bs-theme="light"] .banner-section-wrapper .banner-content .instant-link-title {
-  color: #141926 !important;
+  color: var(--bs-heading-color, #3F414D) !important;
 }
 
 [data-bs-theme="light"] .banner-section-wrapper .banner-content .banner-content-search-box .section-bg {
-  background-color: #ffffff !important;
-  border: 1px solid #dfe4ee;
+  background-color: var(--bs-gray-900, #ffffff) !important;
+  border: 1px solid var(--bs-border-color, #EEEEEE);
 }
 
 [data-bs-theme="light"] .banner-section-wrapper .banner-content .banner-content-search-box .form-control,
 [data-bs-theme="light"] .banner-section-wrapper .banner-content .banner-content-search-box .icon i {
-  color: #1e2433 !important;
+  color: var(--bs-body-color, #828A90) !important;
 }
 
 [data-bs-theme="light"] .banner-section-wrapper .banner-content .banner-content-search-box .form-control::placeholder {
-  color: #646d7a !important;
+  color: var(--bs-secondary-color, rgba(130, 138, 144, 0.75)) !important;
 }
 
 [data-bs-theme="dark"] .banner-section-wrapper .banner-content .banner-content-wrapper::after {
@@ -959,7 +953,6 @@ header.kivi-frontend-header .iq-navbar {
   .kivi-frontend-header .iq-nav-menu a.nav-link {
     padding: 0.5rem 0.65rem !important;
     white-space: nowrap !important;
-    font-size: 0.9375rem;
   }
 
   .kivi-frontend-header .header-search {
@@ -1307,13 +1300,7 @@ body {
   }
 
   .banner-section-wrapper .banner-content .banner-content-wrapper {
-    padding: 1.5em !important;
-  }
-
-  .banner-content-title {
-    font-size: clamp(1.35rem, 5.2vw, 1.85rem) !important;
-    line-height: 1.24 !important;
-    margin-bottom: 1rem !important;
+    padding: 1.5em;
   }
 
   .hero-slider-arrow {
@@ -1432,6 +1419,15 @@ html[data-bs-theme="dark"] .service-clinic-box:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.service-clinic-box .service-clinic-name {
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+
+.service-clinic-box .font-size-11 {
+  font-size: 0.6875rem;
 }
 
 .service-clinic-loc-icon,

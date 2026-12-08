@@ -153,6 +153,13 @@ export function BackendShell({
   );
 
   useEffect(() => {
+    document.documentElement.classList.add("theme-fs-md");
+    return () => {
+      document.documentElement.classList.remove("theme-fs-md");
+    };
+  }, []);
+
+  useEffect(() => {
     if (!user || !clientDenied) return;
     const isDashPath = [
       "/app",

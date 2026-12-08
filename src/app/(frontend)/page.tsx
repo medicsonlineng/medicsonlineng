@@ -369,7 +369,7 @@ export default async function HomePage() {
                           </div>
                           <h6 className="line-count-2 mb-0">{blog.title}</h6>
                           <div className="mt-auto pt-4">
-                            <label className="text-muted d-block font-size-12">Words by</label>
+                            <label className="text-medium d-block">Words by</label>
                             <span className="m-0 font-size-14 text-uppercase text-primary text-decoration-underline fw-semibold blog-author">
                               {blog.author_name}
                             </span>

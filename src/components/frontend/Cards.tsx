@@ -110,9 +110,9 @@ export function ServiceCard({
             <>
               <div className="d-flex align-items-center gap-2">
                 <span className="text-secondary fw-bold">{fmt(service.payable_amount)}</span>
-                <del className="text-muted font-size-14">{fmt(baseWithInc)}</del>
+                <del>{fmt(baseWithInc)}</del>
               </div>
-              <div className="service-offer text-success fw-bold font-size-13">
+              <div className="service-offer text-success fw-bold">
                 {service.discount_type === "percentage"
                   ? `${service.discount_value}%`
                   : fmt(service.discount_value)}{" "}

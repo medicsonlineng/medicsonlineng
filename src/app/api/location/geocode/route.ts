@@ -73,8 +73,8 @@ const CITY_FALLBACK_COORDS: Array<{
   { keywords: /ring road|mko abiola|challenge|dugbe|mokola/i, lat: "7.367500", lng: "3.873200", city: "Ring Road, Ibadan", state: "Oyo", postcode: "200252" },
   { keywords: /akobo|iwo road|egbeda/i, lat: "7.425800", lng: "3.949800", city: "Akobo, Ibadan", state: "Oyo", postcode: "200222" },
   { keywords: /ibadan|oyo/i, lat: "7.377500", lng: "3.947000", city: "Ibadan", state: "Oyo", postcode: "200001" },
-  { keywords: /kano/i, lat: "12.002200", lng: "8.592000", city: "Kano", state: "Kano", postcode: "700001" },
-  { keywords: /enugu/i, lat: "6.458400", lng: "7.546400", city: "Enugu", state: "Enugu", postcode: "400001" },
+  { keywords: /nassarawa gra|ahmadu bello|kano/i, lat: "11.996400", lng: "8.536400", city: "Kano", state: "Kano", postcode: "700213" },
+  { keywords: /independence layout|rangers avenue|enugu/i, lat: "6.448300", lng: "7.513900", city: "Enugu", state: "Enugu", postcode: "400102" },
   { keywords: /kaduna/i, lat: "10.510500", lng: "7.416500", city: "Kaduna", state: "Kaduna", postcode: "800001" },
   { keywords: /benin|edo/i, lat: "6.335000", lng: "5.603700", city: "Benin City", state: "Edo", postcode: "300001" },
 ];

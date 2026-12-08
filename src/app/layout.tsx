@@ -38,7 +38,7 @@ export default async function RootLayout({
   const dir = isRtlLocale(locale) ? "rtl" : "ltr";
 
   return (
-    <html lang={locale} dir={dir} data-bs-theme="light" className="theme-fs-md" suppressHydrationWarning>
+    <html lang={locale} dir={dir} data-bs-theme="light" suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{
@@ -48,7 +48,7 @@ export default async function RootLayout({
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,100..900;1,100..900&family=Jaldi:wght@400;700&family=Kalam:wght@300;400;700&display=swap"
           rel="stylesheet"
         />
         <link rel="stylesheet" href="/iconly/css/style.css" />

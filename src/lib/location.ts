@@ -40,8 +40,8 @@ export const NIGERIA_CLINIC_COORDS_PRESET: Array<{
   { cityMatch: /life camp|maitama|wuse|abuja|fct/i, latitude: "9.0765", longitude: "7.3986" },
   { cityMatch: /garki|apo/i, latitude: "8.9830", longitude: "7.4760" },
   { cityMatch: /port harcourt|rivers/i, latitude: "4.8156", longitude: "7.0498" },
-  { cityMatch: /kano/i, latitude: "12.0022", longitude: "8.5920" },
-  { cityMatch: /enugu/i, latitude: "6.4584", longitude: "7.5464" },
+  { cityMatch: /nassarawa gra|ahmadu bello|kano/i, latitude: "11.9964", longitude: "8.5364" },
+  { cityMatch: /independence layout|rangers avenue|enugu/i, latitude: "6.4483", longitude: "7.5139" },
   { cityMatch: /kaduna/i, latitude: "10.5105", longitude: "7.4165" },
   { cityMatch: /benin|edo/i, latitude: "6.3350", longitude: "5.6037" },
 ];

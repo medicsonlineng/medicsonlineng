@@ -490,7 +490,7 @@ export function FrontendHeader({
                             height={13}
                             className="img-fluid"
                           />
-                          <span className="d-none d-sm-inline small fw-semibold">{locale.toUpperCase()}</span>
+                          <span className="d-none d-sm-inline fw-semibold">{locale.toUpperCase()}</span>
                         </button>
                         <PortalDropdown
                           open={langOpen}
