@@ -359,6 +359,8 @@ export function HomeBannerClient({
               className="main-banner-image w-100 h-100"
               src={slides[slideIdx]?.image || "/img/frontend/banner.jpg"}
               alt={slides[slideIdx]?.name || "MedicsOnline Healthcare"}
+              decoding="async"
+              fetchPriority={slideIdx === 0 ? "high" : "auto"}
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).src = "/img/frontend/banner.jpg";
               }}

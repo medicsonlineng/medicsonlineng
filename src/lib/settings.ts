@@ -26,16 +26,26 @@ interface SettingsCacheEntry {
   expiresAt: number;
 }
 
+const SETTINGS_CACHE_TTL_MS = 120_000;
 let settingsCache: SettingsCacheEntry | null = null;
 let currencyCache: { val: PrimaryCurrencyInfo; expiresAt: number } | null = null;
 let pluginsCache: { map: Map<string, boolean>; expiresAt: number } | null = null;
 let frontendSettingsCache: { map: Record<string, Record<string, unknown>>; expiresAt: number } | null = null;
+
+let settingsInFlight: Promise<Record<string, string>> | null = null;
+let currencyInFlight: Promise<PrimaryCurrencyInfo> | null = null;
+let pluginsInFlight: Promise<Map<string, boolean>> | null = null;
+let frontendSettingsInFlight: Promise<Record<string, Record<string, unknown>>> | null = null;
 
 export function clearSettingsCache(): void {
   settingsCache = null;
   currencyCache = null;
   pluginsCache = null;
   frontendSettingsCache = null;
+  settingsInFlight = null;
+  currencyInFlight = null;
+  pluginsInFlight = null;
+  frontendSettingsInFlight = null;
 }
 
 export const invalidateSettingsCache = clearSettingsCache;
@@ -45,7 +55,12 @@ const getSettingsMapMemo = cache(async () => {
   if (settingsCache && settingsCache.expiresAt > now) {
     return settingsCache.map;
   }
-  return fetchSettingsMapFromDb();
+  if (!settingsInFlight) {
+    settingsInFlight = fetchSettingsMapFromDb().finally(() => {
+      settingsInFlight = null;
+    });
+  }
+  return settingsInFlight;
 });
 
 async function fetchSettingsMapFromDb(): Promise<Record<string, string>> {
@@ -103,7 +118,7 @@ async function fetchSettingsMapFromDb(): Promise<Record<string, string>> {
     }
   }
 
-  settingsCache = { map, expiresAt: now + 30_000 };
+  settingsCache = { map, expiresAt: now + SETTINGS_CACHE_TTL_MS };
   return map;
 }
 
@@ -199,17 +214,26 @@ export const isPluginActive = cache(async (slug: string): Promise<boolean> => {
     return key === "pharma";
   }
 
-  await connectDB();
-  const rows = await Plugin.find({ deleted_at: null })
-    .select("plugin_name name status")
-    .lean<Array<{ plugin_name?: string; name?: string; status?: number }>>();
-  const map = new Map<string, boolean>();
-  for (const p of rows) {
-    const active = Number(p.status) === 1;
-    if (p.plugin_name) map.set(String(p.plugin_name).toLowerCase(), active);
-    if (p.name) map.set(String(p.name).toLowerCase(), active);
+  if (!pluginsInFlight) {
+    pluginsInFlight = (async () => {
+      await connectDB();
+      const rows = await Plugin.find({ deleted_at: null })
+        .select("plugin_name name status")
+        .lean<Array<{ plugin_name?: string; name?: string; status?: number }>>();
+      const map = new Map<string, boolean>();
+      for (const p of rows) {
+        const active = Number(p.status) === 1;
+        if (p.plugin_name) map.set(String(p.plugin_name).toLowerCase(), active);
+        if (p.name) map.set(String(p.name).toLowerCase(), active);
+      }
+      pluginsCache = { map, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
+      return map;
+    })().finally(() => {
+      pluginsInFlight = null;
+    });
   }
-  pluginsCache = { map, expiresAt: now + 30_000 };
+
+  const map = await pluginsInFlight;
   if (map.has(key)) return Boolean(map.get(key));
   return key === "pharma";
 });
@@ -220,26 +244,34 @@ export const getPrimaryCurrency = cache(async (): Promise<PrimaryCurrencyInfo> =
     return currencyCache.val;
   }
 
-  await connectDB();
-  const cur =
-    (await Currency.findOne({ is_primary: 1, deleted_at: null }).lean<PrimaryCurrencyInfo>()) ||
-    (await Currency.findOne({ currency_code: "NGN", deleted_at: null }).lean<PrimaryCurrencyInfo>());
-  const resolved: PrimaryCurrencyInfo = cur
-    ? {
-        id: cur.id || 2,
-        currency_name: cur.currency_name || "Nigerian Naira",
-        currency_symbol: cur.currency_symbol || "₦",
-        symbol: cur.currency_symbol || "₦",
-        currency_code: cur.currency_code || "NGN",
-        currency_position: cur.currency_position || "left",
-        no_of_decimal: Number(cur.no_of_decimal ?? 2),
-        thousand_separator: cur.thousand_separator || ",",
-        decimal_separator: cur.decimal_separator || ".",
-      }
-    : DEFAULT_NGN_CURRENCY;
+  if (!currencyInFlight) {
+    currencyInFlight = (async () => {
+      await connectDB();
+      const cur =
+        (await Currency.findOne({ is_primary: 1, deleted_at: null }).lean<PrimaryCurrencyInfo>()) ||
+        (await Currency.findOne({ currency_code: "NGN", deleted_at: null }).lean<PrimaryCurrencyInfo>());
+      const resolved: PrimaryCurrencyInfo = cur
+        ? {
+            id: cur.id || 2,
+            currency_name: cur.currency_name || "Nigerian Naira",
+            currency_symbol: cur.currency_symbol || "₦",
+            symbol: cur.currency_symbol || "₦",
+            currency_code: cur.currency_code || "NGN",
+            currency_position: cur.currency_position || "left",
+            no_of_decimal: Number(cur.no_of_decimal ?? 2),
+            thousand_separator: cur.thousand_separator || ",",
+            decimal_separator: cur.decimal_separator || ".",
+          }
+        : DEFAULT_NGN_CURRENCY;
 
-  currencyCache = { val: resolved, expiresAt: now + 30_000 };
-  return resolved;
+      currencyCache = { val: resolved, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
+      return resolved;
+    })().finally(() => {
+      currencyInFlight = null;
+    });
+  }
+
+  return currencyInFlight;
 });
 
 export const getFrontendSettingsMap = cache(async (): Promise<Record<string, Record<string, unknown>>> => {
@@ -248,22 +280,30 @@ export const getFrontendSettingsMap = cache(async (): Promise<Record<string, Rec
     return frontendSettingsCache.map;
   }
 
-  await connectDB();
-  const rows = await FrontendSetting.find({})
-    .select("key type value status")
-    .lean<Array<{ key: string; type?: string; value?: string; status?: number }>>();
-  const out: Record<string, Record<string, unknown>> = {};
-  for (const r of rows) {
-    if (!r.key) continue;
-    try {
-      const parsed = typeof r.value === "string" ? JSON.parse(r.value) : r.value || {};
-      out[r.key] = { ...parsed, _status: r.status ?? 1 };
-    } catch {
-      out[r.key] = { _status: r.status ?? 1 };
-    }
+  if (!frontendSettingsInFlight) {
+    frontendSettingsInFlight = (async () => {
+      await connectDB();
+      const rows = await FrontendSetting.find({})
+        .select("key type value status")
+        .lean<Array<{ key: string; type?: string; value?: string; status?: number }>>();
+      const out: Record<string, Record<string, unknown>> = {};
+      for (const r of rows) {
+        if (!r.key) continue;
+        try {
+          const parsed = typeof r.value === "string" ? JSON.parse(r.value) : r.value || {};
+          out[r.key] = { ...parsed, _status: r.status ?? 1 };
+        } catch {
+          out[r.key] = { _status: r.status ?? 1 };
+        }
+      }
+      frontendSettingsCache = { map: out, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
+      return out;
+    })().finally(() => {
+      frontendSettingsInFlight = null;
+    });
   }
-  frontendSettingsCache = { map: out, expiresAt: now + 30_000 };
-  return out;
+
+  return frontendSettingsInFlight;
 });
 
 export interface ApprovedPaymentGateway {

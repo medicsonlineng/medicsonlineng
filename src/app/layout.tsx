@@ -53,7 +53,6 @@ export default async function RootLayout({
         />
         <link rel="stylesheet" href="/iconly/css/style.css" />
         <link rel="stylesheet" href="/phosphor-icons/style.css" />
-        <link rel="stylesheet" href="/phosphor-icons/regular/style.css" />
         <link rel="stylesheet" href="/phosphor-icons/fill/style.css" />
         <link rel="stylesheet" href="/css/icon.min.css" />
         {dir === "rtl" && <link rel="stylesheet" href="/css/rtl.css" />}

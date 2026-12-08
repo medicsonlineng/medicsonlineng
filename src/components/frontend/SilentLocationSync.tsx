@@ -54,7 +54,7 @@ export function SilentLocationSync() {
       refreshIfNeeded();
     }
 
-    (async () => {
+    const runProbe = async () => {
       try {
         const cur = readUserGeoClient();
         let permState: PermissionState | "unknown" = "unknown";
@@ -74,7 +74,7 @@ export function SilentLocationSync() {
         }
 
         const isGranted = permState === "granted";
-        const isStale = !cur || Date.now() - Number(cur.ts || 0) > 10 * 60 * 1000;
+        const isStale = !cur || Date.now() - Number(cur.ts || 0) > 30 * 60 * 1000;
         if (!isGranted && window.sessionStorage.getItem(SESSION_GPS_KEY) && cur) {
           return;
         }
@@ -100,10 +100,17 @@ export function SilentLocationSync() {
       } catch {
         // Silent detection by design
       }
-    })();
+    };
+
+    const timerId = window.setTimeout(() => {
+      if (!cancelled) {
+        void runProbe();
+      }
+    }, 650);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timerId);
     };
   }, [router]);
 

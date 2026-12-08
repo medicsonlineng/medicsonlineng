@@ -55,11 +55,13 @@ const CITY_FALLBACK_COORDS: Array<{
   state: string;
   postcode?: string;
 }> = [
-  { keywords: /ikoyi|falomo|dolphin estate|bourdillon/i, lat: "6.447400", lng: "3.437800", city: "Ikoyi, Lagos", state: "Lagos", postcode: "101233" },
-  { keywords: /victoria island|\bvi\b|idowu martins|adeola odeku/i, lat: "6.428100", lng: "3.421900", city: "Victoria Island, Lagos", state: "Lagos", postcode: "101241" },
+  { keywords: /ikoyi|falomo|dolphin estate|bourdillon/i, lat: "6.447400", lng: "3.437800", city: "Ikoyi, Lagos", state: "Lagos", postcode: "106104" },
+  { keywords: /victoria island|\bvi\b|idowu martins|adeola odeku/i, lat: "6.428100", lng: "3.421900", city: "Victoria Island, Lagos", state: "Lagos", postcode: "106104" },
+  { keywords: /lagos island|campbell|marina/i, lat: "6.453100", lng: "3.395800", city: "Lagos Island, Lagos", state: "Lagos", postcode: "101223" },
+  { keywords: /lekki phase 1|admiralty/i, lat: "6.447800", lng: "3.472300", city: "Lekki Phase 1, Lagos", state: "Lagos", postcode: "106104" },
   { keywords: /lekki|chevron|admiralty|ajah/i, lat: "6.469800", lng: "3.585200", city: "Lekki, Lagos", state: "Lagos", postcode: "105102" },
-  { keywords: /ikeja|allen|obafemi awolowo|mobolaji/i, lat: "6.601800", lng: "3.351500", city: "Ikeja", state: "Lagos", postcode: "100271" },
-  { keywords: /surulere|bode thomas/i, lat: "6.505900", lng: "3.356800", city: "Surulere, Lagos", state: "Lagos", postcode: "101283" },
+  { keywords: /ikeja|allen|obafemi awolowo|mobolaji/i, lat: "6.596500", lng: "3.348900", city: "Ikeja", state: "Lagos", postcode: "100271" },
+  { keywords: /surulere|bode thomas|adebola/i, lat: "6.505900", lng: "3.356800", city: "Surulere, Lagos", state: "Lagos", postcode: "101283" },
   { keywords: /yaba|akoka/i, lat: "6.509500", lng: "3.371100", city: "Yaba, Lagos", state: "Lagos", postcode: "101212" },
   { keywords: /lagos|eti osa/i, lat: "6.524400", lng: "3.379200", city: "Lagos", state: "Lagos", postcode: "100001" },
   { keywords: /maitama/i, lat: "9.088200", lng: "7.493400", city: "Maitama, Abuja", state: "Abuja", postcode: "900271" },

@@ -253,7 +253,7 @@ export async function GET(request: NextRequest) {
       .lean<Array<Record<string, unknown>>>(),
     isPlatformAdminView
       ? User.find({ user_type: "vendor", deleted_at: null })
-          .select("id first_name last_name email")
+          .select("id first_name last_name email status email_verified_at created_at")
           .sort({ id: -1 })
           .limit(5)
           .lean<Array<Record<string, unknown>>>()
@@ -440,8 +440,8 @@ export async function GET(request: NextRequest) {
   const vendorIds = recentVendors.map((v) => Number(v.id)).filter(Boolean);
 
   const [docs, svcs, vendorMedia] = await Promise.all([
-    docIds.length ? User.find({ id: { $in: docIds } }).lean<Array<Record<string, unknown>>>() : [],
-    svcIds.length ? ClinicsService.find({ id: { $in: svcIds } }).lean<Array<Record<string, unknown>>>() : [],
+    docIds.length ? User.find({ id: { $in: docIds } }).select("id first_name last_name").lean<Array<Record<string, unknown>>>() : [],
+    svcIds.length ? ClinicsService.find({ id: { $in: svcIds } }).select("id name").lean<Array<Record<string, unknown>>>() : [],
     vendorIds.length ? getMediaMap("User", vendorIds, "profile_image") : new Map<number, string>(),
   ]);
   const dMap = new Map(docs.map((d) => [Number(d.id), `Dr. ${d.first_name || ""} ${d.last_name || ""}`.trim()]));

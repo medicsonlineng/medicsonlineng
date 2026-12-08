@@ -43,6 +43,18 @@ function ensureHotIndexesOnce(db: mongoose.mongo.Db): void {
     ["wallets", { user_id: 1, deleted_at: 1 }],
     ["currencies", { is_primary: 1, deleted_at: 1 }],
     ["plugins", { plugin_name: 1 }],
+    ["clinic", { status: 1, deleted_at: 1, id: -1 }],
+    ["clinic", { vendor_id: 1, deleted_at: 1 }],
+    ["users", { user_type: 1, deleted_at: 1, id: -1 }],
+    ["users", { status: 1, deleted_at: 1 }],
+    ["doctors", { doctor_id: 1, deleted_at: 1 }],
+    ["doctors", { vendor_id: 1, deleted_at: 1 }],
+    ["blogs", { status: 1, deleted_at: 1, id: -1 }],
+    ["faqs", { status: 1, deleted_at: 1, id: 1 }],
+    ["sliders", { status: 1, deleted_at: 1, id: 1 }],
+    ["pages", { status: 1, deleted_at: 1, sequence: 1 }],
+    ["settings", { name: 1 }],
+    ["frontend_settings", { type: 1 }],
   ];
   for (const [col, keys] of specs) {
     db.collection(col)

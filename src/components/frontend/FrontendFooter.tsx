@@ -33,7 +33,7 @@ export function FrontendFooter({
                 <div className="footer-inner">
                   <div className="footer-logo mb-4">
                     <Link className="navbar-brand text-primary" href="/">
-                      <img src={settings.dark_logo || DEFAULT_LOGOS.dark_logo} height={40} alt={BRAND_NAME} />
+                      <img src={settings.dark_logo || DEFAULT_LOGOS.dark_logo} height={40} alt={BRAND_NAME} loading="lazy" decoding="async" />
                     </Link>
                   </div>
                   <span className="footer-description font-size-14 body-text">{shortDesc}</span>
@@ -81,6 +81,8 @@ export function FrontendFooter({
                               <img
                                 src={svc.file_url}
                                 alt={svc.name}
+                                loading="lazy"
+                                decoding="async"
                                 className="img-fluid object-fit-cover border-0"
                               />
                             </Link>

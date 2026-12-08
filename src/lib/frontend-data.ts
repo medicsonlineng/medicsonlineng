@@ -122,9 +122,12 @@ export interface EnrichedDoctor {
 }
 
 const frontendDataCache = new Map<string, { val: unknown; expiresAt: number }>();
+const frontendDataInFlight = new Map<string, Promise<unknown>>();
+const CATALOG_TTL_MS = 120_000;
 
 export function clearFrontendDataCache(): void {
   frontendDataCache.clear();
+  frontendDataInFlight.clear();
 }
 
 async function cachedCatalog<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
@@ -133,17 +136,29 @@ async function cachedCatalog<T>(key: string, ttlMs: number, loader: () => Promis
   if (hit && hit.expiresAt > now) {
     return hit.val as T;
   }
-  const val = await loader();
-  frontendDataCache.set(key, { val, expiresAt: now + ttlMs });
-  return val;
+  const existing = frontendDataInFlight.get(key);
+  if (existing) {
+    return (await existing) as T;
+  }
+  const promise = loader()
+    .then((val) => {
+      frontendDataCache.set(key, { val, expiresAt: Date.now() + ttlMs });
+      return val;
+    })
+    .finally(() => {
+      frontendDataInFlight.delete(key);
+    });
+  frontendDataInFlight.set(key, promise);
+  return promise;
 }
 
 export const getEnrichedCategories = cache(async (limit?: number): Promise<EnrichedCategory[]> => {
-  return cachedCatalog(`categories:${limit || "all"}`, 20_000, async () => {
+  const all = await cachedCatalog("categories:all", CATALOG_TTL_MS, async () => {
     await connectDB();
-    let q = ClinicsCategory.find({ status: 1, deleted_at: null }).sort({ featured: -1, id: 1 });
-    if (limit) q = q.limit(limit);
-    const cats = await q.lean<Array<Record<string, unknown>>>();
+    const cats = await ClinicsCategory.find({ status: 1, deleted_at: null })
+      .sort({ featured: -1, id: 1 })
+      .select("id name slug description featured")
+      .lean<Array<Record<string, unknown>>>();
     if (cats.length === 0) return [];
     const ids = cats.map((c) => Number(c.id));
     const [mediaMap, svcCounts] = await Promise.all([
@@ -165,6 +180,7 @@ export const getEnrichedCategories = cache(async (limit?: number): Promise<Enric
       service_count: countMap.get(Number(c.id)) || 0,
     }));
   });
+  return limit ? all.slice(0, limit) : all;
 });
 
 export const getEnrichedServices = cache(async (opts?: {
@@ -178,6 +194,23 @@ export const getEnrichedServices = cache(async (opts?: {
   userLat?: number;
   userLng?: number;
 }): Promise<EnrichedService[]> => {
+  const isIdFilterOnly =
+    Boolean(opts?.ids?.length) &&
+    !opts?.categoryId &&
+    !opts?.clinicId &&
+    !opts?.doctorId &&
+    !opts?.type &&
+    !opts?.search;
+  if (isIdFilterOnly) {
+    const idSet = new Set(opts!.ids!.map(Number));
+    const baseAll = await getEnrichedServices({
+      userLat: opts?.userLat,
+      userLng: opts?.userLng,
+    });
+    const matched = baseAll.filter((s) => idSet.has(s.id));
+    return opts?.limit ? matched.slice(0, opts.limit) : matched;
+  }
+
   const key = opts?.search
     ? null
     : `services:${JSON.stringify({
@@ -346,7 +379,7 @@ export const getEnrichedServices = cache(async (opts?: {
     };
   });
   };
-  const base = await (key ? cachedCatalog(key, 20_000, run) : run());
+  const base = await (key ? cachedCatalog(key, CATALOG_TTL_MS, run) : run());
   const hasGeo =
     opts?.userLat !== undefined &&
     opts?.userLng !== undefined &&
@@ -709,7 +742,7 @@ export const getEnrichedDoctors = cache(async (opts?: {
 });
 
 export const getHomeLandingData = cache(async () => {
-  return cachedCatalog("home_landing_data", 20_000, async () => {
+  return cachedCatalog("home_landing_data", CATALOG_TTL_MS, async () => {
   await connectDB();
   const [sectionData, settings, currency, paymentMethods, categories, services, clinics, doctors, slidersRaw, faqs, blogsRaw, ratingsRaw] =
     await Promise.all([
@@ -721,14 +754,34 @@ export const getHomeLandingData = cache(async () => {
       getEnrichedServices({ limit: 120 }),
       getEnrichedClinics({ limit: 80 }),
       getEnrichedDoctors({ limit: 12 }),
-      Slider.find({ status: 1, deleted_at: null }).sort({ id: 1 }).lean<Array<Record<string, unknown>>>(),
-      Faq.find({ status: 1, deleted_at: null }).sort({ id: 1 }).limit(6).lean<Array<Record<string, unknown>>>(),
-      Blog.find({ status: 1, deleted_at: null }).sort({ id: -1 }).limit(6).lean<Array<Record<string, unknown>>>(),
-      DoctorRating.find({}).sort({ rating: -1, id: -1 }).limit(6).lean<Array<Record<string, unknown>>>(),
+      Slider.find({ status: 1, deleted_at: null }).select("id name type link").sort({ id: 1 }).lean<Array<Record<string, unknown>>>(),
+      Faq.find({ status: 1, deleted_at: null }).select("id question answer").sort({ id: 1 }).limit(6).lean<Array<Record<string, unknown>>>(),
+      Blog.find({ status: 1, deleted_at: null }).select("id title description tags total_views author_id image created_at").sort({ id: -1 }).limit(6).lean<Array<Record<string, unknown>>>(),
+      DoctorRating.find({}).select("id title review_msg rating user_id doctor_id created_at").sort({ rating: -1, id: -1 }).limit(6).lean<Array<Record<string, unknown>>>(),
     ]);
 
-  const sliderIds = slidersRaw.map((s) => Number(s.id));
-  const sliderMedia = await getMediaMap("Slider", sliderIds, "file_url");
+  const sliderIds = slidersRaw.map((s) => Number(s.id)).filter(Boolean);
+  const blogAuthorIds = Array.from(new Set(blogsRaw.map((b) => Number(b.author_id)).filter(Boolean)));
+  const rUserIds = Array.from(new Set(ratingsRaw.map((r) => Number(r.user_id)).filter(Boolean)));
+  const rDoctorUserIds = Array.from(new Set(ratingsRaw.map((r) => Number(r.doctor_id)).filter(Boolean)));
+
+  const [sliderMedia, blogAuthors, rUsers, rDocUsers, rDocRows, rUserMedia] = await Promise.all([
+    sliderIds.length ? getMediaMap("Slider", sliderIds, "file_url") : Promise.resolve(new Map<number, string>()),
+    blogAuthorIds.length
+      ? User.find({ id: { $in: blogAuthorIds } }).select("id first_name last_name").lean<Array<Record<string, unknown>>>()
+      : Promise.resolve([]),
+    rUserIds.length
+      ? User.find({ id: { $in: rUserIds } }).select("id first_name last_name").lean<Array<Record<string, unknown>>>()
+      : Promise.resolve([]),
+    rDoctorUserIds.length
+      ? User.find({ id: { $in: rDoctorUserIds } }).select("id first_name last_name").lean<Array<Record<string, unknown>>>()
+      : Promise.resolve([]),
+    rDoctorUserIds.length
+      ? Doctor.find({ doctor_id: { $in: rDoctorUserIds }, deleted_at: null }).select("id doctor_id").lean<Array<Record<string, unknown>>>()
+      : Promise.resolve([]),
+    rUserIds.length ? getMediaMap("User", rUserIds) : Promise.resolve(new Map<number, string>()),
+  ]);
+
   const sliders = slidersRaw.map((s) => ({
     id: Number(s.id),
     name: String(s.name || ""),
@@ -737,8 +790,6 @@ export const getHomeLandingData = cache(async () => {
     image: sliderMedia.get(Number(s.id)) || "/img/frontend/service-detail-img.jpeg",
   }));
 
-  const blogAuthorIds = blogsRaw.map((b) => Number(b.author_id)).filter(Boolean);
-  const blogAuthors = await User.find({ id: { $in: blogAuthorIds } }).lean<Array<Record<string, unknown>>>();
   const authorMap = new Map(blogAuthors.map((a) => [Number(a.id), `${a.first_name || ""} ${a.last_name || ""}`.trim()]));
 
   const blogs = blogsRaw.map((b) => ({
@@ -752,14 +803,6 @@ export const getHomeLandingData = cache(async () => {
     created_at: b.created_at ? String(b.created_at) : "",
   }));
 
-  const rUserIds = ratingsRaw.map((r) => Number(r.user_id)).filter(Boolean);
-  const rDoctorUserIds = ratingsRaw.map((r) => Number(r.doctor_id)).filter(Boolean);
-  const [rUsers, rDocUsers, rDocRows, rUserMedia] = await Promise.all([
-    User.find({ id: { $in: rUserIds } }).lean<Array<Record<string, unknown>>>(),
-    User.find({ id: { $in: rDoctorUserIds } }).lean<Array<Record<string, unknown>>>(),
-    Doctor.find({ doctor_id: { $in: rDoctorUserIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
-    getMediaMap("User", rUserIds),
-  ]);
   const rUserMap = new Map(rUsers.map((u) => [Number(u.id), `${u.first_name || ""} ${u.last_name || ""}`.trim()]));
   const rDocUserMap = new Map(rDocUsers.map((u) => [Number(u.id), `Dr. ${u.first_name || ""} ${u.last_name || ""}`.trim()]));
   const rDocRowMap = new Map(rDocRows.map((d) => [Number(d.doctor_id), Number(d.id)]));
@@ -801,12 +844,12 @@ export const getHomeLandingData = cache(async () => {
 });
 
 export const getHeaderFooterLayoutData = cache(async () => {
-  return cachedCatalog("header_footer_layout", 30_000, async () => {
+  return cachedCatalog("header_footer_layout", CATALOG_TTL_MS, async () => {
   await connectDB();
   const [feSettings, settings, pages] = await Promise.all([
     getFrontendSettingsMap(),
     getSettingsMap(),
-    Page.find({ status: 1, deleted_at: null }).sort({ sequence: 1, id: 1 }).lean<Array<Record<string, unknown>>>(),
+    Page.find({ status: 1, deleted_at: null }).select("id name slug").sort({ sequence: 1, id: 1 }).lean<Array<Record<string, unknown>>>(),
   ]);
 
   const footerCfg = feSettings["footer-setting"] || {
@@ -823,14 +866,15 @@ export const getHeaderFooterLayoutData = cache(async () => {
     ? footerCfg.category_id.map(Number).filter(Boolean)
     : [];
 
-  const [allTopServices, allTopCategories] = await Promise.all([
-    getEnrichedServices(footerServiceIds.length ? { ids: footerServiceIds, limit: 6 } : { limit: 6 }),
+  const [allServices, allTopCategories] = await Promise.all([
+    getEnrichedServices(),
     getEnrichedCategories(12),
   ]);
+  const allTopServices = allServices.slice(0, 6);
 
   const orderedFooterServices = footerServiceIds.length
     ? footerServiceIds
-        .map((id) => allTopServices.find((s) => s.id === id))
+        .map((id) => allServices.find((s) => s.id === id))
         .filter((s): s is EnrichedService => Boolean(s))
     : allTopServices.slice(0, 3);
 

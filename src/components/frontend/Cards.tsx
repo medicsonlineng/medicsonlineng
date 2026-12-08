@@ -44,6 +44,8 @@ export function CategoryCard({ category }: { category: EnrichedCategory }) {
           <img
             src={category.file_url}
             alt={category.name}
+            loading="lazy"
+            decoding="async"
             className="img-fluid rounded-circle object-fit-cover"
           />
         </div>
@@ -83,6 +85,8 @@ export function ServiceCard({
           <img
             src={service.file_url}
             alt={service.name}
+            loading="lazy"
+            decoding="async"
             className="w-100 object-cover rounded"
             style={{ height: 190, objectFit: "cover" }}
           />
@@ -200,6 +204,8 @@ export function ClinicCard({ clinic, detailHref }: { clinic: EnrichedClinic; det
             <img
               src={clinic.file_url}
               alt={clinic.name}
+              loading="lazy"
+              decoding="async"
               className="w-100 rounded object-cover"
               style={{ height: 190, objectFit: "cover" }}
             />
@@ -264,6 +270,8 @@ export function DoctorCard({ doctor }: { doctor: EnrichedDoctor }) {
             <img
               src={doctor.profile_image}
               alt={doctor.full_name}
+              loading="lazy"
+              decoding="async"
               className="img-fluid rounded-circle object-fit-cover"
               style={{ width: 110, height: 110, objectFit: "cover" }}
             />
