@@ -185,7 +185,10 @@ export async function resolvePharmaIdForWrite(
 ): Promise<number> {
   if (body.pharma_id && Number(body.pharma_id) > 0) return Number(body.pharma_id);
   if (scope.isPharma) return user.id;
-  if (scope.isVendor && scope.pharmaIds.length > 0) return scope.pharmaIds[0];
+  if (scope.isVendor) {
+    return scope.pharmaIds.length > 0 ? scope.pharmaIds[0] : user.id;
+  }
+  if (!scope.isSuperAdmin) return user.id;
   const anyPharma = await User.findOne({ user_type: "pharma", deleted_at: null })
     .sort({ id: 1 })
     .lean<{ id: number }>();

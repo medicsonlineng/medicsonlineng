@@ -166,10 +166,37 @@ export async function GET(
     Constant.find({ type: "encounter_problem", deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     Constant.find({ type: "encounter_observations", deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     BedAllocation.find({ encounter_id: encounterId, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
-    BedMaster.find({ status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
+    BedMaster.find({
+      status: 1,
+      deleted_at: null,
+      ...(!scope.isSuperAdmin
+        ? { clinic_id: Number(encounter.clinic_id || 0) || { $in: scope.clinicIds.length ? scope.clinicIds : [-1] } }
+        : {}),
+    }).lean<Array<Record<string, unknown>>>(),
     BedType.find({ deleted_at: null }).lean<Array<Record<string, unknown>>>(),
-    Medicine.find({ deleted_at: null }).sort({ name: 1 }).lean<Array<Record<string, unknown>>>(),
-    ClinicsService.find({ status: 1, deleted_at: null }).sort({ name: 1 }).lean<Array<Record<string, unknown>>>(),
+    Medicine.find({
+      deleted_at: null,
+      ...(!scope.isSuperAdmin
+        ? scope.isPharma
+          ? { pharma_id: session.id }
+          : {
+              $or: [
+                ...(scope.pharmaIds.length ? [{ pharma_id: { $in: scope.pharmaIds } }] : []),
+                ...(scope.clinicIds.length ? [{ clinic_id: { $in: scope.clinicIds } }] : []),
+                { created_by: session.id },
+              ],
+            }
+        : {}),
+    })
+      .sort({ name: 1 })
+      .lean<Array<Record<string, unknown>>>(),
+    ClinicsService.find({
+      status: 1,
+      deleted_at: null,
+      ...(!scope.isSuperAdmin && scope.serviceIds.length ? { id: { $in: scope.serviceIds } } : !scope.isSuperAdmin ? { id: -1 } : {}),
+    })
+      .sort({ name: 1 })
+      .lean<Array<Record<string, unknown>>>(),
     CustomForm.find({ status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     CustomFormData.find({
       module: { $in: ["encounter", "appointment"] },

@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import {
+  assertRecordTenantAccess,
+  hasResourcePermission,
+  resolveTenantScope,
+} from "@/lib/rbac";
 import { getMediaMap } from "@/lib/media";
 import { resolvePublicAssetUrl } from "@/lib/r2";
 import { calculateExclusiveTaxes, recordPharmaEncounterCommissions } from "@/lib/pricing";
@@ -19,23 +24,54 @@ import {
 export async function GET(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!hasResourcePermission(session, "prescriptions", "view")) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
 
   await connectDB();
+  const scope = await resolveTenantScope(session);
   const search = (request.nextUrl.searchParams.get("search") || "").trim().toLowerCase();
 
-  const [prescriptions, billingDetails, currency, medicines] = await Promise.all([
-    EncounterPrescription.find({ deleted_at: null }).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
-    EncounterPrescriptionBillingDetail.find({}).lean<Array<Record<string, unknown>>>(),
+  const encFilter: Record<string, unknown> = { deleted_at: null };
+  if (scope.isDoctor) {
+    encFilter.doctor_id = session.id;
+  } else if (!scope.isSuperAdmin || !scope.multiVendorEnabled) {
+    encFilter.clinic_id = { $in: scope.clinicIds.length ? scope.clinicIds : [-1] };
+  }
+
+  const medFilter: Record<string, unknown> = { deleted_at: null };
+  if (!scope.isSuperAdmin) {
+    if (scope.isPharma) {
+      medFilter.pharma_id = session.id;
+    } else {
+      medFilter.$or = [
+        ...(scope.pharmaIds.length ? [{ pharma_id: { $in: scope.pharmaIds } }] : []),
+        ...(scope.clinicIds.length ? [{ clinic_id: { $in: scope.clinicIds } }] : []),
+        { created_by: session.id },
+      ];
+    }
+  }
+
+  const [scopedEncounters, currency, medicines] = await Promise.all([
+    PatientEncounter.find(encFilter).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
     getPrimaryCurrency(),
-    Medicine.find({ deleted_at: null }).sort({ name: 1 }).lean<Array<Record<string, unknown>>>(),
+    Medicine.find(medFilter).sort({ name: 1 }).lean<Array<Record<string, unknown>>>(),
   ]);
 
+  const scopedEncIds = scopedEncounters.map((e) => Number(e.id)).filter(Boolean);
+  const [prescriptions, billingDetails] = scopedEncIds.length
+    ? await Promise.all([
+        EncounterPrescription.find({ encounter_id: { $in: scopedEncIds }, deleted_at: null })
+          .sort({ id: -1 })
+          .lean<Array<Record<string, unknown>>>(),
+        EncounterPrescriptionBillingDetail.find({ encounter_id: { $in: scopedEncIds } }).lean<
+          Array<Record<string, unknown>>
+        >(),
+      ])
+    : [[], []];
+
   const encounterIds = Array.from(new Set(prescriptions.map((p) => Number(p.encounter_id)).filter(Boolean)));
-  const encounters = encounterIds.length
-    ? await PatientEncounter.find({ id: { $in: encounterIds }, deleted_at: null })
-        .sort({ id: -1 })
-        .lean<Array<Record<string, unknown>>>()
-    : [];
+  const encounters = scopedEncounters.filter((e) => encounterIds.includes(Number(e.id)));
 
   const userIds = Array.from(
     new Set(encounters.flatMap((e) => [Number(e.user_id || 0), Number(e.doctor_id || 0)]).filter(Boolean))
@@ -116,11 +152,22 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!hasResourcePermission(session, "prescriptions", "edit")) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
 
   await connectDB();
+  const scope = await resolveTenantScope(session);
   const body = await request.json();
   const action = String(body.action || "");
   const encounterId = Number(body.encounter_id || 0);
+  const enc = encounterId
+    ? await PatientEncounter.findOne({ id: encounterId, deleted_at: null }).lean<Record<string, unknown>>()
+    : null;
+  if (!enc) return NextResponse.json({ status: false, message: "Encounter not found." }, { status: 404 });
+  if (!(await assertRecordTenantAccess("encounters", enc, scope, session))) {
+    return NextResponse.json({ status: false, message: "Forbidden: encounter outside your scope." }, { status: 403 });
+  }
 
   if (action === "update_status") {
     const prescriptionStatus = Number(body.prescription_status ?? 1);
@@ -182,12 +229,12 @@ export async function POST(request: NextRequest) {
     const qty = Math.max(1, Number(body.quantity || 1));
     const med = await Medicine.findOne({ id: medId, deleted_at: null }).lean<Record<string, unknown>>();
     if (!med) return NextResponse.json({ status: false, message: "Medicine not found." }, { status: 404 });
+    if (!(await assertRecordTenantAccess("medicines", med, scope, session))) {
+      return NextResponse.json({ status: false, message: "Forbidden: medicine outside your pharmacy scope." }, { status: 403 });
+    }
     if (Number(med.quntity || 0) < qty) {
       return NextResponse.json({ status: false, message: "Insufficient stock." }, { status: 422 });
     }
-
-    const enc = await PatientEncounter.findOne({ id: encounterId }).lean<Record<string, unknown>>();
-    if (!enc) return NextResponse.json({ status: false, message: "Encounter not found." }, { status: 404 });
 
     const price = Number(med.selling_price || 0);
     await Medicine.updateOne({ id: medId }, { $inc: { quntity: -qty } });

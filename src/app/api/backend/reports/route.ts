@@ -31,6 +31,25 @@ export async function GET(request: NextRequest) {
 
   const sp = request.nextUrl.searchParams;
   const type = sp.get("type") || "commission-revenue";
+
+  // Strict per-report RBAC matching PHP GenerateMenus
+  if (type === "vendor-payout" && !scope.isSuperAdmin) {
+    return NextResponse.json({ status: false, message: "Forbidden: Super Admin report." }, { status: 403 });
+  }
+  if (
+    ["commission-revenue", "appointment-overview", "clinic-overview"].includes(type) &&
+    !scope.isSuperAdmin &&
+    !scope.isVendor
+  ) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
+  if (type === "doctor-payout" && !scope.isSuperAdmin && !scope.isVendor && !scope.isDoctor) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
+  if (type === "pharma-payout" && !scope.isSuperAdmin && !scope.isVendor && !scope.isPharma) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
+
   const from = (sp.get("from") || "").trim();
   const to = (sp.get("to") || "").trim();
   const employeeFilter = Number(sp.get("employee_id") || 0);
@@ -41,18 +60,17 @@ export async function GET(request: NextRequest) {
   let summary: Array<{ label: string; value: number; isCurrency?: boolean; color?: string }> = [];
   let staffOptions: Array<{ id: number; name: string }> = [];
 
+  const scopedClinics = scope.clinicIds.length ? scope.clinicIds : [-1];
   const clinicFilter =
-    !scope.isSuperAdmin && scope.clinicIds.length
-      ? { id: { $in: scope.clinicIds }, deleted_at: null }
+    !scope.isSuperAdmin || !scope.multiVendorEnabled
+      ? { id: { $in: scopedClinics }, deleted_at: null }
       : { deleted_at: null };
   const apptTenantFilter: Record<string, unknown> = { deleted_at: null };
-  if (!scope.isSuperAdmin) {
-    if (scope.isVendor && scope.clinicIds.length) {
-      apptTenantFilter.clinic_id = { $in: scope.clinicIds };
-    } else if (scope.isDoctor) {
+  if (!scope.isSuperAdmin || !scope.multiVendorEnabled) {
+    if (scope.isDoctor) {
       apptTenantFilter.doctor_id = session.id;
-    } else if (scope.clinicIds.length) {
-      apptTenantFilter.clinic_id = { $in: scope.clinicIds };
+    } else {
+      apptTenantFilter.clinic_id = { $in: scopedClinics };
     }
   }
   if (from || to) {

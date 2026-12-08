@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { isSuperAdminRole } from "@/lib/rbac";
 import { NotificationTemplate, NotificationTemplateContentMapping, createWithAutoId } from "@/models";
 
 export async function GET() {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!isSuperAdminRole(session)) {
+    return NextResponse.json({ status: false, message: "Forbidden: Super Admin access required." }, { status: 403 });
+  }
 
   await connectDB();
   const [templates, mappings] = await Promise.all([
@@ -33,6 +37,9 @@ export async function GET() {
 export async function PUT(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!isSuperAdminRole(session)) {
+    return NextResponse.json({ status: false, message: "Forbidden: Super Admin access required." }, { status: 403 });
+  }
 
   await connectDB();
   const body = await request.json();

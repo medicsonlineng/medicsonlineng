@@ -768,6 +768,9 @@ export async function POST(
   }
 
   if (body._action === "reply_incidence" && resource === "incidences") {
+    if (!scope.isSuperAdmin) {
+      return NextResponse.json({ status: false, message: "Only Super Admin can reply to incidence reports." }, { status: 403 });
+    }
     await Incidence.updateOne(
       { id: Number(body.id) },
       {
@@ -782,6 +785,9 @@ export async function POST(
   }
 
   if (body._action === "approve_request" && resource === "requestservices") {
+    if (!scope.isSuperAdmin) {
+      return NextResponse.json({ status: false, message: "Only Super Admin can approve service requests." }, { status: 403 });
+    }
     const reqDoc = await RequestService.findOne({ id: Number(body.id) }).lean<Record<string, unknown>>();
     if (reqDoc) {
       await RequestService.updateOne({ id: Number(body.id) }, { $set: { is_status: "accept", status: 1 } });
@@ -797,6 +803,9 @@ export async function POST(
   }
 
   if (body._action === "decline_request" && resource === "requestservices") {
+    if (!scope.isSuperAdmin) {
+      return NextResponse.json({ status: false, message: "Only Super Admin can decline service requests." }, { status: 403 });
+    }
     await RequestService.updateOne({ id: Number(body.id) }, { $set: { is_status: "decline", status: 0 } });
     return NextResponse.json({ status: true, message: "Service request declined." });
   }
@@ -857,6 +866,14 @@ export async function POST(
       payload.vendor_id = Number(cDoc?.vendor_id || user.id);
     } else if (!payload.vendor_id) {
       payload.vendor_id = user.id;
+    }
+  }
+
+  if (resource === "requestservices") {
+    payload.vendor_id = scope.isVendor ? user.id : Number(payload.vendor_id || user.id);
+    if (!scope.isSuperAdmin) {
+      payload.is_status = "pending";
+      payload.status = 0;
     }
   }
 

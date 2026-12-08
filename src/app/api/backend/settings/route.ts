@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { hasPermission, isBackendStaff } from "@/lib/rbac";
+import { hasPermission, isSuperAdminRole } from "@/lib/rbac";
 import { getSettingsMap, upsertSettings, invalidateSettingsCache, BRAND_NAME } from "@/lib/settings";
 import { sendMailDetailed } from "@/lib/mail";
 import { logActivity } from "@/lib/notifications";
@@ -18,7 +18,9 @@ import {
 export async function GET() {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
-  if (!isBackendStaff(session)) return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  if (!isSuperAdminRole(session)) {
+    return NextResponse.json({ status: false, message: "Forbidden: System settings are restricted to Super Admin." }, { status: 403 });
+  }
 
   await connectDB();
   const [settings, holidays, doctorHolidays, bodychart, clinics, doctors, languages] = await Promise.all([
@@ -49,7 +51,9 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
-  if (!isBackendStaff(session)) return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  if (!isSuperAdminRole(session)) {
+    return NextResponse.json({ status: false, message: "Forbidden: System settings are restricted to Super Admin." }, { status: 403 });
+  }
 
   await connectDB();
   const body = await request.json();

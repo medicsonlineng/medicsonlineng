@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { resolveTenantScope } from "@/lib/rbac";
 import {
+  Appointment,
   User,
   Clinic,
   ClinicsService,
@@ -46,18 +47,41 @@ export async function GET(request: NextRequest) {
   await Promise.all(
     requested.map(async (resName) => {
       switch (resName) {
-        case "customers":
-          out[resName] = await User.find({ user_type: "user", deleted_at: null })
-            .select("id first_name last_name email mobile")
-            .sort({ id: -1 })
-            .limit(300)
-            .lean();
+        case "customers": {
+          if (scope.isSuperAdmin && scope.multiVendorEnabled) {
+            out[resName] = await User.find({ user_type: "user", deleted_at: null })
+              .select("id first_name last_name email mobile")
+              .sort({ id: -1 })
+              .limit(300)
+              .lean();
+          } else {
+            const apptFilter: Record<string, unknown> = { deleted_at: null };
+            if (scope.isDoctor) apptFilter.doctor_id = user.id;
+            else if (scope.clinicIds.length) apptFilter.clinic_id = { $in: scope.clinicIds };
+            const patientIds =
+              scope.isDoctor || scope.clinicIds.length
+                ? (await Appointment.distinct("user_id", apptFilter)).map(Number).filter(Boolean)
+                : [];
+            out[resName] = await User.find({
+              user_type: "user",
+              deleted_at: null,
+              $or: [
+                ...(patientIds.length ? [{ id: { $in: patientIds } }] : []),
+                { created_by: user.id },
+              ],
+            })
+              .select("id first_name last_name email mobile")
+              .sort({ id: -1 })
+              .limit(300)
+              .lean();
+          }
           break;
+        }
         case "doctors":
           out[resName] = await User.find({
             user_type: "doctor",
             deleted_at: null,
-            ...(!scope.isSuperAdmin && scope.doctorIds.length ? { id: { $in: scope.doctorIds } } : {}),
+            ...(!scope.isSuperAdmin ? { id: { $in: scope.doctorIds.length ? scope.doctorIds : [-1] } } : {}),
           })
             .select("id first_name last_name email mobile")
             .sort({ id: -1 })
@@ -68,7 +92,9 @@ export async function GET(request: NextRequest) {
           out[resName] = await User.find({
             user_type: "receptionist",
             deleted_at: null,
-            ...(!scope.isSuperAdmin && scope.receptionistIds.length ? { id: { $in: scope.receptionistIds } } : {}),
+            ...(!scope.isSuperAdmin
+              ? { id: { $in: scope.receptionistIds.length ? scope.receptionistIds : [-1] } }
+              : {}),
           })
             .select("id first_name last_name email")
             .sort({ id: -1 })
@@ -79,7 +105,7 @@ export async function GET(request: NextRequest) {
           out[resName] = await User.find({
             user_type: "vendor",
             deleted_at: null,
-            ...(scope.isVendor ? { id: user.id } : {}),
+            ...(scope.isSuperAdmin ? {} : scope.isVendor ? { id: user.id } : { id: -1 }),
           })
             .select("id first_name last_name email")
             .sort({ id: -1 })
@@ -90,7 +116,7 @@ export async function GET(request: NextRequest) {
           out[resName] = await User.find({
             user_type: "pharma",
             deleted_at: null,
-            ...(!scope.isSuperAdmin && scope.pharmaIds.length ? { id: { $in: scope.pharmaIds } } : {}),
+            ...(!scope.isSuperAdmin ? { id: { $in: scope.pharmaIds.length ? scope.pharmaIds : [-1] } } : {}),
           })
             .select("id first_name last_name email")
             .sort({ id: -1 })
@@ -100,8 +126,8 @@ export async function GET(request: NextRequest) {
         case "clinics":
           out[resName] = await Clinic.find({
             deleted_at: null,
-            ...((!scope.isSuperAdmin || !scope.multiVendorEnabled) && scope.clinicIds.length
-              ? { id: { $in: scope.clinicIds } }
+            ...(!scope.isSuperAdmin || !scope.multiVendorEnabled
+              ? { id: { $in: scope.clinicIds.length ? scope.clinicIds : [-1] } }
               : {}),
           })
             .select("id name address")
@@ -113,9 +139,14 @@ export async function GET(request: NextRequest) {
           out[resName] = await ClinicsService.find({
             deleted_at: null,
             ...(scope.isVendor && !scope.isSuperAdmin
-              ? { $or: [{ vendor_id: user.id }, { id: { $in: scope.serviceIds } }] }
-              : !scope.isSuperAdmin && scope.serviceIds.length
-              ? { id: { $in: scope.serviceIds } }
+              ? {
+                  $or: [
+                    { vendor_id: user.id },
+                    ...(scope.serviceIds.length ? [{ id: { $in: scope.serviceIds } }] : []),
+                  ],
+                }
+              : !scope.isSuperAdmin
+              ? { id: { $in: scope.serviceIds.length ? scope.serviceIds : [-1] } }
               : {}),
           })
             .select("id name charges duration_min")
@@ -174,7 +205,12 @@ export async function GET(request: NextRequest) {
             .lean();
           break;
         case "encounters": {
-          const encs = await PatientEncounter.find({ deleted_at: null })
+          const encFilter: Record<string, unknown> = { deleted_at: null };
+          if (scope.isDoctor) encFilter.doctor_id = user.id;
+          else if (!scope.isSuperAdmin || !scope.multiVendorEnabled) {
+            encFilter.clinic_id = { $in: scope.clinicIds.length ? scope.clinicIds : [-1] };
+          }
+          const encs = await PatientEncounter.find(encFilter)
             .select("id encounter_date user_id doctor_id")
             .sort({ id: -1 })
             .limit(150)
@@ -198,7 +234,12 @@ export async function GET(request: NextRequest) {
             .lean();
           break;
         case "bed-master": {
-          const beds = await BedMaster.find({ deleted_at: null })
+          const beds = await BedMaster.find({
+            deleted_at: null,
+            ...(!scope.isSuperAdmin || !scope.multiVendorEnabled
+              ? { clinic_id: { $in: scope.clinicIds.length ? scope.clinicIds : [-1] } }
+              : {}),
+          })
             .select("id bed clinic_id charges")
             .sort({ id: 1 })
             .limit(200)
@@ -215,7 +256,20 @@ export async function GET(request: NextRequest) {
           break;
         }
         case "medicines":
-          out[resName] = await Medicine.find({ deleted_at: null })
+          out[resName] = await Medicine.find({
+            deleted_at: null,
+            ...(!scope.isSuperAdmin
+              ? scope.isPharma
+                ? { pharma_id: user.id }
+                : {
+                    $or: [
+                      ...(scope.pharmaIds.length ? [{ pharma_id: { $in: scope.pharmaIds } }] : []),
+                      ...(scope.clinicIds.length ? [{ clinic_id: { $in: scope.clinicIds } }] : []),
+                      { created_by: user.id },
+                    ],
+                  }
+              : {}),
+          })
             .select("id name quntity selling_price")
             .sort({ name: 1 })
             .limit(300)
@@ -231,7 +285,21 @@ export async function GET(request: NextRequest) {
           out[resName] = await Manufacturer.find({}).select("id name").sort({ name: 1 }).limit(200).lean();
           break;
         case "suppliers":
-          out[resName] = await Supplier.find({ deleted_at: null })
+          out[resName] = await Supplier.find({
+            deleted_at: null,
+            ...(!scope.isSuperAdmin
+              ? {
+                  $or: [
+                    ...(scope.isPharma
+                      ? [{ pharma_id: user.id }]
+                      : scope.pharmaIds.length
+                      ? [{ pharma_id: { $in: scope.pharmaIds } }]
+                      : []),
+                    { created_by: user.id },
+                  ],
+                }
+              : {}),
+          })
             .select("id first_name last_name email")
             .sort({ id: -1 })
             .limit(200)

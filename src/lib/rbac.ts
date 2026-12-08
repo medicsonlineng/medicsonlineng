@@ -15,11 +15,30 @@ import {
 import {
   hasPermission,
   RESOURCE_PERMISSIONS,
+  SUPER_ADMIN_ONLY_RESOURCES,
   type CrudAction,
   type ResourcePermissionSpec,
 } from "./rbac-shared";
+import {
+  canAccessBackendPath,
+  getPrimaryBackendRole,
+  getRoleDashboardPath,
+  isStrictAdminRole,
+  isSuperAdminRole,
+} from "./role-access";
 
-export { hasPermission, RESOURCE_PERMISSIONS, type CrudAction, type ResourcePermissionSpec };
+export {
+  hasPermission,
+  RESOURCE_PERMISSIONS,
+  SUPER_ADMIN_ONLY_RESOURCES,
+  canAccessBackendPath,
+  getPrimaryBackendRole,
+  getRoleDashboardPath,
+  isStrictAdminRole,
+  isSuperAdminRole,
+  type CrudAction,
+  type ResourcePermissionSpec,
+};
 
 export function isBackendStaff(session: AuthSessionUser | null | undefined): boolean {
   if (!session) return false;
@@ -35,6 +54,10 @@ export function hasResourcePermission(
 ): boolean {
   if (!isBackendStaff(session)) return false;
   if (session!.roles.includes("admin")) return true;
+  if (resource === "permissions") return false;
+  if (SUPER_ADMIN_ONLY_RESOURCES.has(resource)) {
+    return isSuperAdminRole(session);
+  }
   const spec = RESOURCE_PERMISSIONS[resource];
   if (!spec) return session!.roles.includes("demo_admin");
   const required = spec[action];
@@ -319,6 +342,13 @@ export async function buildResourceTenantFilter(
     };
   }
 
+  if (resource === "requestservices") {
+    if (scope.isVendor) {
+      return { $or: [{ vendor_id: session.id }, { created_by: session.id }] };
+    }
+    return { id: -1 };
+  }
+
   return null;
 }
 
@@ -407,5 +437,9 @@ export async function assertRecordTenantAccess(
     return Boolean(exists);
   }
 
-  return true;
+  if (resource === "requestservices") {
+    return Number(row.vendor_id) === session.id || Number(row.created_by) === session.id;
+  }
+
+  return false;
 }

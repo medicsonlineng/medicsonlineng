@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { isSuperAdminRole } from "@/lib/rbac";
 import { uploadToR2, getSignedPrivateUrl, deleteFromR2 } from "@/lib/r2";
 import { logActivity } from "@/lib/notifications";
 import {
@@ -23,6 +24,9 @@ import {
 export async function GET(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!isSuperAdminRole(session)) {
+    return NextResponse.json({ status: false, message: "Forbidden: Super Admin access required." }, { status: 403 });
+  }
 
   await connectDB();
   const mode = request.nextUrl.searchParams.get("mode") || "backups";

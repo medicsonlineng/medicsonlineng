@@ -1,20 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { hasPermission, isBackendStaff } from "@/lib/rbac";
+import {
+  assertRecordTenantAccess,
+  hasPermission,
+  isBackendStaff,
+  resolveTenantScope,
+} from "@/lib/rbac";
 import { creditWallet, debitWallet, getOrCreateWallet } from "@/lib/payments";
 import { dispatchNotification } from "@/lib/notifications";
-import { WalletHistory } from "@/models";
+import { User, WalletHistory } from "@/models";
 
 export async function GET(request: NextRequest) {
   const session = await getSessionUser();
-  if (!isBackendStaff(session) || !hasPermission(session, ["view_customer", "edit_customer"])) {
+  if (!session || !isBackendStaff(session) || !hasPermission(session, ["view_customer", "edit_customer"])) {
     return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
   }
   const userId = Number(request.nextUrl.searchParams.get("user_id") || 0);
   if (!userId) return NextResponse.json({ status: false, message: "Missing user_id" }, { status: 400 });
 
   await connectDB();
+  const scope = await resolveTenantScope(session);
+  const targetUser = await User.findOne({ id: userId, deleted_at: null }).lean<Record<string, unknown>>();
+  if (!targetUser || !(await assertRecordTenantAccess("customers", targetUser, scope, session))) {
+    return NextResponse.json({ status: false, message: "Forbidden: patient outside tenant scope." }, { status: 403 });
+  }
   const [wallet, history] = await Promise.all([
     getOrCreateWallet(userId),
     WalletHistory.find({ user_id: userId }).sort({ id: -1 }).limit(30).lean<Array<Record<string, unknown>>>(),
@@ -28,6 +38,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
   }
   await connectDB();
+  const scope = await resolveTenantScope(session);
   const body = await request.json();
   const userId = Number(body.user_id || 0);
   const amount = Number(body.amount || 0);
@@ -36,6 +47,10 @@ export async function POST(request: NextRequest) {
 
   if (!userId || !Number.isFinite(amount) || amount <= 0) {
     return NextResponse.json({ status: false, message: "Valid patient ID and positive amount required." }, { status: 422 });
+  }
+  const targetUser = await User.findOne({ id: userId, deleted_at: null }).lean<Record<string, unknown>>();
+  if (!targetUser || !(await assertRecordTenantAccess("customers", targetUser, scope, session))) {
+    return NextResponse.json({ status: false, message: "Forbidden: patient outside tenant scope." }, { status: 403 });
   }
 
   if (mode === "debit") {

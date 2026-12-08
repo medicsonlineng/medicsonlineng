@@ -18,6 +18,9 @@ interface DashboardPayload {
   payment_history: Array<Record<string, unknown>>;
   top_clinics?: Array<Record<string, unknown>>;
   recent_vendors: Array<Record<string, unknown>>;
+  latest_prescriptions?: Array<Record<string, unknown>>;
+  top_suppliers?: Array<Record<string, unknown>>;
+  low_stock_alerts?: Array<Record<string, unknown>>;
 }
 
 function getGreeting(): string {
@@ -141,6 +144,7 @@ export function DashboardView({
         if (statusChartRef.current) {
           statusChartRef.current.innerHTML = "";
           const st = data.charts.appointment_status || {};
+          const isPharmaChart = (roleOverride || data?.role) === "pharma";
           const chart = new ApexCharts(statusChartRef.current, {
             chart: {
               type: "donut",
@@ -149,8 +153,12 @@ export function DashboardView({
               background: "transparent",
             },
             theme: { mode: isDark ? "dark" : "light" },
-            labels: ["Pending", "Confirmed", "Check In", "Checkout", "Cancelled"],
-            colors: ["#e5a900", "#5670CC", "#D68AF1", "#3ABA61", "#F67E7D"],
+            labels: isPharmaChart
+              ? ["In Stock", "Low Stock", "Expiring Soon", "Prescriptions", "Expired"]
+              : ["Pending", "Confirmed", "Check In", "Checkout", "Cancelled"],
+            colors: isPharmaChart
+              ? ["#3ABA61", "#e5a900", "#5670CC", "#D68AF1", "#F67E7D"]
+              : ["#e5a900", "#5670CC", "#D68AF1", "#3ABA61", "#F67E7D"],
             series: [
               st.pending || 0,
               st.confirmed || 0,
@@ -369,9 +377,13 @@ export function DashboardView({
                 <div className="card border-0 shadow-sm h-100">
                   <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
                     <h5 className="card-title mb-0 fw-semibold">
-                      {isVendor ? "Visited Patients" : "Appointment Status Distribution"}
+                      {isVendor
+                        ? "Visited Patients"
+                        : isPharma
+                        ? "Inventory & Rx Overview"
+                        : "Appointment Status Distribution"}
                     </h5>
-                    {!isVendor && (
+                    {!isVendor && !isPharma && (
                       <select
                         aria-label="Status period"
                         className="form-select form-select-sm w-auto"
@@ -410,12 +422,14 @@ export function DashboardView({
             )}
           </div>
 
-          {/* Row 2: Total Revenue Chart + Upcoming Appointments (Exact index.blade.php L461-569) */}
+          {/* Row 2: Total Revenue Chart + Upcoming Appointments / Latest Prescriptions */}
           <div className="row g-4 mb-4">
             <div className="col-xxl-8 col-lg-7">
               <div className="card border-0 shadow-sm h-100">
                 <div className="card-header bg-transparent border-bottom d-flex align-items-center justify-content-between flex-wrap gap-2 py-3">
-                  <h5 className="card-title mb-0 fw-semibold">Total Revenue</h5>
+                  <h5 className="card-title mb-0 fw-semibold">
+                    {isPharma ? "Pharmacy Revenue & Prescriptions" : "Total Revenue"}
+                  </h5>
                   <select
                     aria-label="Revenue period"
                     className="form-select form-select-sm w-auto"
@@ -434,56 +448,183 @@ export function DashboardView({
             </div>
 
             <div className="col-xxl-4 col-lg-5">
-              <div className="card border-0 shadow-sm h-100">
-                <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
-                  <h5 className="card-title mb-0 fw-semibold">Upcoming Appointments</h5>
-                  <Link href="/app/appointments" className="text-secondary small fw-semibold text-decoration-none">
-                    View All
-                  </Link>
-                </div>
-                <div className="card-body">
-                  <ul className="list-unstyled m-0 p-0 d-flex flex-column gap-3">
-                    {(data?.upcoming_appointments || []).map((a) => (
-                      <li key={Number(a.id)} className="bg-body p-3 rounded-3 border">
-                        <div className="row align-items-center g-2">
-                          <div className="col-4">
-                            <p className="mb-0 text-primary fw-semibold small">{String(a.appointment_date)}</p>
-                            <span className="mb-0 text-primary font-size-12">{String(a.appointment_time)}</span>
-                          </div>
-                          <div className="col-7">
-                            <div className="border-start ps-3">
-                              <h6 className="mb-1 fw-semibold line-count-1">{String(a.patient_name)}</h6>
-                              <p className="mb-1 small text-muted line-count-1">
-                                Clinic: {String(a.clinic_name)}
-                              </p>
-                              <span className="font-size-12 d-block line-count-1">
-                                {String(a.service_name)} By <b>{String(a.doctor_name)}</b>
+              {isPharma ? (
+                <div className="card border-0 shadow-sm h-100">
+                  <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
+                    <h5 className="card-title mb-0 fw-semibold">Latest Prescriptions</h5>
+                    <Link href="/app/prescription" className="text-secondary small fw-semibold text-decoration-none">
+                      View All
+                    </Link>
+                  </div>
+                  <div className="card-body">
+                    <ul className="list-unstyled m-0 p-0 d-flex flex-column gap-3">
+                      {(data?.latest_prescriptions || []).map((rx) => (
+                        <li key={Number(rx.encounter_id)} className="bg-body p-3 rounded-3 border">
+                          <div className="d-flex justify-content-between align-items-center gap-2">
+                            <div className="min-w-0">
+                              <h6 className="mb-1 fw-semibold text-truncate">{String(rx.patient_name)}</h6>
+                              <small className="text-muted d-block">
+                                Enc #{String(rx.encounter_id)} • {String(rx.doctor_name)} ({Number(rx.item_count || 0)} items)
+                              </small>
+                            </div>
+                            <div className="text-end flex-shrink-0">
+                              <div className="fw-bold text-primary">{formatCurrency(Number(rx.total_amount || 0))}</div>
+                              <span
+                                className={`badge ${
+                                  Number(rx.payment_status) === 1 ? "bg-success-subtle text-success" : "bg-warning-subtle text-warning"
+                                }`}
+                              >
+                                {Number(rx.payment_status) === 1 ? "Paid" : "Pending"}
                               </span>
                             </div>
                           </div>
-                          <div className="col-1 text-end px-0">
-                            <Link
-                              href={`/app/appointments/clinicAppointmentDetail/${a.id}`}
-                              className="text-body"
-                              title="View Appointment"
-                            >
-                              <i className="ph ph-caret-right" />
-                            </Link>
-                          </div>
-                        </div>
-                      </li>
-                    ))}
-                    {(data?.upcoming_appointments || []).length === 0 && (
-                      <li className="text-center py-4 text-muted small">No upcoming appointments available.</li>
-                    )}
-                  </ul>
+                        </li>
+                      ))}
+                      {(data?.latest_prescriptions || []).length === 0 && (
+                        <li className="text-center py-4 text-muted small">No prescriptions in your pharmacy queue yet.</li>
+                      )}
+                    </ul>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="card border-0 shadow-sm h-100">
+                  <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
+                    <h5 className="card-title mb-0 fw-semibold">Upcoming Appointments</h5>
+                    <Link href="/app/appointments" className="text-secondary small fw-semibold text-decoration-none">
+                      View All
+                    </Link>
+                  </div>
+                  <div className="card-body">
+                    <ul className="list-unstyled m-0 p-0 d-flex flex-column gap-3">
+                      {(data?.upcoming_appointments || []).map((a) => (
+                        <li key={Number(a.id)} className="bg-body p-3 rounded-3 border">
+                          <div className="row align-items-center g-2">
+                            <div className="col-4">
+                              <p className="mb-0 text-primary fw-semibold small">{String(a.appointment_date)}</p>
+                              <span className="mb-0 text-primary font-size-12">{String(a.appointment_time)}</span>
+                            </div>
+                            <div className="col-7">
+                              <div className="border-start ps-3">
+                                <h6 className="mb-1 fw-semibold line-count-1">{String(a.patient_name)}</h6>
+                                <p className="mb-1 small text-muted line-count-1">
+                                  Clinic: {String(a.clinic_name)}
+                                </p>
+                                <span className="font-size-12 d-block line-count-1">
+                                  {String(a.service_name)} By <b>{String(a.doctor_name)}</b>
+                                </span>
+                              </div>
+                            </div>
+                            <div className="col-1 text-end px-0">
+                              <Link
+                                href={`/app/appointments/clinicAppointmentDetail/${a.id}`}
+                                className="text-body"
+                                title="View Appointment"
+                              >
+                                <i className="ph ph-caret-right" />
+                              </Link>
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                      {(data?.upcoming_appointments || []).length === 0 && (
+                        <li className="text-center py-4 text-muted small">No upcoming appointments available.</li>
+                      )}
+                    </ul>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Row 3: Register Vendors / Top 10 Clinics + Payment History (Exact index.blade.php & vendor.blade.php) */}
+          {/* Row 3: Role-specific Bottom Grid (Admin Vendors / Vendor Top Clinics / Pharma Suppliers & Alerts + Payment History) */}
           <div className="row g-4">
+            {isPharma ? (
+              <>
+                <div className="col-xxl-5 col-lg-6">
+                  <div className="card border-0 shadow-sm h-100">
+                    <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
+                      <h5 className="card-title mb-0 fw-semibold">Top Suppliers</h5>
+                      <Link href="/app/suppliers" className="text-secondary small fw-semibold text-decoration-none">
+                        View All
+                      </Link>
+                    </div>
+                    <div className="table-responsive">
+                      <table className="table table-hover align-middle mb-0">
+                        <thead className="table-light">
+                          <tr>
+                            <th>Supplier</th>
+                            <th>Email</th>
+                            <th>Phone</th>
+                            <th>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(data?.top_suppliers || []).map((s) => (
+                            <tr key={Number(s.id)}>
+                              <td className="fw-semibold">{String(s.name)}</td>
+                              <td className="small text-muted">{String(s.email || "-")}</td>
+                              <td className="small">{String(s.contact_number || "-")}</td>
+                              <td>
+                                <span className={`badge ${Number(s.status) === 1 ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary"}`}>
+                                  {Number(s.status) === 1 ? "Active" : "Inactive"}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                          {(data?.top_suppliers || []).length === 0 && (
+                            <tr>
+                              <td colSpan={4} className="text-center py-4 text-muted small">
+                                No suppliers added yet.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+                <div className="col-xxl-7 col-lg-6">
+                  <div className="card border-0 shadow-sm h-100">
+                    <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
+                      <h5 className="card-title mb-0 fw-semibold">Low Stock &amp; Expiry Alerts</h5>
+                      <Link href="/app/medicine" className="text-secondary small fw-semibold text-decoration-none">
+                        Manage Inventory
+                      </Link>
+                    </div>
+                    <div className="table-responsive">
+                      <table className="table table-hover align-middle mb-0">
+                        <thead className="table-light">
+                          <tr>
+                            <th>Medicine</th>
+                            <th>In Stock</th>
+                            <th>Reorder Level</th>
+                            <th>Expiry Date</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(data?.low_stock_alerts || []).map((m) => (
+                            <tr key={Number(m.id)}>
+                              <td className="fw-semibold">{String(m.name)}</td>
+                              <td><span className="badge bg-warning-subtle text-warning">{Number(m.quntity || 0)}</span></td>
+                              <td className="small text-muted">{Number(m.re_order_level || 0)}</td>
+                              <td className="small">{String(m.expiry_date || "-")}</td>
+                            </tr>
+                          ))}
+                          {(data?.low_stock_alerts || []).length === 0 && (
+                            <tr>
+                              <td colSpan={4} className="text-center py-4 text-muted small">
+                                All stocked medicines are healthy.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
             {isAdmin && flags.multiVendor && (
               <div className="col-xxl-4 col-lg-5">
                 <div className="card border-0 shadow-sm h-100">
@@ -646,6 +787,8 @@ export function DashboardView({
                 </div>
               </div>
             </div>
+              </>
+            )}
           </div>
         </>
       )}

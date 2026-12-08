@@ -152,7 +152,7 @@ export async function POST(request: NextRequest) {
         clinic_id: clinicId,
       });
       await ensureDefaultDoctorSessions(userId, clinicId, userId);
-      const docComm = await Commission.findOne({ deleted_at: null, type: { $in: ["doctor", "service"] } }).sort({ id: 1 }).lean<{ id: number }>();
+      const docComm = await Commission.findOne({ deleted_at: null, type: { $in: ["doctor_commission", "doctor", "service"] } }).sort({ id: 1 }).lean<{ id: number }>();
       if (docComm?.id) {
         await createWithAutoId(EmployeeCommission, "employee_commissions", {
           employee_id: userId,
@@ -161,7 +161,7 @@ export async function POST(request: NextRequest) {
         });
       }
     } else if (userType === "pharma") {
-      const pharmaComm = await Commission.findOne({ deleted_at: null, type: { $in: ["pharma", "medicine", "service"] } }).sort({ id: 1 }).lean<{ id: number }>();
+      const pharmaComm = await Commission.findOne({ deleted_at: null, type: { $in: ["pharma_commission", "pharma", "medicine", "service"] } }).sort({ id: 1 }).lean<{ id: number }>();
       if (pharmaComm?.id) {
         await createWithAutoId(EmployeeCommission, "employee_commissions", {
           employee_id: userId,
@@ -175,14 +175,7 @@ export async function POST(request: NextRequest) {
         variables: { id: userId, name: `${firstName} ${lastName}` },
       });
     } else if (userType === "vendor") {
-      const venComm = await Commission.findOne({ deleted_at: null, type: { $in: ["vendor", "admin_fees", "service"] } }).sort({ id: 1 }).lean<{ id: number }>();
-      if (venComm?.id) {
-        await createWithAutoId(EmployeeCommission, "employee_commissions", {
-          employee_id: userId,
-          commission_id: Number(venComm.id),
-          created_by: userId,
-        });
-      }
+      // Clinic Admins (vendors) start clean with 0 clinics & residual clinic service earnings (no EmployeeCommission row in PHP)
       const optionalClinicName = String(body.clinic_name || "").trim();
       if (optionalClinicName) {
         const specInput = String(body.clinic_specialty || "").trim();

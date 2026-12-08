@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import {
+  assertRecordTenantAccess,
+  hasResourcePermission,
+  resolveTenantScope,
+} from "@/lib/rbac";
 import { generatePrescriptionPdfBuffer } from "@/lib/pdf";
 import { BRAND_NAME } from "@/lib/settings";
 import {
@@ -21,8 +26,23 @@ export async function GET(
   await connectDB();
   const { id } = await context.params;
   const encounterId = Number(id);
-  const encounter = await PatientEncounter.findOne({ id: encounterId }).lean<Record<string, unknown>>();
+  const encounter = await PatientEncounter.findOne({ id: encounterId, deleted_at: null }).lean<Record<string, unknown>>();
   if (!encounter) return NextResponse.json({ status: false, message: "Not found" }, { status: 404 });
+
+  const isPatientOwner =
+    session.user_type === "user" && Number(encounter.user_id) === session.id;
+  if (!isPatientOwner) {
+    if (
+      !hasResourcePermission(session, "encounters", "view") &&
+      !hasResourcePermission(session, "prescriptions", "view")
+    ) {
+      return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+    }
+    const scope = await resolveTenantScope(session);
+    if (!(await assertRecordTenantAccess("encounters", encounter, scope, session))) {
+      return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+    }
+  }
 
   const [patient, doctor, clinic, hist, rxList] = await Promise.all([
     User.findOne({ id: Number(encounter.user_id) }).lean<Record<string, unknown>>(),

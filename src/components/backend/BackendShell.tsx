@@ -6,6 +6,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
 import { AVAILABLE_LOCALES, type LocaleCode } from "@/lib/i18n";
+import {
+  canAccessBackendPath,
+  getPrimaryBackendRole,
+  getRoleDashboardPath,
+} from "@/lib/role-access";
 import { GlobalBookingOffcanvas } from "./GlobalBookingOffcanvas";
 import { PortalDropdown } from "@/components/common/PortalDropdown";
 
@@ -26,7 +31,15 @@ interface NavGroup {
   children?: NavChild[];
 }
 
-export function BackendShell({ children }: { children: React.ReactNode }) {
+export function BackendShell({
+  children,
+  initialForbidden = false,
+  initialPath = "",
+}: {
+  children: React.ReactNode;
+  initialForbidden?: boolean;
+  initialPath?: string;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const {
@@ -124,21 +137,39 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
     router.push(n.href || "/app/notifications");
   };
 
-  const isAdmin = hasRole(["admin", "demo_admin"]);
-  const isVendor = hasRole("vendor");
-  const isDoctor = hasRole("doctor");
-  const isReceptionist = hasRole("receptionist");
-  const isPharma = hasRole("pharma");
+  const primaryRole = getPrimaryBackendRole(user);
+  const isAdmin = primaryRole === "admin" || primaryRole === "demo_admin";
+  const isStrictAdmin = primaryRole === "admin";
+  const isVendor = primaryRole === "vendor";
+  const isDoctor = primaryRole === "doctor";
+  const isReceptionist = primaryRole === "receptionist";
+  const isPharma = primaryRole === "pharma";
 
-  const dashboardHref = isDoctor
-    ? "/app/doctor-dashboard"
-    : isReceptionist
-    ? "/app/receptionist-dashboard"
-    : isVendor
-    ? "/app/vendor-dashboard"
-    : isPharma
-    ? "/app/pharma-dashboard"
-    : "/app";
+  const dashboardHref = user ? getRoleDashboardPath(user) : "/app";
+  const currentPath = pathname || initialPath || "/app";
+  const clientDenied = Boolean(
+    initialForbidden ||
+      (user &&
+        !canAccessBackendPath(user, currentPath, {
+          multiVendorEnabled: flags.multiVendor,
+          pharmaActive: flags.pharmaActive,
+        }))
+  );
+
+  useEffect(() => {
+    if (!user || !clientDenied) return;
+    const isDashPath = [
+      "/app",
+      "/app/dashboard",
+      "/app/vendor-dashboard",
+      "/app/doctor-dashboard",
+      "/app/receptionist-dashboard",
+      "/app/pharma-dashboard",
+    ].includes(currentPath);
+    if (isDashPath && dashboardHref !== currentPath) {
+      router.replace(dashboardHref);
+    }
+  }, [user, clientDenied, currentPath, dashboardHref, router]);
 
   const toggleGroup = (key: string) => {
     setOpenMenus((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -166,11 +197,11 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       key: "bed",
       title: "Bed Management",
       icon: "ph ph-bed",
-      show: hasPermission(["view_bed_master", "view_bed_type", "view_allocations"]),
+      show: !isPharma && hasPermission(["view_bed_master", "view_bed_type", "view_allocations"]),
       children: [
         { title: "Bed Allocation", href: "/app/bed-allocation", icon: "ph ph-bed", show: hasPermission("view_allocations") },
         { title: "All Beds", href: "/app/bed-master", icon: "ph ph-bed", show: hasPermission("view_bed_master") },
-        { title: "Bed Type", href: "/app/bed-type", icon: "ph ph-squares-four", show: !isDoctor && hasPermission("view_bed_type") },
+        { title: "Bed Type", href: "/app/bed-type", icon: "ph ph-squares-four", show: isAdmin && hasPermission("view_bed_type") },
         { title: "Bed Status", href: "/app/bed-status", icon: "ph ph-calendar-check", show: hasPermission(["view_bed_master", "view_allocations"]) },
       ],
     },
@@ -181,7 +212,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       show: !isPharma && hasPermission(["view_encounter", "view_encounter_template"]),
       children: [
         { title: "Encounter List", href: "/app/encounter", icon: "ph ph-list-bullets", show: hasPermission("view_encounter") },
-        { title: "Encounter Template", href: "/app/encounter-template", icon: "ph ph-layout", show: hasPermission("view_encounter_template") },
+        { title: "Encounter Template", href: "/app/encounter-template", icon: "ph ph-layout", show: isAdmin && hasPermission("view_encounter_template") },
         { title: "Problems", href: "/app/problems", icon: "ph ph-warning-diamond", show: isAdmin && hasPermission("view_constant") },
         { title: "Observations", href: "/app/observation", icon: "ph ph-eye", show: isAdmin && hasPermission("view_constant") },
       ],
@@ -245,7 +276,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Reviews",
       href: "/app/doctors-review",
       icon: "ph ph-star",
-      show: !isPharma && hasPermission("view_reviews"),
+      show: (isAdmin || isVendor || isDoctor) && hasPermission("view_reviews"),
     },
 
     // USERS
@@ -360,7 +391,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Manufacturers",
       href: "/app/manufacturers",
       icon: "ph ph-factory",
-      show: (isAdmin || isPharma) && hasPermission("view_medicine"),
+      show: isAdmin && hasPermission("view_medicine"),
       blurred: !flags.pharmaActive,
     },
 
@@ -462,8 +493,25 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       show: isAdmin && flags.multiVendor && hasPermission("view_vendor_payouts"),
     },
 
-    // SYSTEM
-    { key: "sec_system", section: "SYSTEM", show: isAdmin || isVendor || isDoctor || hasPermission("view_setting") },
+    // ACCOUNT (for non-Super-Admin roles: Notifications + My Profile without System Settings)
+    { key: "sec_account", section: "ACCOUNT", show: !isAdmin },
+    {
+      key: "staff_notifications",
+      title: "Notifications",
+      href: "/app/notifications",
+      icon: "ph ph-bell",
+      show: !isAdmin,
+    },
+    {
+      key: "staff_profile",
+      title: "My Profile",
+      href: "/app/my-profile",
+      icon: "ph ph-user-circle",
+      show: !isAdmin,
+    },
+
+    // SYSTEM (Strictly Super Admin Only)
+    { key: "sec_system", section: "SYSTEM", show: isAdmin },
     {
       key: "sys_svc",
       title: "System Services",
@@ -471,38 +519,38 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       icon: "ph ph-airplay",
       show: isAdmin && flags.multiVendor && hasPermission("view_system_service"),
     },
-    { key: "plugins", title: "Plugins", href: "/app/plugins", icon: "ph ph-puzzle-piece", show: isAdmin && hasPermission("view_setting") },
-    { key: "incidence", title: "Incidence Reports", href: "/app/incidence", icon: "ph ph-warning-circle", show: isAdmin && hasPermission("view_incidence_report") },
+    { key: "plugins", title: "Plugins", href: "/app/plugins", icon: "ph ph-puzzle-piece", show: isAdmin },
+    { key: "incidence", title: "Incidence Reports", href: "/app/incidence", icon: "ph ph-warning-circle", show: isAdmin },
     {
       key: "settings",
       title: "Settings",
       href: "/app/settings",
       icon: "ph ph-gear-six",
-      show: hasPermission(["view_setting", "edit_setting", "setting_holiday", "setting_doctor_holiday", "setting_telemed_service"]),
+      show: isAdmin,
     },
-    { key: "blog", title: "Blogs", href: "/app/blog", icon: "ph ph-pencil-simple", show: isAdmin && hasPermission("view_pages") },
+    { key: "blog", title: "Blogs", href: "/app/blog", icon: "ph ph-pencil-simple", show: isAdmin },
     {
       key: "location",
       title: "Locations",
       icon: "ph ph-map-pin-line",
-      show: isAdmin && hasPermission(["view_city", "view_state", "view_country"]),
+      show: isAdmin,
       children: [
-        { title: "Cities", href: "/app/city", icon: "ph ph-city", show: hasPermission("view_city") },
-        { title: "States", href: "/app/state", icon: "ph ph-map-trifold", show: hasPermission("view_state") },
-        { title: "Countries", href: "/app/country", icon: "ph ph-globe-hemisphere-east", show: hasPermission("view_country") },
+        { title: "Cities", href: "/app/city", icon: "ph ph-city", show: isAdmin },
+        { title: "States", href: "/app/state", icon: "ph ph-map-trifold", show: isAdmin },
+        { title: "Countries", href: "/app/country", icon: "ph ph-globe-hemisphere-east", show: isAdmin },
       ],
     },
-    { key: "pages", title: "Pages", href: "/app/pages", icon: "ph ph-note", show: isAdmin && hasPermission("view_pages") },
-    { key: "app_banners", title: "App Banners", href: "/app/app-banners", icon: "ph ph-exam", show: isAdmin && hasPermission("view_app_banner") },
-    { key: "custom_forms", title: "Custom Forms", href: "/app/settings/customform", icon: "ph ph-table", show: isAdmin && hasPermission("setting_custom_fields") },
+    { key: "pages", title: "Pages", href: "/app/pages", icon: "ph ph-note", show: isAdmin },
+    { key: "app_banners", title: "App Banners", href: "/app/app-banners", icon: "ph ph-exam", show: isAdmin },
+    { key: "custom_forms", title: "Custom Forms", href: "/app/settings/customform", icon: "ph ph-table", show: isAdmin },
     {
       key: "notifications",
       title: "Notifications",
       icon: "ph ph-bell",
-      show: hasPermission(["view_notification", "view_notification_template"]),
+      show: isAdmin,
       children: [
-        { title: "Notification List", href: "/app/notifications", icon: "ph ph-list-bullets", show: hasPermission("view_notification") },
-        { title: "Templates", href: "/app/notification-templates", icon: "ph ph-layout", show: isAdmin && hasPermission("view_notification_template") },
+        { title: "Notification List", href: "/app/notifications", icon: "ph ph-list-bullets", show: isAdmin },
+        { title: "Templates", href: "/app/notification-templates", icon: "ph ph-layout", show: isAdmin },
       ],
     },
     {
@@ -510,17 +558,17 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Frontend Setting",
       href: "/app/frontend-setting",
       icon: "ph ph-layout",
-      show: isAdmin && hasPermission("view_setting"),
+      show: isAdmin,
     },
-    { key: "faqs", title: "FAQs", href: "/app/faqs", icon: "ph ph-question", show: isAdmin && hasPermission("view_pages") },
+    { key: "faqs", title: "FAQs", href: "/app/faqs", icon: "ph ph-question", show: isAdmin },
     {
       key: "logs",
       title: "Backups & Logs",
       icon: "ph ph-database",
-      show: isAdmin && hasPermission(["view_backup", "view_logs"]),
+      show: isAdmin,
       children: [
-        { title: "DB Backups", href: "/app/backups", icon: "ph ph-cloud-arrow-down", show: hasPermission("view_backup") },
-        { title: "Activity Logs", href: "/app/backups/logs", icon: "ph ph-clock-clockwise", show: hasPermission("view_logs") },
+        { title: "DB Backups", href: "/app/backups", icon: "ph ph-cloud-arrow-down", show: isAdmin },
+        { title: "Activity Logs", href: "/app/backups/logs", icon: "ph ph-clock-clockwise", show: isAdmin },
       ],
     },
     {
@@ -528,7 +576,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
       title: "Access Control",
       href: "/app/permission-role",
       icon: "ph ph-shield-check",
-      show: hasRole("admin") || hasPermission("view_permission"),
+      show: isStrictAdmin,
     },
   ];
 
@@ -723,12 +771,26 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                     <i className="ph ph-hospital me-1" /> Clinics
                   </Link>
                 )}
-                <Link href="/app/appointments" className={`btn btn-sm ${pathname.startsWith("/app/appointments") ? "btn-primary" : "btn-light"}`}>
-                  <i className="ph ph-sliders-horizontal me-1" /> Appointments
-                </Link>
-                <Link href="/app/encounter" className={`btn btn-sm ${pathname.startsWith("/app/encounter") ? "btn-primary" : "btn-light"}`}>
-                  <i className="ph ph-clock-counter-clockwise me-1" /> Encounters
-                </Link>
+                {!isPharma && hasPermission("view_clinic_appointment_list") && (
+                  <Link href="/app/appointments" className={`btn btn-sm ${pathname.startsWith("/app/appointments") ? "btn-primary" : "btn-light"}`}>
+                    <i className="ph ph-sliders-horizontal me-1" /> Appointments
+                  </Link>
+                )}
+                {!isPharma && hasPermission("view_encounter") && (
+                  <Link href="/app/encounter" className={`btn btn-sm ${pathname.startsWith("/app/encounter") ? "btn-primary" : "btn-light"}`}>
+                    <i className="ph ph-clock-counter-clockwise me-1" /> Encounters
+                  </Link>
+                )}
+                {isPharma && flags.pharmaActive && (
+                  <>
+                    <Link href="/app/prescription" className={`btn btn-sm ${pathname.startsWith("/app/prescription") ? "btn-primary" : "btn-light"}`}>
+                      <i className="ph ph-notepad me-1" /> Prescriptions
+                    </Link>
+                    <Link href="/app/medicine" className={`btn btn-sm ${pathname.startsWith("/app/medicine") ? "btn-primary" : "btn-light"}`}>
+                      <i className="ph ph-pill me-1" /> Medicines
+                    </Link>
+                  </>
+                )}
               </div>
             </div>
 
@@ -964,16 +1026,29 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                   >
                     <i className="ph ph-squares-four" /> Dashboard
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowProfileMenu(false);
-                      router.push("/app/appointments");
-                    }}
-                    className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-2 px-3 py-2 rounded small fw-medium"
-                  >
-                    <i className="ph ph-calendar-check" /> Appointments
-                  </button>
+                  {!isPharma ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        router.push("/app/appointments");
+                      }}
+                      className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-2 px-3 py-2 rounded small fw-medium"
+                    >
+                      <i className="ph ph-calendar-check" /> Appointments
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        router.push("/app/prescription");
+                      }}
+                      className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-2 px-3 py-2 rounded small fw-medium"
+                    >
+                      <i className="ph ph-notepad" /> Prescriptions
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -984,7 +1059,7 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
                   >
                     <i className="ph ph-user" /> My Profile
                   </button>
-                  {(isAdmin || isVendor || isDoctor) && (
+                  {isAdmin && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1014,7 +1089,24 @@ export function BackendShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="container-fluid content-inner py-4 flex-grow-1" id="page_layout">
-          {children}
+          {clientDenied ? (
+            <div className="card border-0 shadow-sm p-5 text-center mx-auto my-5" style={{ maxWidth: 540 }}>
+              <div className="mx-auto mb-3 d-flex align-items-center justify-content-center rounded-circle bg-danger-subtle text-danger" style={{ width: 64, height: 64 }}>
+                <i className="ph ph-shield-warning fs-1" />
+              </div>
+              <h4 className="fw-bold mb-2">403 — Access Restricted</h4>
+              <p className="text-muted mb-4">
+                Your current role (<strong className="text-capitalize">{primaryRole || "staff"}</strong>) does not have permission to access this administrative or restricted module.
+              </p>
+              <div>
+                <Link href={dashboardHref} className="btn btn-primary px-4">
+                  <i className="ph ph-arrow-left me-1" /> Return to My Dashboard
+                </Link>
+              </div>
+            </div>
+          ) : (
+            children
+          )}
         </div>
 
         <footer className="footer border-top py-3 px-4 bg-body mt-auto">

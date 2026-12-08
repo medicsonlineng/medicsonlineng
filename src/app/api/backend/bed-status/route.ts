@@ -1,21 +1,37 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { hasResourcePermission, resolveTenantScope } from "@/lib/rbac";
 import { getPrimaryCurrency } from "@/lib/settings";
 import { BedMaster, BedType, BedAllocation, Clinic, User } from "@/models";
 
 export async function GET(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
+  if (!hasResourcePermission(session, "bed-master", "view")) {
+    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  }
 
   await connectDB();
+  const scope = await resolveTenantScope(session);
   const sp = request.nextUrl.searchParams;
   const clinicId = Number(sp.get("clinic_id") || 0);
   const bedTypeId = Number(sp.get("bed_type_id") || 0);
   const filterState = sp.get("state") || ""; // available | occupied | maintenance
 
   const bedQuery: Record<string, unknown> = { deleted_at: null };
-  if (clinicId) bedQuery.clinic_id = clinicId;
+  const clinicFilter: Record<string, unknown> = { deleted_at: null };
+  if (!scope.isSuperAdmin || !scope.multiVendorEnabled) {
+    const allowedClinics = scope.clinicIds.length ? scope.clinicIds : [-1];
+    clinicFilter.id = { $in: allowedClinics };
+    bedQuery.clinic_id = clinicId
+      ? allowedClinics.includes(clinicId)
+        ? clinicId
+        : -1
+      : { $in: allowedClinics };
+  } else if (clinicId) {
+    bedQuery.clinic_id = clinicId;
+  }
   if (bedTypeId) bedQuery.bed_type_id = bedTypeId;
 
   const today = new Date().toISOString().slice(0, 10);
@@ -23,10 +39,13 @@ export async function GET(request: NextRequest) {
   const [beds, bedTypes, clinics, activeAllocations, currency] = await Promise.all([
     BedMaster.find(bedQuery).sort({ id: 1 }).lean<Array<Record<string, unknown>>>(),
     BedType.find({ deleted_at: null }).lean<Array<Record<string, unknown>>>(),
-    Clinic.find({ deleted_at: null }).lean<Array<Record<string, unknown>>>(),
+    Clinic.find(clinicFilter).lean<Array<Record<string, unknown>>>(),
     BedAllocation.find({
       deleted_at: null,
       status: 1,
+      ...(!scope.isSuperAdmin || !scope.multiVendorEnabled
+        ? { clinic_id: { $in: scope.clinicIds.length ? scope.clinicIds : [-1] } }
+        : {}),
       $or: [{ discharge_date: null }, { discharge_date: "" }, { discharge_date: { $gte: today } }],
     }).lean<Array<Record<string, unknown>>>(),
     getPrimaryCurrency(),

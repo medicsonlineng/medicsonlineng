@@ -1,8 +1,12 @@
 "use client";
 import { toast } from "sonner";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+import { useApp } from "@/components/providers/AppProvider";
 
 export default function RequestServicesAdminPage() {
+  const { hasRole } = useApp();
+  const isSuperAdmin = hasRole(["admin", "demo_admin"]);
+
   const act = async (action: string, row: Record<string, unknown>, reload: () => void) => {
     const res = await fetch("/api/backend/crud/requestservices", {
       method: "POST",
@@ -17,7 +21,11 @@ export default function RequestServicesAdminPage() {
     <KiviCrudModule
       resource="requestservices"
       title="Service Requests"
-      subtitle="Approve or decline new medical services requested by clinic vendors."
+      subtitle={
+        isSuperAdmin
+          ? "Approve or decline new medical services requested by clinic vendors."
+          : "Request new master medical services for your clinics (pending Super Admin approval)."
+      }
       columns={[
         { key: "id", label: "ID" },
         { key: "name", label: "Requested Service" },
@@ -30,10 +38,14 @@ export default function RequestServicesAdminPage() {
         { name: "type", label: "Type", type: "select", defaultValue: "in_clinic", options: [{ value: "in_clinic", label: "In-Clinic" }, { value: "online", label: "Online" }] },
         { name: "description", label: "Description", type: "textarea" },
       ]}
-      extraActions={[
-        { label: "Approve", icon: "ph ph-check", className: "btn-outline-success", onClick: (r, rl) => act("approve_request", r, rl) },
-        { label: "Decline", icon: "ph ph-x", className: "btn-outline-danger", onClick: (r, rl) => act("decline_request", r, rl) },
-      ]}
+      extraActions={
+        isSuperAdmin
+          ? [
+              { label: "Approve", icon: "ph ph-check", className: "btn-outline-success", onClick: (r, rl) => act("approve_request", r, rl) },
+              { label: "Decline", icon: "ph ph-x", className: "btn-outline-danger", onClick: (r, rl) => act("decline_request", r, rl) },
+            ]
+          : []
+      }
     />
   );
 }

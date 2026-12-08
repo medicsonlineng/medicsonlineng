@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
+import { isStrictAdminRole } from "@/lib/rbac";
 import { Role, Permission, RoleHasPermission, createWithAutoId } from "@/models";
 
 export async function GET() {
   const session = await getSessionUser();
-  if (!session || (!session.roles.includes("admin") && !hasPermission(session, "view_permission"))) {
-    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  if (!session || !isStrictAdminRole(session)) {
+    return NextResponse.json({ status: false, message: "Forbidden: Super Admin access required." }, { status: 403 });
   }
 
   await connectDB();
