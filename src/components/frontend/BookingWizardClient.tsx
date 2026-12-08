@@ -91,12 +91,20 @@ export function BookingWizardClient({
         toast.info(loc.message || "Location access declined.");
         return;
       }
+      const addrLabel =
+        (loc.formatted_address || "").trim() ||
+        [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ");
+      if (loc.isApproximate) {
+        const kmRadius = loc.accuracyMeters ? Math.max(1, Math.round(loc.accuracyMeters / 1000)) : 25;
+        toast.warning(
+          `Your device returned approximate ISP routing (${addrLabel || "network gateway"}, ~${kmRadius} km accuracy). Enable Precise Location or choose your hospital directly.`
+        );
+        return;
+      }
+
       const coords = { lat: loc.latitude, lng: loc.longitude };
       setUserCoords(coords);
-      setUserAddressLabel(
-        (loc.formatted_address || "").trim() ||
-          [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ")
-      );
+      setUserAddressLabel(addrLabel);
       const sorted = sortClinicsByDistance(clinics, coords.lat, coords.lng);
       if (sorted[0]) setSelectedClinic(sorted[0]);
       toast.success(

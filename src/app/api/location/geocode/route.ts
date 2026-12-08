@@ -66,6 +66,9 @@ const CITY_FALLBACK_COORDS: Array<{
   { keywords: /garki|apo/i, lat: "9.033900", lng: "7.493900", city: "Garki, Abuja", state: "Abuja", postcode: "900247" },
   { keywords: /abuja|fct|federal capital|life camp|gwarinpa/i, lat: "9.076500", lng: "7.398600", city: "Abuja", state: "Abuja", postcode: "900001" },
   { keywords: /port harcourt|new gra|rivers/i, lat: "4.815600", lng: "7.049800", city: "Port Harcourt", state: "Rivers", postcode: "500001" },
+  { keywords: /bodija|agodi|ui\b|university of ibadan/i, lat: "7.433800", lng: "3.911700", city: "Bodija, Ibadan", state: "Oyo", postcode: "200212" },
+  { keywords: /ring road|challenge|dugbe|mokola/i, lat: "7.367500", lng: "3.873200", city: "Ring Road, Ibadan", state: "Oyo", postcode: "200252" },
+  { keywords: /akobo|iwo road|egbeda/i, lat: "7.419600", lng: "3.949800", city: "Akobo, Ibadan", state: "Oyo", postcode: "200222" },
   { keywords: /ibadan|oyo/i, lat: "7.377500", lng: "3.947000", city: "Ibadan", state: "Oyo", postcode: "200001" },
   { keywords: /kano/i, lat: "12.002200", lng: "8.592000", city: "Kano", state: "Kano", postcode: "700001" },
   { keywords: /enugu/i, lat: "6.458400", lng: "7.546400", city: "Enugu", state: "Enugu", postcode: "400001" },
@@ -186,13 +189,20 @@ async function matchGeoHierarchy(
   }
 
   // Fallback for districts/suburbs (e.g. Ikoyi / Victoria Island -> Lagos, Wuse / Garki -> Abuja)
+  // Exclude state/country tokens so "Oyo State" or "Kano State" doesn't override sub-district fallbacks
   if (!cityId && candidateCities.length > 0) {
-    const altTokens = fallbackDisplayText
-      .split(",")
-      .map((t) => normalizePlaceName(t))
-      .filter((t) => t.length >= 3);
-    for (const tok of altTokens) {
-      const hitAlt = candidateCities.find((c) => normalizePlaceName(c.name) === tok);
+    const rawParts = fallbackDisplayText.split(",");
+    const altTokens = rawParts
+      .map((t) => ({ raw: t.trim(), norm: normalizePlaceName(t) }))
+      .filter(
+        ({ raw, norm }) =>
+          norm.length >= 3 &&
+          norm !== cleanState &&
+          norm !== cleanCountry &&
+          !/\b(state|province)\b/i.test(raw)
+      );
+    for (const { norm } of altTokens) {
+      const hitAlt = candidateCities.find((c) => normalizePlaceName(c.name) === norm);
       if (hitAlt) {
         cityId = Number(hitAlt.id);
         break;

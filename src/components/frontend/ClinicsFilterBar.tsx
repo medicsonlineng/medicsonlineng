@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { EnrichedClinic } from "@/lib/frontend-data";
 import { ClinicCard } from "@/components/frontend/Cards";
 import { LocationPickerMap, type GeocodeSuggestion } from "@/components/common/LocationPickerMap";
-import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
+import { resolveCurrentClientLocation, type ResolvedClientLocation } from "@/lib/client-geolocation";
 
 export function ClinicsFilterBar({
   initialSearch = "",
@@ -41,6 +41,11 @@ export function ClinicsFilterBar({
   const [locating, setLocating] = useState(false);
   const [suggestions, setSuggestions] = useState<GeocodeSuggestion[]>([]);
   const [showSuggest, setShowSuggest] = useState(false);
+  const [approxCandidate, setApproxCandidate] = useState<{
+    loc: ResolvedClientLocation;
+    resolvedAddr: string;
+  } | null>(null);
+  const locInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setSearch(initialSearch);
@@ -126,10 +131,11 @@ export function ClinicsFilterBar({
 
   const handleUseMyLocation = async () => {
     setLocating(true);
+    setApproxCandidate(null);
     try {
       const loc = await resolveCurrentClientLocation();
       if (!loc.ok || loc.latitude === undefined || loc.longitude === undefined) {
-        toast.error(loc.message || "Unable to access your location. Enter an address or select a state/city.");
+        toast.error(loc.message || "Unable to access your location. Enter your city/area or select a state.");
         return;
       }
 
@@ -140,6 +146,15 @@ export function ClinicsFilterBar({
         [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ") ||
         `${nextLat}, ${nextLng}`;
 
+      if (loc.isApproximate) {
+        setApproxCandidate({ loc, resolvedAddr });
+        locInputRef.current?.focus();
+        toast.warning(
+          `Your device/ISP returned an approximate gateway (${resolvedAddr}). Enable Precise GPS or type your real city (e.g. Ibadan, Oyo State) above.`
+        );
+        return;
+      }
+
       setLocAddress(resolvedAddr);
       setLat(nextLat);
       setLng(nextLng);
@@ -148,11 +163,7 @@ export function ClinicsFilterBar({
       setShowSuggest(false);
       setSuggestions([]);
 
-      toast.success(
-        loc.source === "ip"
-          ? `Showing nearest hospitals near approximate location: ${resolvedAddr}`
-          : `Showing nearest hospitals to ${resolvedAddr}`
-      );
+      toast.success(`Showing nearest hospitals to ${resolvedAddr}`);
       pushFilter({
         locAddress: resolvedAddr,
         lat: nextLat,
@@ -213,12 +224,16 @@ export function ClinicsFilterBar({
               <i className="ph ph-map-pin-line text-primary" />
             </span>
             <input
+              ref={locInputRef}
               type="text"
               className="form-control"
               aria-label="Your Location or Area"
               placeholder="Your area/address for nearby..."
               value={locAddress}
-              onChange={(e) => handleLocAddressChange(e.target.value)}
+              onChange={(e) => {
+                setApproxCandidate(null);
+                handleLocAddressChange(e.target.value);
+              }}
               onFocus={() => suggestions.length > 0 && setShowSuggest(true)}
             />
           </div>
@@ -281,7 +296,57 @@ export function ClinicsFilterBar({
           </select>
         </div>
 
-        {hasGeo && (
+        {approxCandidate && (
+        <div className="alert alert-warning py-2 px-3 mt-2 mb-0 font-size-13 d-flex flex-wrap align-items-center justify-content-between gap-2">
+          <div>
+            <i className="ph ph-warning-circle me-1" />
+            Device/ISP returned approximate routing: <strong>{approxCandidate.resolvedAddr}</strong>
+            {approxCandidate.loc.accuracyMeters
+              ? ` (~${Math.max(1, Math.round(approxCandidate.loc.accuracyMeters / 1000))} km)`
+              : ""}
+            . Type your city (e.g. <strong>Ibadan</strong>) in the location box above or enable Precise GPS.
+          </div>
+          <div className="d-flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const { loc, resolvedAddr } = approxCandidate;
+                if (loc.latitude === undefined || loc.longitude === undefined) return;
+                const nLat = loc.latitude.toFixed(6);
+                const nLng = loc.longitude.toFixed(6);
+                setApproxCandidate(null);
+                setLocAddress(resolvedAddr);
+                setLat(nLat);
+                setLng(nLng);
+                setRadius("0");
+                pushFilter({
+                  locAddress: resolvedAddr,
+                  lat: nLat,
+                  lng: nLng,
+                  radius: "0",
+                  stateId: "",
+                  cityId: "",
+                });
+              }}
+              className="btn btn-sm btn-warning py-0 px-2"
+            >
+              Sort Anyway (All Distances)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setApproxCandidate(null);
+                locInputRef.current?.focus();
+              }}
+              className="btn btn-sm btn-outline-secondary py-0 px-2"
+            >
+              Type City Instead
+            </button>
+          </div>
+        </div>
+      )}
+
+      {hasGeo && (
           <div className="col-lg-2 col-md-4">
             <select
               className="form-select"
@@ -331,6 +396,56 @@ export function ClinicsFilterBar({
           )}
         </div>
       </form>
+
+      {approxCandidate && (
+        <div className="alert alert-warning py-2 px-3 mt-2 mb-0 font-size-13 d-flex flex-wrap align-items-center justify-content-between gap-2">
+          <div>
+            <i className="ph ph-warning-circle me-1" />
+            Device/ISP returned approximate routing: <strong>{approxCandidate.resolvedAddr}</strong>
+            {approxCandidate.loc.accuracyMeters
+              ? ` (~${Math.max(1, Math.round(approxCandidate.loc.accuracyMeters / 1000))} km)`
+              : ""}
+            . Type your city (e.g. <strong>Ibadan</strong>) in the location box above or enable Precise GPS.
+          </div>
+          <div className="d-flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const { loc, resolvedAddr } = approxCandidate;
+                if (loc.latitude === undefined || loc.longitude === undefined) return;
+                const nLat = loc.latitude.toFixed(6);
+                const nLng = loc.longitude.toFixed(6);
+                setApproxCandidate(null);
+                setLocAddress(resolvedAddr);
+                setLat(nLat);
+                setLng(nLng);
+                setRadius("0");
+                pushFilter({
+                  locAddress: resolvedAddr,
+                  lat: nLat,
+                  lng: nLng,
+                  radius: "0",
+                  stateId: "",
+                  cityId: "",
+                });
+              }}
+              className="btn btn-sm btn-warning py-0 px-2"
+            >
+              Sort Anyway (All Distances)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setApproxCandidate(null);
+                locInputRef.current?.focus();
+              }}
+              className="btn btn-sm btn-outline-secondary py-0 px-2"
+            >
+              Type City Instead
+            </button>
+          </div>
+        </div>
+      )}
 
       {hasGeo && (
         <div className="mt-2 pt-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-2 font-size-13">

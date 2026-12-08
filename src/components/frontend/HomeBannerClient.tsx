@@ -113,11 +113,20 @@ export function HomeBannerClient({
         return;
       }
 
-      const coords = { lat: loc.latitude, lng: loc.longitude };
-      setUserCoords(coords);
       const addrLabel =
         (loc.formatted_address || "").trim() ||
         [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ");
+
+      if (loc.isApproximate) {
+        const kmRadius = loc.accuracyMeters ? Math.max(1, Math.round(loc.accuracyMeters / 1000)) : 25;
+        toast.warning(
+          `Your browser/ISP only returned an approximate location (${addrLabel || "network gateway"}, ~${kmRadius} km accuracy). Please enable Precise Location or select your hospital manually.`
+        );
+        return;
+      }
+
+      const coords = { lat: loc.latitude, lng: loc.longitude };
+      setUserCoords(coords);
       setUserAddressLabel(addrLabel);
 
       let sorted = sortClinicsByDistance(baseMatchingClinics, coords.lat, coords.lng);

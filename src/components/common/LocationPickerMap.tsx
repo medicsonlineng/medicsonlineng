@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { toast } from "sonner";
-import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
+import { resolveCurrentClientLocation, type ResolvedClientLocation } from "@/lib/client-geolocation";
 
 export interface GeocodeSuggestion {
   display_name: string;
@@ -136,6 +136,7 @@ export function LocationPickerMap({
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastRegionQueryRef = useRef<string>("");
   const lastTypedRef = useRef<string>(address);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const parsedLat = Number(latitude);
   const parsedLng = Number(longitude);
@@ -150,6 +151,10 @@ export function LocationPickerMap({
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
   const [resolvedCaption, setResolvedCaption] = useState<string>("");
+  const [approxCandidate, setApproxCandidate] = useState<{
+    loc: ResolvedClientLocation;
+    resolvedAddr: string;
+  } | null>(null);
 
   const onChangeRef = useRef(onChangeLocation);
   useEffect(() => {
@@ -262,8 +267,30 @@ export function LocationPickerMap({
     });
   };
 
+  const applyResolvedLocation = (loc: ResolvedClientLocation, resolvedAddr: string) => {
+    if (loc.latitude === undefined || loc.longitude === undefined) return;
+    setApproxCandidate(null);
+    setShowDropdown(false);
+    setSuggestions([]);
+    lastTypedRef.current = resolvedAddr;
+    setDebouncedAddress(resolvedAddr);
+    setResolvedCaption(
+      [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ") || resolvedAddr
+    );
+    onChangeRef.current?.({
+      address: resolvedAddr,
+      latitude: loc.latitude.toFixed(6),
+      longitude: loc.longitude.toFixed(6),
+      ...(loc.postcode ? { pincode: loc.postcode } : {}),
+      ...(loc.country_id ? { country_id: loc.country_id } : {}),
+      ...(loc.state_id ? { state_id: loc.state_id } : {}),
+      ...(loc.city_id ? { city_id: loc.city_id } : {}),
+    });
+  };
+
   const handleLocateMe = async () => {
     setLocating(true);
+    setApproxCandidate(null);
     try {
       const loc = await resolveCurrentClientLocation();
       if (!loc.ok || loc.latitude === undefined || loc.longitude === undefined) {
@@ -276,28 +303,18 @@ export function LocationPickerMap({
         [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ") ||
         `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`;
 
-      setShowDropdown(false);
-      setSuggestions([]);
-      lastTypedRef.current = resolvedAddr;
-      setDebouncedAddress(resolvedAddr);
-      setResolvedCaption(
-        [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ") || resolvedAddr
-      );
-      onChangeRef.current?.({
-        address: resolvedAddr,
-        latitude: loc.latitude.toFixed(6),
-        longitude: loc.longitude.toFixed(6),
-        ...(loc.postcode ? { pincode: loc.postcode } : {}),
-        ...(loc.country_id ? { country_id: loc.country_id } : {}),
-        ...(loc.state_id ? { state_id: loc.state_id } : {}),
-        ...(loc.city_id ? { city_id: loc.city_id } : {}),
-      });
+      if (loc.isApproximate) {
+        const kmRadius = loc.accuracyMeters ? Math.max(1, Math.round(loc.accuracyMeters / 1000)) : 25;
+        setApproxCandidate({ loc, resolvedAddr });
+        inputRef.current?.focus();
+        toast.warning(
+          `Network/ISP returned an approximate location (${resolvedAddr}, ~${kmRadius} km accuracy). Type your exact street/city (e.g. Bodija, Ibadan) or enable Precise GPS.`
+        );
+        return;
+      }
 
-      toast.success(
-        loc.source === "ip"
-          ? `Approximate location populated: ${resolvedAddr}`
-          : `Location populated from GPS: ${resolvedAddr}`
-      );
+      applyResolvedLocation(loc, resolvedAddr);
+      toast.success(`Location populated from GPS: ${resolvedAddr}`);
     } finally {
       setLocating(false);
     }
@@ -386,12 +403,16 @@ export function LocationPickerMap({
 
       <div className="position-relative">
         <input
+          ref={inputRef}
           type="text"
           className="form-control"
           required={required}
           placeholder={placeholder}
           value={address}
-          onChange={(e) => handleAddressInput(e.target.value)}
+          onChange={(e) => {
+            setApproxCandidate(null);
+            handleAddressInput(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -402,6 +423,42 @@ export function LocationPickerMap({
           }}
           onFocus={() => suggestions.length > 0 && setShowDropdown(true)}
         />
+        {approxCandidate && (
+          <div className="alert alert-warning py-2 px-3 mt-2 mb-0 small d-flex flex-column gap-2">
+            <div>
+              <i className="ph ph-warning-circle me-1" />
+              Your device/ISP only reported approximate network routing:{" "}
+              <strong>{approxCandidate.resolvedAddr}</strong>
+              {approxCandidate.loc.accuracyMeters
+                ? ` (~${Math.max(1, Math.round(approxCandidate.loc.accuracyMeters / 1000))} km radius)`
+                : ""}
+              . If you are in another city (such as <strong>Ibadan, Oyo State</strong>), type your street/city above or
+              enable Precise GPS location.
+            </div>
+            <div className="d-flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  applyResolvedLocation(approxCandidate.loc, approxCandidate.resolvedAddr);
+                  toast.info(`Applied approximate location: ${approxCandidate.resolvedAddr}`);
+                }}
+                className="btn btn-sm btn-warning py-0 px-2"
+              >
+                Use {approxCandidate.resolvedAddr} Anyway
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setApproxCandidate(null);
+                  inputRef.current?.focus();
+                }}
+                className="btn btn-sm btn-outline-secondary py-0 px-2"
+              >
+                Type My Real Address
+              </button>
+            </div>
+          </div>
+        )}
         {showDropdown && suggestions.length > 0 && (
           <div
             className="position-absolute start-0 end-0 mt-1 rounded-3 border bg-body shadow-lg overflow-hidden"
