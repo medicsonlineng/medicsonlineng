@@ -381,11 +381,11 @@ export function CommissionsWorkspace() {
           <div className="small">
             <strong>How Hospital Admin Overrides &amp; Doctor Payout Responsibility Work:</strong>
             <div className="mt-1">
-              In <strong>Clinics</strong> (`/app/clinics`), each hospital configures:
-              <strong> (1) Hospital Doctor Commission Override</strong> — choose <em>Use Each Doctor&apos;s Plan</em>,{" "}
-              <em>Override Doctors With Hospital Plan</em> (replaces individual doctor splits for that clinic), or{" "}
-              <em>Salaried Staff (0%)</em> so the hospital keeps 100% of post-platform revenue; and{" "}
-              <strong>(2) Who Pays Assigned Doctor Commission</strong> — under <em>Super Admin (Platform Escrow)</em>, MedicsOnline holds online checkout and settles Doctor and Hospital separately so the hospital never double-pays; under <em>Hospital Admin Pays Doctor Directly</em>, the hospital receives the combined post-platform pool and settles its doctors directly in Doctor Earnings.
+              In <strong>Clinics</strong> (`/app/clinics`), each hospital follows a guided 3-step setup:
+              <strong> (Step 1) How Doctors Earn Commission</strong> — choose <em>Follow Each Doctor&apos;s Own Commission Rate</em>,{" "}
+              <em>Set One Clinic-Wide Doctor Split Rate</em> (reveals Step 2 to pick the exact clinic split overriding individual doctor rates), or{" "}
+              <em>Salaried Staff (₦0)</em> so the hospital keeps 100% of post-platform revenue; and{" "}
+              <strong>(Step 2 / 3) Who Transfers the Doctor&apos;s Booking Share</strong> — under <em>Super Admin Pays Doctor &amp; Clinic Separately</em>, MedicsOnline holds online checkout and settles Doctor and Hospital separately so the hospital never double-pays; under <em>Hospital Admin Receives Combined Net Pool &amp; Pays Doctors</em>, the hospital receives the combined post-platform pool and settles its doctors directly in Doctor Earnings.
             </div>
           </div>
         </div>

@@ -14,12 +14,28 @@ export interface CrudColumn {
   render?: (row: Record<string, unknown>) => React.ReactNode;
 }
 
+export interface CrudRadioCardOption {
+  value: string | number;
+  title: string;
+  badge?: string;
+  description: string;
+  icon?: string;
+}
+
+export type CrudDynamicOptionsMap = Record<
+  string,
+  Array<{ value: string | number; label: string; raw?: Record<string, unknown> }>
+>;
+
 export interface CrudField {
   name: string;
-  label: string;
-  type?: "text" | "email" | "password" | "number" | "textarea" | "select" | "multiselect" | "date" | "checkbox" | "file";
+  label: string | ((formState: Record<string, unknown>) => string);
+  type?: "text" | "email" | "password" | "number" | "textarea" | "select" | "multiselect" | "date" | "checkbox" | "file" | "radio_cards" | "custom";
   required?: boolean;
+  requiredWhen?: (formState: Record<string, unknown>) => boolean;
+  visibleWhen?: (formState: Record<string, unknown>) => boolean;
   options?: Array<{ value: string | number; label: string; raw?: Record<string, unknown> }>;
+  radioCards?: CrudRadioCardOption[];
   optionsResource?: string; // Dynamic fetch from /api/backend/select-options
   optionLabelKey?: string;
   optionValueKey?: string;
@@ -28,6 +44,18 @@ export interface CrudField {
   defaultValue?: string | number | Array<string | number>;
   placeholder?: string;
   col?: string; // e.g., 'col-md-6'
+  sectionTitle?: string;
+  sectionSubtitle?: string;
+  helpText?: string | ((formState: Record<string, unknown>, dynamicOptions: CrudDynamicOptionsMap) => React.ReactNode);
+  renderCustom?: (
+    formState: Record<string, unknown>,
+    setFormState: React.Dispatch<React.SetStateAction<Record<string, unknown>>>,
+    dynamicOptions: CrudDynamicOptionsMap
+  ) => React.ReactNode;
+  onValueChange?: (
+    value: unknown,
+    prevState: Record<string, unknown>
+  ) => Record<string, unknown>;
 }
 
 export interface ExtraRowAction {
@@ -39,6 +67,21 @@ export interface ExtraRowAction {
 }
 
 function formatOptionLabel(item: Record<string, unknown>, field: CrudField): string {
+  if (
+    field.optionsResource === "doctor-commissions" ||
+    field.optionsResource === "pharma-commissions" ||
+    field.optionsResource === "commissions"
+  ) {
+    const baseTitle = String(item[field.optionLabelKey || "title"] || item.title || item.name || `#${item.id}`);
+    if (item.commission_value !== undefined && !/[%₦]/.test(baseTitle)) {
+      const valStr =
+        String(item.commission_type || "percentage") === "fixed"
+          ? `₦${Number(item.commission_value || 0).toLocaleString("en-NG")}`
+          : `${Number(item.commission_value || 0)}%`;
+      return `${baseTitle} (${valStr})`;
+    }
+    return baseTitle;
+  }
   if (field.optionLabelKey && item[field.optionLabelKey]) {
     return String(item[field.optionLabelKey]);
   }
@@ -81,6 +124,7 @@ export function KiviCrudModule({
   canExport = true,
   extraActions = [],
   headerExtra,
+  drawerWidth = 540,
 }: {
   resource: string;
   title: string;
@@ -93,6 +137,7 @@ export function KiviCrudModule({
   canExport?: boolean;
   extraActions?: ExtraRowAction[];
   headerExtra?: React.ReactNode;
+  drawerWidth?: number;
 }) {
   const { hasPermission } = useApp();
   const permSpec = RESOURCE_PERMISSIONS[resource];
@@ -117,9 +162,7 @@ export function KiviCrudModule({
   const [editingRow, setEditingRow] = useState<Record<string, unknown> | null>(null);
   const [formState, setFormState] = useState<Record<string, unknown>>({});
   const [saving, setSaving] = useState(false);
-  const [dynamicOptions, setDynamicOptions] = useState<
-    Record<string, Array<{ value: string | number; label: string; raw?: Record<string, unknown> }>>
-  >({});
+  const [dynamicOptions, setDynamicOptions] = useState<CrudDynamicOptionsMap>({});
   const [loadingFields, setLoadingFields] = useState<Record<string, boolean>>({});
   const fetchedKeysRef = useRef<Set<string>>(new Set());
 
@@ -221,6 +264,7 @@ export function KiviCrudModule({
     setEditingRow(null);
     const defaults: Record<string, unknown> = {};
     for (const f of fields) {
+      if (f.type === "custom") continue;
       defaults[f.name] = f.defaultValue ?? (f.type === "checkbox" ? 1 : f.type === "multiselect" ? [] : "");
     }
     setFormState(defaults);
@@ -231,6 +275,7 @@ export function KiviCrudModule({
     setEditingRow(row);
     const initial: Record<string, unknown> = { id: row.id };
     for (const f of fields) {
+      if (f.type === "custom") continue;
       if (f.type === "password") {
         initial[f.name] = "";
       } else if (f.type === "multiselect") {
@@ -375,7 +420,7 @@ export function KiviCrudModule({
             />
             <div
               className="offcanvas offcanvas-end show"
-              style={{ width: 540, maxWidth: "100vw", zIndex: 1090 }}
+              style={{ width: drawerWidth, maxWidth: "100vw", zIndex: 1090 }}
             >
               <div className="offcanvas-header border-bottom">
                 <h5 className="offcanvas-title fw-semibold mb-0">
@@ -391,6 +436,9 @@ export function KiviCrudModule({
               <form onSubmit={handleSave} className="offcanvas-body d-flex flex-column">
                 <div className="row g-3 flex-grow-1">
                   {fields.map((f) => {
+                    if (f.visibleWhen && !f.visibleWhen(formState)) {
+                      return null;
+                    }
                     const baseOpts = f.options || dynamicOptions[f.name] || [];
                     const depVal = f.dependsOn ? formState[f.dependsOn] : undefined;
                     const opts =
@@ -400,145 +448,221 @@ export function KiviCrudModule({
                           )
                         : baseOpts;
                     const isFetching = Boolean(loadingFields[f.name]);
+                    const isReq = Boolean(f.requiredWhen ? f.requiredWhen(formState) : f.required && !editingRow);
+                    const fieldLabel = typeof f.label === "function" ? f.label(formState) : f.label;
+                    const applyChange = (nextVal: unknown) => {
+                      setFormState((prev) => {
+                        const baseNext = { ...prev, [f.name]: nextVal };
+                        return f.onValueChange ? f.onValueChange(nextVal, baseNext) : baseNext;
+                      });
+                    };
                     return (
-                      <div key={f.name} className={f.col || "col-12"}>
-                        {f.type === "checkbox" ? (
-                          <div className="form-check form-switch mt-2">
-                            <input
-                              type="checkbox"
-                              className="form-check-input"
-                              id={`field-${f.name}`}
-                              checked={Number(formState[f.name]) === 1}
-                              onChange={(e) =>
-                                setFormState({ ...formState, [f.name]: e.target.checked ? 1 : 0 })
-                              }
-                            />
-                            <label className="form-check-label" htmlFor={`field-${f.name}`}>
-                              {f.label}
-                            </label>
+                      <React.Fragment key={f.name}>
+                        {f.sectionTitle && (
+                          <div className="col-12 mt-3">
+                            <div className="border-top pt-3">
+                              <h6 className="fw-bold text-primary mb-0">{f.sectionTitle}</h6>
+                              {f.sectionSubtitle && (
+                                <small className="text-muted d-block mt-1">{f.sectionSubtitle}</small>
+                              )}
+                            </div>
                           </div>
-                        ) : (
-                          <>
-                            <label className="form-label small fw-semibold">
-                              {f.label} {f.required && !editingRow && <span className="text-danger">*</span>}
-                            </label>
-                            {f.type === "textarea" ? (
-                              <textarea
-                                className="form-control"
-                                rows={3}
-                                required={f.required && !editingRow}
-                                placeholder={f.placeholder}
-                                value={String(formState[f.name] ?? "")}
-                                onChange={(e) => setFormState({ ...formState, [f.name]: e.target.value })}
+                        )}
+                        <div className={f.col || "col-12"}>
+                          {f.type === "custom" && f.renderCustom ? (
+                            f.renderCustom(formState, setFormState, dynamicOptions)
+                          ) : f.type === "checkbox" ? (
+                            <div className="form-check form-switch mt-2">
+                              <input
+                                type="checkbox"
+                                className="form-check-input"
+                                id={`field-${f.name}`}
+                                checked={Number(formState[f.name]) === 1}
+                                onChange={(e) => applyChange(e.target.checked ? 1 : 0)}
                               />
-                            ) : f.type === "multiselect" ? (
-                              <div className="border rounded p-2 bg-body-tertiary" style={{ maxHeight: 165, overflowY: "auto" }}>
-                                {isFetching ? (
-                                  <small className="text-muted">Loading {f.label}...</small>
-                                ) : opts.length === 0 ? (
-                                  <small className="text-muted">No options available.</small>
-                                ) : (
-                                  <div className="d-flex flex-column gap-1">
-                                    {opts.map((o) => {
-                                      const curArr = Array.isArray(formState[f.name]) ? (formState[f.name] as Array<string | number>) : [];
-                                      const isSelected = curArr.map(String).includes(String(o.value));
-                                      return (
-                                        <label
-                                          key={String(o.value)}
-                                          className="d-flex align-items-center gap-2 small px-2 py-1 rounded cursor-pointer mb-0"
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            className="form-check-input mt-0"
-                                            checked={isSelected}
-                                            onChange={(e) => {
-                                              const next = e.target.checked
-                                                ? [...curArr.filter((v) => String(v) !== String(o.value)), o.value]
-                                                : curArr.filter((v) => String(v) !== String(o.value));
-                                              setFormState({ ...formState, [f.name]: next });
-                                            }}
-                                          />
-                                          <span>{o.label}</span>
-                                        </label>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-                              </div>
-                            ) : f.type === "select" ? (
-                              <select
-                                className="form-select"
-                                required={f.required && !editingRow}
-                                disabled={isFetching}
-                                value={String(formState[f.name] ?? "")}
-                                onChange={(e) => setFormState({ ...formState, [f.name]: e.target.value })}
-                              >
-                                <option value="">
-                                  {isFetching ? `Loading ${f.label}...` : `Select ${f.label}`}
-                                </option>
-                                {opts.map((o) => (
-                                  <option key={String(o.value)} value={String(o.value)}>
-                                    {o.label}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : f.type === "file" ? (
+                              <label className="form-check-label" htmlFor={`field-${f.name}`}>
+                                {fieldLabel}
+                              </label>
+                              {f.helpText && (
+                                <small className="text-muted d-block mt-1">
+                                  {typeof f.helpText === "function" ? f.helpText(formState, dynamicOptions) : f.helpText}
+                                </small>
+                              )}
+                            </div>
+                          ) : f.type === "radio_cards" && f.radioCards ? (
+                            <div>
+                              <label className="form-label small fw-semibold mb-2">
+                                {fieldLabel} {isReq && <span className="text-danger">*</span>}
+                              </label>
                               <div className="d-flex flex-column gap-2">
-                                <div className="d-flex align-items-center gap-2">
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    className="form-control"
-                                    disabled={uploadingField === f.name}
-                                    onChange={(e) => handleFileUpload(f.name, e.target.files?.[0] || null)}
-                                  />
-                                  {Boolean(formState[f.name]) && (
-                                    <button
-                                      type="button"
-                                      className="btn btn-sm btn-outline-secondary"
-                                      onClick={() => setFormState({ ...formState, [f.name]: "" })}
-                                      title="Clear file"
+                                {f.radioCards.map((card) => {
+                                  const selected = String(formState[f.name] ?? f.defaultValue ?? "") === String(card.value);
+                                  return (
+                                    <label
+                                      key={String(card.value)}
+                                      className={`d-flex align-items-start gap-3 p-3 rounded-3 border cursor-pointer mb-0 transition ${
+                                        selected
+                                          ? "border-primary border-2 bg-primary-subtle bg-opacity-25"
+                                          : "bg-body border"
+                                      }`}
                                     >
-                                      <i className="ph ph-x" />
-                                    </button>
+                                      <input
+                                        type="radio"
+                                        name={`field-${f.name}`}
+                                        className="form-check-input mt-1 flex-shrink-0"
+                                        checked={selected}
+                                        onChange={() => applyChange(card.value)}
+                                      />
+                                      <div className="flex-grow-1">
+                                        <div className="d-flex flex-wrap align-items-center gap-2">
+                                          {card.icon && <i className={`${card.icon} text-primary`} />}
+                                          <span className="fw-semibold small text-body">{card.title}</span>
+                                          {card.badge && (
+                                            <span
+                                              className={`badge ${
+                                                selected ? "bg-primary text-white" : "bg-body-tertiary text-muted border"
+                                              }`}
+                                              style={{ fontSize: "0.68rem" }}
+                                            >
+                                              {card.badge}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <small className="text-muted d-block mt-1 lh-sm">{card.description}</small>
+                                      </div>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                              {f.helpText && (
+                                <small className="text-muted d-block mt-2">
+                                  {typeof f.helpText === "function" ? f.helpText(formState, dynamicOptions) : f.helpText}
+                                </small>
+                              )}
+                            </div>
+                          ) : (
+                            <>
+                              <label className="form-label small fw-semibold">
+                                {fieldLabel} {isReq && <span className="text-danger">*</span>}
+                              </label>
+                              {f.type === "textarea" ? (
+                                <textarea
+                                  className="form-control"
+                                  rows={3}
+                                  required={isReq}
+                                  placeholder={f.placeholder}
+                                  value={String(formState[f.name] ?? "")}
+                                  onChange={(e) => applyChange(e.target.value)}
+                                />
+                              ) : f.type === "multiselect" ? (
+                                <div className="border rounded p-2 bg-body-tertiary" style={{ maxHeight: 165, overflowY: "auto" }}>
+                                  {isFetching ? (
+                                    <small className="text-muted">Loading {fieldLabel}...</small>
+                                  ) : opts.length === 0 ? (
+                                    <small className="text-muted">No options available.</small>
+                                  ) : (
+                                    <div className="d-flex flex-column gap-1">
+                                      {opts.map((o) => {
+                                        const curArr = Array.isArray(formState[f.name]) ? (formState[f.name] as Array<string | number>) : [];
+                                        const isSelected = curArr.map(String).includes(String(o.value));
+                                        return (
+                                          <label
+                                            key={String(o.value)}
+                                            className="d-flex align-items-center gap-2 small px-2 py-1 rounded cursor-pointer mb-0"
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              className="form-check-input mt-0"
+                                              checked={isSelected}
+                                              onChange={(e) => {
+                                                const next = e.target.checked
+                                                  ? [...curArr.filter((v) => String(v) !== String(o.value)), o.value]
+                                                  : curArr.filter((v) => String(v) !== String(o.value));
+                                                applyChange(next);
+                                              }}
+                                            />
+                                            <span>{o.label}</span>
+                                          </label>
+                                        );
+                                      })}
+                                    </div>
                                   )}
                                 </div>
-                                {uploadingField === f.name && (
-                                  <small className="text-primary">
-                                    <span className="spinner-border spinner-border-sm me-1" /> Uploading...
-                                  </small>
-                                )}
-                                {Boolean(formState[f.name]) && (
-                                  <div className="d-flex align-items-center gap-2 p-2 border rounded">
-                                    <img
-                                      src={String(formState[f.name])}
-                                      alt={f.label}
-                                      width={44}
-                                      height={44}
-                                      className="rounded object-fit-cover"
+                              ) : f.type === "select" ? (
+                                <select
+                                  className="form-select"
+                                  required={isReq}
+                                  disabled={isFetching}
+                                  value={String(formState[f.name] ?? "")}
+                                  onChange={(e) => applyChange(e.target.value)}
+                                >
+                                  <option value="">
+                                    {isFetching ? `Loading ${fieldLabel}...` : `Select ${fieldLabel}`}
+                                  </option>
+                                  {opts.map((o) => (
+                                    <option key={String(o.value)} value={String(o.value)}>
+                                      {o.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : f.type === "file" ? (
+                                <div className="d-flex flex-column gap-2">
+                                  <div className="d-flex align-items-center gap-2">
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="form-control"
+                                      disabled={uploadingField === f.name}
+                                      onChange={(e) => handleFileUpload(f.name, e.target.files?.[0] || null)}
                                     />
-                                    <small className="text-muted text-truncate">{String(formState[f.name])}</small>
+                                    {Boolean(formState[f.name]) && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline-secondary"
+                                        onClick={() => applyChange("")}
+                                        title="Clear file"
+                                      >
+                                        <i className="ph ph-x" />
+                                      </button>
+                                    )}
                                   </div>
-                                )}
-                              </div>
-                            ) : (
-                              <input
-                                type={f.type || "text"}
-                                className="form-control"
-                                required={f.required && !editingRow}
-                                placeholder={f.placeholder}
-                                value={String(formState[f.name] ?? "")}
-                                onChange={(e) =>
-                                  setFormState({
-                                    ...formState,
-                                    [f.name]: f.type === "number" ? e.target.value : e.target.value,
-                                  })
-                                }
-                              />
-                            )}
-                          </>
-                        )}
-                      </div>
+                                  {uploadingField === f.name && (
+                                    <small className="text-primary">
+                                      <span className="spinner-border spinner-border-sm me-1" /> Uploading...
+                                    </small>
+                                  )}
+                                  {Boolean(formState[f.name]) && (
+                                    <div className="d-flex align-items-center gap-2 p-2 border rounded">
+                                      <img
+                                        src={String(formState[f.name])}
+                                        alt={fieldLabel}
+                                        width={44}
+                                        height={44}
+                                        className="rounded object-fit-cover"
+                                      />
+                                      <small className="text-muted text-truncate">{String(formState[f.name])}</small>
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <input
+                                  type={f.type || "text"}
+                                  className="form-control"
+                                  required={isReq}
+                                  placeholder={f.placeholder}
+                                  value={String(formState[f.name] ?? "")}
+                                  onChange={(e) => applyChange(e.target.value)}
+                                />
+                              )}
+                              {f.helpText && (
+                                <small className="text-muted d-block mt-1">
+                                  {typeof f.helpText === "function" ? f.helpText(formState, dynamicOptions) : f.helpText}
+                                </small>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </React.Fragment>
                     );
                   })}
                 </div>

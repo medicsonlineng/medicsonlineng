@@ -243,6 +243,10 @@ export async function validateBeforeCrudWrite(
   }
 
   if (resource === "clinics") {
+    const mode = String(body.doctor_commission_mode || "per_doctor");
+    if (mode === "hospital_override" && (!body.override_commission_id || Number(body.override_commission_id) <= 0)) {
+      return "Please select a Clinic-Wide Doctor Split Rate when overriding individual doctor commission plans.";
+    }
     if (body.latitude !== undefined && body.latitude !== null && String(body.latitude).trim() !== "") {
       const lat = Number(body.latitude);
       if (!Number.isFinite(lat) || lat < -90 || lat > 90) {

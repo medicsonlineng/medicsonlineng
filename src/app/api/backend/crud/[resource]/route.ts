@@ -473,7 +473,16 @@ export async function GET(
         : new Map<number, string>(),
     ]);
 
-    const commIdsForEmp = Array.from(new Set(empComms.map((ec) => Number(ec.commission_id || 0)).filter(Boolean)));
+    const overrideCommIdsForClinics =
+      resource === "clinics"
+        ? Array.from(new Set(rows.map((r) => Number(r.override_commission_id || 0)).filter(Boolean)))
+        : [];
+    const commIdsForEmp = Array.from(
+      new Set([
+        ...empComms.map((ec) => Number(ec.commission_id || 0)).filter(Boolean),
+        ...overrideCommIdsForClinics,
+      ])
+    );
     const commDocsForEmp = commIdsForEmp.length
       ? await Commission.find({ id: { $in: commIdsForEmp }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
       : [];
@@ -662,6 +671,12 @@ export async function GET(
           ? {
               specialization_name:
                 specMap.get(Number(r.system_service_category)) || String(r.system_service_category),
+            }
+          : {}),
+        ...(resource === "clinics" && r.override_commission_id
+          ? {
+              override_commission_name:
+                commTitleMap.get(Number(r.override_commission_id)) || `Plan #${r.override_commission_id}`,
             }
           : {}),
         ...(r.pharma_id ? { pharma_name: uMap.get(Number(r.pharma_id)) || `Pharma #${r.pharma_id}` } : {}),
@@ -920,6 +935,16 @@ export async function POST(
   if (resource === "clinics") {
     payload.slug = slugify(String(payload.slug || payload.name || ""));
     payload.vendor_id = scope.isVendor ? user.id : Number(payload.vendor_id || user.id);
+    const commMode = String(payload.doctor_commission_mode || "per_doctor");
+    payload.doctor_commission_mode = ["per_doctor", "hospital_override", "salaried_zero"].includes(commMode)
+      ? commMode
+      : "per_doctor";
+    if (payload.doctor_commission_mode !== "hospital_override") {
+      payload.override_commission_id = null;
+    }
+    if (payload.doctor_commission_mode === "salaried_zero") {
+      payload.doctor_payout_responsibility = "platform_escrow";
+    }
     if (payload.latitude !== undefined && payload.latitude !== null) payload.latitude = String(payload.latitude);
     if (payload.longitude !== undefined && payload.longitude !== null) payload.longitude = String(payload.longitude);
     if (payload.system_service_category !== undefined && payload.system_service_category !== null && String(payload.system_service_category).trim() !== "") {
@@ -1095,6 +1120,15 @@ export async function PUT(
   }
 
   if (resource === "clinics") {
+    if (updatePayload.doctor_commission_mode !== undefined) {
+      const commMode = String(updatePayload.doctor_commission_mode || "per_doctor");
+      updatePayload.doctor_commission_mode = ["per_doctor", "hospital_override", "salaried_zero"].includes(commMode)
+        ? commMode
+        : "per_doctor";
+      if (updatePayload.doctor_commission_mode !== "hospital_override") {
+        updatePayload.override_commission_id = null;
+      }
+    }
     if (updatePayload.latitude !== undefined && updatePayload.latitude !== null) updatePayload.latitude = String(updatePayload.latitude);
     if (updatePayload.longitude !== undefined && updatePayload.longitude !== null) updatePayload.longitude = String(updatePayload.longitude);
     if (scope.isVendor) delete updatePayload.vendor_id;

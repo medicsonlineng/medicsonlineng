@@ -109,7 +109,16 @@ export default function DoctorsAdminPage() {
         { name: "date_of_birth", label: "Date of Birth", type: "date", col: "col-md-6" },
         { name: "gender", label: "Gender", type: "select", defaultValue: "male", options: [{ value: "male", label: "Male" }, { value: "female", label: "Female" }, { value: "other", label: "Other" }], col: "col-md-6" },
         { name: "clinic_id", label: "Assign Clinic", type: "select", optionsResource: "clinics", required: true, col: "col-md-6" },
-        { name: "commission_ids", label: "Commission Plan(s)", type: "multiselect", optionsResource: "doctor-commissions", optionLabelKey: "title", col: "col-md-6" },
+        {
+          name: "commission_ids",
+          label: "Commission Plan(s)",
+          type: "multiselect",
+          optionsResource: "doctor-commissions",
+          optionLabelKey: "title",
+          col: "col-md-6",
+          helpText:
+            "Applies when the assigned clinic is set to \"Follow Each Doctor's Own Commission Rate\". If the clinic uses a Clinic-Wide Override or Salaried Staff (0%), the clinic's policy overrides this.",
+        },
         { name: "vendor_id", label: "Clinic Admin (Optional)", type: "select", optionsResource: "multivendors", col: "col-md-6" },
         { name: "experience", label: "Experience / Qualification", col: "col-md-6" },
         { name: "Signature", label: "Signature / License Title", col: "col-md-6" },
