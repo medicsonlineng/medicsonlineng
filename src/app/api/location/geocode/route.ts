@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
+import { getSetting } from "@/lib/settings";
 import { Country, State, City } from "@/models";
 
 export interface GeocodeResultItem {
@@ -253,12 +254,88 @@ function buildFormattedAddress(item: Record<string, unknown>): {
   return { formatted, postcode, countryName, stateName, cityName };
 }
 
+async function getGoogleMapsKey(): Promise<string> {
+  if (process.env.GOOGLE_MAPS_API_KEY) return process.env.GOOGLE_MAPS_API_KEY.trim();
+  if (process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY) return process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY.trim();
+  try {
+    return (await getSetting("google_maps_api_key", "")).trim();
+  } catch {
+    return "";
+  }
+}
+
+function parseGoogleAddressComponents(
+  comps: Array<{ long_name?: string; short_name?: string; types?: string[] }> | undefined
+) {
+  const list = Array.isArray(comps) ? comps : [];
+  const findByType = (t: string) =>
+    list.find((c) => Array.isArray(c.types) && c.types.includes(t))?.long_name || "";
+  return {
+    countryName: findByType("country"),
+    stateName: findByType("administrative_area_level_1"),
+    cityName:
+      findByType("locality") ||
+      findByType("administrative_area_level_2") ||
+      findByType("sublocality_level_1") ||
+      findByType("sublocality"),
+    postcode: findByType("postal_code"),
+  };
+}
+
 async function resolveCoordsToItem(lat: number, lng: number): Promise<GeocodeResultItem> {
   const cacheKey = `rev:${lat.toFixed(5)},${lng.toFixed(5)}`;
   const cached = readCache(cacheKey) as GeocodeResultItem | null;
   if (cached) return cached;
 
-  // 1. Primary: OpenStreetMap Nominatim reverse geocode
+  // 0. If Google Maps Geocoding API Key is configured, fetch the exact Google Maps address
+  const googleKey = await getGoogleMapsKey();
+  if (googleKey) {
+    try {
+      const gRes = await fetch(
+        `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${encodeURIComponent(googleKey)}`,
+        { signal: AbortSignal.timeout(4500), cache: "no-store" }
+      );
+      if (gRes.ok) {
+        const gJson = (await gRes.json()) as {
+          status?: string;
+          results?: Array<{
+            formatted_address?: string;
+            geometry?: { location?: { lat?: number; lng?: number } };
+            address_components?: Array<{ long_name?: string; short_name?: string; types?: string[] }>;
+          }>;
+        };
+        const first = gJson.status === "OK" ? gJson.results?.[0] : undefined;
+        if (first?.formatted_address) {
+          const info = parseGoogleAddressComponents(first.address_components);
+          const hierarchy = await matchGeoHierarchy(
+            info.countryName,
+            info.stateName,
+            info.cityName,
+            first.formatted_address
+          );
+          const result: GeocodeResultItem = {
+            display_name: first.formatted_address,
+            formatted_address: first.formatted_address,
+            latitude: Number(first.geometry?.location?.lat ?? lat).toFixed(6),
+            longitude: Number(first.geometry?.location?.lng ?? lng).toFixed(6),
+            postcode: info.postcode,
+            country_name: info.countryName,
+            state_name: info.stateName,
+            city_name: info.cityName,
+            country_id: hierarchy.countryId,
+            state_id: hierarchy.stateId,
+            city_id: hierarchy.cityId,
+          };
+          writeCache(cacheKey, result);
+          return result;
+        }
+      }
+    } catch {
+      // Fall through to free geocoders cleanly
+    }
+  }
+
+  // 1. Primary fallback: OpenStreetMap Nominatim reverse geocode
   try {
     const res = await fetch(
       `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat}&lon=${lng}`,
@@ -480,50 +557,103 @@ export async function GET(request: NextRequest) {
   if (cached) return NextResponse.json(cached);
 
   const results: GeocodeResultItem[] = [];
-  try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&q=${encodeURIComponent(q)}`,
-      {
-        headers: {
-          "User-Agent": "MedicsOnline/1.9.1 (https://medicsonline.ng)",
-          "Accept-Language": "en",
-        },
-        signal: AbortSignal.timeout(5000),
-        cache: "no-store",
-      }
-    );
-    if (res.ok) {
-      const arr = (await res.json()) as Array<Record<string, unknown>>;
-      if (Array.isArray(arr)) {
-        for (const item of arr.slice(0, 5)) {
-          const latNum = Number(item.lat);
-          const lonNum = Number(item.lon);
-          if (!Number.isFinite(latNum) || !Number.isFinite(lonNum)) continue;
-          const info = buildFormattedAddress(item);
-          const hierarchy = await matchGeoHierarchy(
-            info.countryName,
-            info.stateName,
-            info.cityName,
-            String(item.display_name || info.formatted)
-          );
-          results.push({
-            display_name: String(item.display_name || info.formatted),
-            formatted_address: info.formatted,
-            latitude: latNum.toFixed(6),
-            longitude: lonNum.toFixed(6),
-            postcode: info.postcode,
-            country_name: info.countryName,
-            state_name: info.stateName,
-            city_name: info.cityName,
-            country_id: hierarchy.countryId,
-            state_id: hierarchy.stateId,
-            city_id: hierarchy.cityId,
-          });
+
+  // 0. Exact Google Maps Geocoding / Places Text Search when API key is configured
+  const googleKey = await getGoogleMapsKey();
+  if (googleKey) {
+    try {
+      const gRes = await fetch(
+        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(q)}&key=${encodeURIComponent(googleKey)}`,
+        { signal: AbortSignal.timeout(4500), cache: "no-store" }
+      );
+      if (gRes.ok) {
+        const gJson = (await gRes.json()) as {
+          status?: string;
+          results?: Array<{
+            formatted_address?: string;
+            geometry?: { location?: { lat?: number; lng?: number } };
+            address_components?: Array<{ long_name?: string; short_name?: string; types?: string[] }>;
+          }>;
+        };
+        if (gJson.status === "OK" && Array.isArray(gJson.results)) {
+          for (const item of gJson.results.slice(0, 5)) {
+            const latNum = Number(item.geometry?.location?.lat);
+            const lonNum = Number(item.geometry?.location?.lng);
+            if (!Number.isFinite(latNum) || !Number.isFinite(lonNum) || !item.formatted_address) continue;
+            const info = parseGoogleAddressComponents(item.address_components);
+            const hierarchy = await matchGeoHierarchy(
+              info.countryName,
+              info.stateName,
+              info.cityName,
+              item.formatted_address
+            );
+            results.push({
+              display_name: item.formatted_address,
+              formatted_address: item.formatted_address,
+              latitude: latNum.toFixed(6),
+              longitude: lonNum.toFixed(6),
+              postcode: info.postcode,
+              country_name: info.countryName,
+              state_name: info.stateName,
+              city_name: info.cityName,
+              country_id: hierarchy.countryId,
+              state_id: hierarchy.stateId,
+              city_id: hierarchy.cityId,
+            });
+          }
         }
       }
+    } catch {
+      // Fall through cleanly
     }
-  } catch {
-    // Fall back to Nigerian preset matching below
+  }
+
+  if (results.length === 0) {
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&q=${encodeURIComponent(q)}`,
+        {
+          headers: {
+            "User-Agent": "MedicsOnline/1.9.1 (https://medicsonline.ng)",
+            "Accept-Language": "en",
+          },
+          signal: AbortSignal.timeout(5000),
+          cache: "no-store",
+        }
+      );
+      if (res.ok) {
+        const arr = (await res.json()) as Array<Record<string, unknown>>;
+        if (Array.isArray(arr)) {
+          for (const item of arr.slice(0, 5)) {
+            const latNum = Number(item.lat);
+            const lonNum = Number(item.lon);
+            if (!Number.isFinite(latNum) || !Number.isFinite(lonNum)) continue;
+            const info = buildFormattedAddress(item);
+            const hierarchy = await matchGeoHierarchy(
+              info.countryName,
+              info.stateName,
+              info.cityName,
+              String(item.display_name || info.formatted)
+            );
+            results.push({
+              display_name: String(item.display_name || info.formatted),
+              formatted_address: info.formatted,
+              latitude: latNum.toFixed(6),
+              longitude: lonNum.toFixed(6),
+              postcode: info.postcode,
+              country_name: info.countryName,
+              state_name: info.stateName,
+              city_name: info.cityName,
+              country_id: hierarchy.countryId,
+              state_id: hierarchy.stateId,
+              city_id: hierarchy.cityId,
+            });
+          }
+        }
+      }
+    } catch {
+      // Fall back to Nigerian preset matching below
+    }
   }
 
   if (results.length === 0) {

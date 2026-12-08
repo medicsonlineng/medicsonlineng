@@ -717,7 +717,8 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                     {toggleField("is_demo_login", "Show Demo Quick-Login Buttons")}
                     {textField("google_client_id", "Google OAuth Client ID")}
                     {textField("google_client_secret", "Google OAuth Client Secret", "col-md-6", "password")}
-                    {textField("google_redirect_base_url", "Canonical OAuth Domain Override (Optional)", "col-md-12")}
+                    {textField("google_redirect_base_url", "Canonical OAuth Domain Override (Optional)", "col-md-6")}
+                    {textField("google_maps_api_key", "Google Maps Geocoding & Places API Key (Optional)", "col-md-6", "password")}
                     <div className="col-12">
                       <div className="p-3 rounded border bg-body-tertiary small">
                         <div className="fw-semibold mb-1">Google Cloud Console Authorized Redirect URIs (Login)</div>
@@ -740,6 +741,7 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                             "google_client_id",
                             "google_client_secret",
                             "google_redirect_base_url",
+                            "google_maps_api_key",
                             "onesignal_app_id",
                             "onesignal_rest_api_key",
                             "twilio_sid",

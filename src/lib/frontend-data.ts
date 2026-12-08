@@ -25,6 +25,7 @@ import {
   Country,
   State,
   City,
+  SystemServiceCategory,
 } from "@/models";
 
 export interface EnrichedCategory {
@@ -382,17 +383,21 @@ export const getEnrichedClinics = cache(async (opts?: {
   const cityIds = clinics.map((c) => Number(c.city)).filter(Boolean);
   const stateIds = clinics.map((c) => Number(c.state)).filter(Boolean);
   const countryIds = clinics.map((c) => Number(c.country)).filter(Boolean);
+  const sysCatIds = clinics.map((c) => Number(c.system_service_category)).filter((n) => Number.isFinite(n) && n > 0);
 
-  const [mediaMap, docMaps, svcMaps, cities, states, countries, sessionsAll, galleryAll] = await Promise.all([
+  const [mediaMap, docMaps, svcMaps, cities, states, countries, sysCats, sessionsAll, galleryAll] = await Promise.all([
     getMediaMap(/Clinics?$/i, ids, "file_url"),
     DoctorClinicMapping.find({ clinic_id: { $in: ids } }).select("clinic_id").lean<Array<{ clinic_id: number }>>(),
     ClinicServiceMapping.find({ clinic_id: { $in: ids } }).select("clinic_id service_id").lean<Array<{ clinic_id: number; service_id: number }>>(),
     cityIds.length ? City.find({ id: { $in: cityIds } }).select("id name").lean<Array<{ id: number; name: string }>>() : [],
     stateIds.length ? State.find({ id: { $in: stateIds } }).select("id name").lean<Array<{ id: number; name: string }>>() : [],
     countryIds.length ? Country.find({ id: { $in: countryIds } }).select("id name").lean<Array<{ id: number; name: string }>>() : [],
+    sysCatIds.length ? SystemServiceCategory.find({ id: { $in: sysCatIds }, deleted_at: null }).select("id name").lean<Array<{ id: number; name: string }>>() : [],
     opts?.includeDetails ? ClinicSession.find({ clinic_id: { $in: ids } }).sort({ id: 1 }).lean<Array<Record<string, unknown>>>() : [],
     opts?.includeDetails ? ClinicGallery.find({ clinic_id: { $in: ids }, deleted_at: null }).select("clinic_id full_url").lean<Array<{ clinic_id: number; full_url?: string }>>() : [],
   ]);
+
+  const sysCatMap = new Map(sysCats.map((x) => [Number(x.id), String(x.name || "")]));
 
   const mappedSvcIds = Array.from(new Set(svcMaps.map((m) => Number(m.service_id)).filter(Boolean)));
   const mappedSvcs = mappedSvcIds.length
@@ -457,7 +462,11 @@ export const getEnrichedClinics = cache(async (opts?: {
       country_name: countryMap.get(Number(c.country)) || "",
       pincode: String(c.pincode || ""),
       description: String(c.description || ""),
-      system_service_category: String(c.system_service_category || ""),
+      system_service_category: Number(c.system_service_category)
+        ? sysCatMap.get(Number(c.system_service_category)) || ""
+        : typeof c.system_service_category === "string" && !/^\d+$/.test(c.system_service_category.trim())
+        ? c.system_service_category.trim()
+        : "",
       time_slot: Number(c.time_slot || 15),
       latitude: String(c.latitude || ""),
       longitude: String(c.longitude || ""),

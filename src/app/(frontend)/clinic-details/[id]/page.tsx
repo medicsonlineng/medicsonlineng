@@ -47,11 +47,15 @@ export default async function ClinicDetailsPage({
             </div>
             <div className="col-lg-7">
               <div className="section-bg rounded p-4 h-100">
-                <span className="badge bg-success mb-2 px-3 py-2">OPEN</span>
-                <h3 className="fw-bold mb-2">{clinic.name}</h3>
-                {clinic.system_service_category && (
-                  <p className="text-primary fw-semibold mb-3">{clinic.system_service_category}</p>
-                )}
+                <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
+                  <span className="badge bg-success px-3 py-2">OPEN</span>
+                  {clinic.system_service_category && !/^\d+$/.test(clinic.system_service_category.trim()) && (
+                    <span className="badge bg-primary-subtle text-primary px-3 py-2">
+                      {clinic.system_service_category}
+                    </span>
+                  )}
+                </div>
+                <h3 className="fw-bold mb-3">{clinic.name}</h3>
                 <p className="text-body mb-4">{clinic.description}</p>
 
                 <div className="d-flex flex-column gap-2 mb-4 font-size-14">

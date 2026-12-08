@@ -94,13 +94,6 @@ export function BookingWizardClient({
       const addrLabel =
         (loc.formatted_address || "").trim() ||
         [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ");
-      if (loc.isApproximate) {
-        const kmRadius = loc.accuracyMeters ? Math.max(1, Math.round(loc.accuracyMeters / 1000)) : 25;
-        toast.warning(
-          `Your device returned approximate ISP routing (${addrLabel || "network gateway"}, ~${kmRadius} km accuracy). Enable Precise Location or choose your hospital directly.`
-        );
-        return;
-      }
 
       const coords = { lat: loc.latitude, lng: loc.longitude };
       setUserCoords(coords);
@@ -450,6 +443,7 @@ export function BookingWizardClient({
                           <LocationPickerMap
                             readOnly
                             height={190}
+                            preferExactCoords={!selectedClinic.address}
                             address={selectedClinic.address || ""}
                             cityName={selectedClinic.city_name || ""}
                             stateName={selectedClinic.state_name || ""}
@@ -473,6 +467,7 @@ export function BookingWizardClient({
                           <LocationPickerMap
                             readOnly
                             height={190}
+                            preferExactCoords
                             address={userAddressLabel || `${userCoords.lat.toFixed(5)}, ${userCoords.lng.toFixed(5)}`}
                             latitude={userCoords.lat}
                             longitude={userCoords.lng}

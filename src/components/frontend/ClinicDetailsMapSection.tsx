@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo } from "react";
 import { toast } from "sonner";
-import { LocationPickerMap, type GeocodeSuggestion } from "@/components/common/LocationPickerMap";
-import { resolveCurrentClientLocation, type ResolvedClientLocation } from "@/lib/client-geolocation";
+import { LocationPickerMap, buildLocationQuery, type GeocodeSuggestion } from "@/components/common/LocationPickerMap";
+import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
 import { calculateDistanceKm, inferClinicCoordinates } from "@/lib/location";
 
 export function ClinicDetailsMapSection({
@@ -33,15 +33,13 @@ export function ClinicDetailsMapSection({
     initialUserLng !== undefined && Number.isFinite(initialUserLng) ? initialUserLng : undefined
   );
   const [userAddress, setUserAddress] = useState(initialUserAddress);
+  const [pinUserByCoords, setPinUserByCoords] = useState(
+    Boolean(initialUserLat !== undefined && initialUserLng !== undefined && Number.isFinite(initialUserLat) && Number.isFinite(initialUserLng))
+  );
   const [locating, setLocating] = useState(false);
   const [suggestions, setSuggestions] = useState<GeocodeSuggestion[]>([]);
   const [showSuggest, setShowSuggest] = useState(false);
   const [areaInput, setAreaInput] = useState(initialUserAddress);
-  const [approxCandidate, setApproxCandidate] = useState<{
-    loc: ResolvedClientLocation;
-    resolvedAddr: string;
-  } | null>(null);
-  const areaInputRef = useRef<HTMLInputElement>(null);
 
   const hasUserLoc =
     userLat !== undefined &&
@@ -58,11 +56,13 @@ export function ClinicDetailsMapSection({
 
   const routeUrl = useMemo(() => {
     if (!hasUserLoc || userLat === undefined || userLng === undefined) return null;
-    const dest = clinicCoords
-      ? `${clinicCoords.lat},${clinicCoords.lng}`
-      : [clinic.address, clinic.city_name, clinic.state_name, clinic.country_name]
-          .filter(Boolean)
-          .join(", ");
+    const dest =
+      buildLocationQuery(
+        clinic.address || "",
+        clinic.city_name || "",
+        clinic.state_name || "",
+        clinic.country_name || "Nigeria"
+      ) || (clinicCoords ? `${clinicCoords.lat},${clinicCoords.lng}` : "");
     if (!dest) return null;
     return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
       `${userLat},${userLng}`
@@ -71,7 +71,6 @@ export function ClinicDetailsMapSection({
 
   const handleSpotMyLocation = async () => {
     setLocating(true);
-    setApproxCandidate(null);
     try {
       const loc = await resolveCurrentClientLocation();
       if (!loc.ok || loc.latitude === undefined || loc.longitude === undefined) {
@@ -83,20 +82,12 @@ export function ClinicDetailsMapSection({
         [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ") ||
         `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`;
 
-      if (loc.isApproximate) {
-        setApproxCandidate({ loc, resolvedAddr });
-        areaInputRef.current?.focus();
-        toast.warning(
-          `Your device/ISP returned an approximate gateway (${resolvedAddr}). Enable Precise GPS or type your real city/street below.`
-        );
-        return;
-      }
-
       setUserLat(loc.latitude);
       setUserLng(loc.longitude);
       setUserAddress(resolvedAddr);
       setAreaInput(resolvedAddr);
-      toast.success(`Exact location pinned: ${resolvedAddr}`);
+      setPinUserByCoords(true);
+      toast.success(`Location pinned: ${resolvedAddr}`);
     } finally {
       setLocating(false);
     }
@@ -104,7 +95,6 @@ export function ClinicDetailsMapSection({
 
   const handleAreaSearch = async (val: string) => {
     setAreaInput(val);
-    setApproxCandidate(null);
     if (val.trim().length < 3) {
       setSuggestions([]);
       setShowSuggest(false);
@@ -129,9 +119,9 @@ export function ClinicDetailsMapSection({
     setUserLng(lg);
     setUserAddress(label);
     setAreaInput(label);
+    setPinUserByCoords(false);
     setShowSuggest(false);
     setSuggestions([]);
-    setApproxCandidate(null);
     toast.success(`Location pinned: ${label}`);
   };
 
@@ -182,7 +172,6 @@ export function ClinicDetailsMapSection({
             <i className="ph ph-map-pin-line text-primary" />
           </span>
           <input
-            ref={areaInputRef}
             type="text"
             className="form-control"
             placeholder="Or type your street/city (e.g. Bodija, Ibadan) to spot yourself..."
@@ -198,7 +187,6 @@ export function ClinicDetailsMapSection({
                 setUserLng(undefined);
                 setUserAddress("");
                 setAreaInput("");
-                setApproxCandidate(null);
               }}
               className="btn btn-outline-secondary"
               title="Clear My Location"
@@ -227,44 +215,6 @@ export function ClinicDetailsMapSection({
         )}
       </div>
 
-      {approxCandidate && (
-        <div className="alert alert-warning py-2 px-3 mb-3 font-size-13 d-flex flex-wrap align-items-center justify-content-between gap-2">
-          <div>
-            <i className="ph ph-warning-circle me-1" />
-            Device/ISP reported approximate routing: <strong>{approxCandidate.resolvedAddr}</strong>. Type your
-            exact city/street above or use approximate anyway:
-          </div>
-          <div className="d-flex gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const { loc, resolvedAddr } = approxCandidate;
-                if (loc.latitude !== undefined && loc.longitude !== undefined) {
-                  setUserLat(loc.latitude);
-                  setUserLng(loc.longitude);
-                  setUserAddress(resolvedAddr);
-                  setAreaInput(resolvedAddr);
-                }
-                setApproxCandidate(null);
-              }}
-              className="btn btn-sm btn-warning py-0 px-2"
-            >
-              Pin Anyway
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setApproxCandidate(null);
-                areaInputRef.current?.focus();
-              }}
-              className="btn btn-sm btn-outline-secondary py-0 px-2"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
-
       <div className="row g-3">
         <div className={hasUserLoc ? "col-lg-6" : "col-12"}>
           <div className="bg-body rounded-3 border p-2 h-100">
@@ -282,6 +232,7 @@ export function ClinicDetailsMapSection({
             <LocationPickerMap
               readOnly
               height={300}
+              preferExactCoords={!clinic.address}
               address={
                 clinic.address ||
                 [clinic.city_name, clinic.state_name].filter(Boolean).join(", ")
@@ -308,6 +259,7 @@ export function ClinicDetailsMapSection({
               <LocationPickerMap
                 readOnly
                 height={300}
+                preferExactCoords={pinUserByCoords}
                 address={userAddress || `${userLat.toFixed(5)}, ${userLng.toFixed(5)}`}
                 latitude={userLat}
                 longitude={userLng}
