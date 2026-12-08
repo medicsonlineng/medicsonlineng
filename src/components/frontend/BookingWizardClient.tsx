@@ -417,9 +417,9 @@ export function BookingWizardClient({
                   <div className="row g-3 mt-2">
                     {selectedClinic && (
                       <div className={userCoords ? "col-lg-6" : "col-12"}>
-                        <div className="bg-body rounded-3 border p-2 h-100">
+                        <div className="kivi-map-panel">
                           <div className="d-flex align-items-center justify-content-between px-1 pb-2">
-                            <span className="badge bg-primary d-inline-flex align-items-center gap-1">
+                            <span className="badge bg-primary-subtle text-primary px-2 py-1 d-inline-flex align-items-center gap-1 fw-semibold">
                               <i className="ph-fill ph-hospital" />
                               Hospital Exact Location
                             </span>
@@ -456,9 +456,9 @@ export function BookingWizardClient({
                     )}
                     {userCoords && (
                       <div className={selectedClinic ? "col-lg-6" : "col-12"}>
-                        <div className="bg-body rounded-3 border p-2 h-100">
+                        <div className="kivi-map-panel">
                           <div className="d-flex align-items-center justify-content-between px-1 pb-2">
-                            <span className="badge bg-success d-inline-flex align-items-center gap-1">
+                            <span className="badge bg-success-subtle text-success px-2 py-1 d-inline-flex align-items-center gap-1 fw-semibold">
                               <i className="ph-fill ph-crosshair" />
                               My Exact Location
                             </span>

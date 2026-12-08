@@ -141,12 +141,12 @@ export function ClinicDetailsMapSection({
   if (!hasClinicLocation) return null;
 
   return (
-    <div id="clinic-details-location-map" className="section-bg rounded p-3 p-md-4 mt-5">
+    <div id="clinic-details-location-map" className="section-bg rounded-4 border p-3 p-md-4 mt-5 shadow-sm">
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <div>
           <h5 className="fw-semibold mb-1 d-flex align-items-center gap-2">
             <i className="ph ph-map-trifold text-primary" />
-            Location & Directions Map
+            Location &amp; Directions Map
           </h5>
           <p className="text-muted font-size-13 mb-0">
             See the hospital&apos;s exact location{hasUserLoc ? " alongside your exact location" : " or spot your location for distance & directions"}.
@@ -157,7 +157,7 @@ export function ClinicDetailsMapSection({
             type="button"
             disabled={locating}
             onClick={handleSpotMyLocation}
-            className="btn btn-sm btn-secondary d-inline-flex align-items-center gap-1"
+            className="btn btn-sm btn-secondary rounded-pill px-3 d-inline-flex align-items-center gap-1"
           >
             <i className="ph ph-crosshair" />
             {locating ? "Locating..." : hasUserLoc ? "Update My Location" : "Spot My Exact Location"}
@@ -167,7 +167,7 @@ export function ClinicDetailsMapSection({
               href={routeUrl}
               target="_blank"
               rel="noreferrer"
-              className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
+              className="btn btn-sm btn-primary-subtle rounded-pill px-3 d-inline-flex align-items-center gap-1"
             >
               <i className="ph ph-path" />
               Route From My Location
@@ -184,7 +184,7 @@ export function ClinicDetailsMapSection({
           <input
             type="text"
             className="form-control"
-            placeholder="Or type your street/city (e.g. Bodija, Ibadan) to spot yourself..."
+            placeholder="Or type your street or area (e.g. Victoria Island, Lekki, Ikeja)..."
             value={areaInput}
             onChange={(e) => handleAreaSearch(e.target.value)}
             onFocus={() => suggestions.length > 0 && setShowSuggest(true)}
@@ -214,7 +214,7 @@ export function ClinicDetailsMapSection({
               <button
                 key={`${s.latitude}-${s.longitude}-${idx}`}
                 type="button"
-                className="w-100 text-start px-3 py-2 border-0 border-bottom bg-body text-body d-flex align-items-start gap-2 small hover-bg-light"
+                className="w-100 text-start px-3 py-2 border-0 border-bottom bg-transparent text-body d-flex align-items-start gap-2 small kivi-suggest-item"
                 onClick={() => applyManualLocation(s)}
               >
                 <i className="ph ph-map-pin text-primary mt-1 flex-shrink-0" />
@@ -227,14 +227,14 @@ export function ClinicDetailsMapSection({
 
       <div className="row g-3">
         <div className={hasUserLoc ? "col-lg-6" : "col-12"}>
-          <div className="bg-body rounded-3 border p-2 h-100">
+          <div className="kivi-map-panel">
             <div className="d-flex align-items-center justify-content-between gap-2 px-1 pb-2">
-              <span className="badge bg-primary d-inline-flex align-items-center gap-1">
+              <span className="badge bg-primary-subtle text-primary px-2 py-1 d-inline-flex align-items-center gap-1 fw-semibold">
                 <i className="ph-fill ph-hospital" />
                 Hospital Exact Location
               </span>
               {typeof distanceKm === "number" && (
-                <span className="small fw-semibold text-primary">
+                <span className="badge rounded-pill bg-primary-subtle text-primary fw-semibold">
                   {distanceKm.toFixed(1)} km from you
                 </span>
               )}
@@ -258,9 +258,9 @@ export function ClinicDetailsMapSection({
 
         {hasUserLoc && userLat !== undefined && userLng !== undefined && (
           <div className="col-lg-6">
-            <div className="bg-body rounded-3 border p-2 h-100">
+            <div className="kivi-map-panel">
               <div className="d-flex align-items-center justify-content-between gap-2 px-1 pb-2">
-                <span className="badge bg-success d-inline-flex align-items-center gap-1">
+                <span className="badge bg-success-subtle text-success px-2 py-1 d-inline-flex align-items-center gap-1 fw-semibold">
                   <i className="ph-fill ph-crosshair" />
                   My Exact Location
                 </span>

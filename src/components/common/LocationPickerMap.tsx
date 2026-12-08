@@ -159,6 +159,8 @@ export function LocationPickerMap({
   const [locating, setLocating] = useState(false);
   const [resolvedCaption, setResolvedCaption] = useState<string>("");
   const [preferGpsCoordsPin, setPreferGpsCoordsPin] = useState<boolean>(false);
+  const [mapLoaded, setMapLoaded] = useState<boolean>(false);
+  const [darkFilterEnabled, setDarkFilterEnabled] = useState<boolean>(true);
 
   const onChangeRef = useRef(onChangeLocation);
   useEffect(() => {
@@ -325,32 +327,69 @@ export function LocationPickerMap({
     [readOnly, preferExactCoords, preferGpsCoordsPin, address, debouncedAddress, latitude, longitude, cityName, stateName, countryName]
   );
 
+  useEffect(() => {
+    setMapLoaded(false);
+    const timer = window.setTimeout(() => setMapLoaded(true), 2200);
+    return () => window.clearTimeout(timer);
+  }, [embedUrl]);
+
+  const viewportClass = `kivi-map-viewport location-map${darkFilterEnabled ? " kivi-map-viewport--themed" : ""}`;
+
   if (readOnly) {
     return (
-      <div className="rounded-3 border overflow-hidden bg-body shadow-sm">
-        <div className="location-map">
+      <div className="kivi-map-shell">
+        <div className={viewportClass}>
+          {!mapLoaded && (
+            <div className="kivi-map-loader" style={{ height }}>
+              <i className="ph ph-map-pin-line text-primary" style={{ fontSize: 26 }} />
+              <span className="small fw-medium">Loading interactive map...</span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setDarkFilterEnabled((v) => !v)}
+            className="kivi-map-mode-pill"
+            title={darkFilterEnabled ? "Switch map tiles to standard colors" : "Sync map tiles with Dark Mode"}
+            aria-label={darkFilterEnabled ? "Switch map tiles to standard colors" : "Sync map tiles with Dark Mode"}
+          >
+            <i className={`ph ${darkFilterEnabled ? "ph-sun" : "ph-moon"} text-primary`} />
+            <span>{darkFilterEnabled ? "Standard Map" : "Dark Map"}</span>
+          </button>
           <iframe
+            key={embedUrl}
             title="Location Map"
             src={embedUrl}
             style={{ border: 0, height }}
-            loading="lazy"
+            onLoad={() => setMapLoaded(true)}
             allow="geolocation *"
             allowFullScreen
             referrerPolicy="no-referrer-when-downgrade"
           />
         </div>
-        <div className="px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2 bg-body-tertiary border-top small">
-          <span className="text-muted text-truncate">
-            <i className="ph ph-map-pin-line text-primary me-1" />
-            {address || [cityName, stateName, countryName].filter(Boolean).join(", ") || "Clinic Location"}
-          </span>
+        <div className="kivi-map-toolbar">
+          <div className="d-flex align-items-center gap-2 min-w-0 flex-grow-1">
+            <span
+              className="d-inline-flex align-items-center justify-content-center rounded-circle flex-shrink-0"
+              style={{
+                width: 26,
+                height: 26,
+                backgroundColor: "rgba(86, 112, 204, 0.12)",
+                color: "var(--kivi-primary, #5670cc)",
+              }}
+            >
+              <i className="ph-fill ph-map-pin" style={{ fontSize: 13 }} />
+            </span>
+            <span className="text-truncate fw-medium">
+              {address || [cityName, stateName, countryName].filter(Boolean).join(", ") || "Clinic Location"}
+            </span>
+          </div>
           <a
             href={externalUrl}
             target="_blank"
             rel="noreferrer"
-            className="btn btn-sm btn-outline-primary py-0 px-2"
+            className="btn btn-sm btn-primary-subtle py-1 px-3 rounded-pill d-inline-flex align-items-center gap-1 flex-shrink-0 fw-semibold"
           >
-            <i className="ph ph-navigation-arrow me-1" />
+            <i className="ph ph-navigation-arrow" />
             Directions
           </a>
         </div>
@@ -420,7 +459,7 @@ export function LocationPickerMap({
               <button
                 key={`${s.latitude}-${s.longitude}-${idx}`}
                 type="button"
-                className="w-100 text-start px-3 py-2 border-0 border-bottom bg-body text-body d-flex align-items-start gap-2 small hover-bg-light"
+                className="w-100 text-start px-3 py-2 border-0 border-bottom bg-transparent text-body d-flex align-items-start gap-2 small kivi-suggest-item"
                 onClick={() => handleSelectSuggestion(s)}
               >
                 <i className="ph ph-map-pin text-primary mt-1 flex-shrink-0" />
@@ -431,19 +470,36 @@ export function LocationPickerMap({
         )}
       </div>
 
-      <div className="rounded-3 border overflow-hidden bg-body-tertiary position-relative">
-        <div className="location-map">
+      <div className="kivi-map-shell position-relative">
+        <div className={viewportClass}>
+          {!mapLoaded && (
+            <div className="kivi-map-loader" style={{ height }}>
+              <i className="ph ph-map-pin-line text-primary" style={{ fontSize: 24 }} />
+              <span className="small fw-medium">Loading live map preview...</span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setDarkFilterEnabled((v) => !v)}
+            className="kivi-map-mode-pill"
+            title={darkFilterEnabled ? "Switch map tiles to standard colors" : "Sync map tiles with Dark Mode"}
+            aria-label={darkFilterEnabled ? "Switch map tiles to standard colors" : "Sync map tiles with Dark Mode"}
+          >
+            <i className={`ph ${darkFilterEnabled ? "ph-sun" : "ph-moon"} text-primary`} />
+            <span>{darkFilterEnabled ? "Standard Map" : "Dark Map"}</span>
+          </button>
           <iframe
+            key={embedUrl}
             title="Google Location Map Preview"
             src={embedUrl}
             style={{ border: 0, height }}
-            loading="lazy"
+            onLoad={() => setMapLoaded(true)}
             allow="geolocation *"
             allowFullScreen
             referrerPolicy="no-referrer-when-downgrade"
           />
         </div>
-        <div className="px-3 py-1 bg-body-tertiary border-top d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+        <div className="kivi-map-toolbar py-2">
           <span className={hasCoords || debouncedAddress.trim() ? "text-success fw-medium" : "text-muted"}>
             <i className={`ph ${hasCoords || debouncedAddress.trim() ? "ph-check-circle" : "ph-map-pin"} me-1`} />
             {resolvedCaption
@@ -456,7 +512,7 @@ export function LocationPickerMap({
             href={externalUrl}
             target="_blank"
             rel="noreferrer"
-            className="text-primary text-decoration-none fw-medium"
+            className="text-primary text-decoration-none fw-semibold flex-shrink-0"
             style={{ fontSize: "0.75rem" }}
           >
             Open in Google Maps <i className="ph ph-arrow-square-out align-middle ms-1" />
