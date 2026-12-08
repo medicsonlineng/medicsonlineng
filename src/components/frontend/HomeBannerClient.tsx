@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { EnrichedClinic, EnrichedService } from "@/lib/frontend-data";
 import { sortClinicsByDistance } from "@/lib/location";
+import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
 import { useApp } from "@/components/providers/AppProvider";
 import { getGatewayDisplayLabel, getGatewayIconUrl } from "@/lib/payment-gateways";
 
@@ -70,6 +71,7 @@ export function HomeBannerClient({
   const [payMethod, setPayMethod] = useState("cash");
   const [bookingBusy, setBookingBusy] = useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [userAddressLabel, setUserAddressLabel] = useState("");
   const [locatingNearest, setLocatingNearest] = useState(false);
 
   useEffect(() => {
@@ -102,33 +104,38 @@ export function HomeBannerClient({
     ? sortClinicsByDistance(baseMatchingClinics, userCoords.lat, userCoords.lng)
     : baseMatchingClinics;
 
-  const handleFindNearestClinic = () => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      toast.error("Location is unavailable in this browser.");
-      return;
-    }
+  const handleFindNearestClinic = async () => {
     setLocatingNearest(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        setUserCoords(coords);
-        const sorted = sortClinicsByDistance(baseMatchingClinics, coords.lat, coords.lng);
-        if (sorted[0]) {
-          setSelectedClinicId(String(sorted[0].id));
-        }
-        setLocatingNearest(false);
-        toast.success(
-          sorted[0]?.distance_km !== undefined
-            ? `Nearest hospital selected: ${sorted[0].name} (${sorted[0].distance_km.toFixed(1)} km)`
-            : "Clinics sorted by proximity!"
-        );
-      },
-      () => {
-        setLocatingNearest(false);
-        toast.info("Enable browser location to auto-pick the closest hospital.");
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
+    try {
+      const loc = await resolveCurrentClientLocation();
+      if (!loc.ok || loc.latitude === undefined || loc.longitude === undefined) {
+        toast.info(loc.message || "Enable browser location to auto-pick the closest hospital.");
+        return;
+      }
+
+      const coords = { lat: loc.latitude, lng: loc.longitude };
+      setUserCoords(coords);
+      const addrLabel =
+        (loc.formatted_address || "").trim() ||
+        [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ");
+      setUserAddressLabel(addrLabel);
+
+      let sorted = sortClinicsByDistance(baseMatchingClinics, coords.lat, coords.lng);
+      if (sorted.length === 0 && clinics.length > 0) {
+        sorted = sortClinicsByDistance(clinics, coords.lat, coords.lng);
+        setSelectedServiceId("");
+      }
+      if (sorted[0]) {
+        setSelectedClinicId(String(sorted[0].id));
+      }
+      toast.success(
+        sorted[0]?.distance_km !== undefined
+          ? `Nearest hospital selected: ${sorted[0].name} (${sorted[0].distance_km.toFixed(1)} km)`
+          : "Clinics sorted by proximity!"
+      );
+    } finally {
+      setLocatingNearest(false);
+    }
   };
 
   useEffect(() => {
@@ -548,6 +555,14 @@ export function HomeBannerClient({
                     </div>
                   </div>
                 </div>
+                {userAddressLabel && (
+                  <div className="mt-2 pt-2 border-top d-flex align-items-center gap-2 font-size-13 text-muted">
+                    <i className="ph-fill ph-map-pin text-primary" />
+                    <span>
+                      Near: <strong className="text-body">{userAddressLabel}</strong>
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </div>

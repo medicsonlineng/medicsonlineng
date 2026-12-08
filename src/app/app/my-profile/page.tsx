@@ -522,6 +522,21 @@ export default function StaffMyProfilePage() {
                                 ...(patch.state_id ? { state: String(patch.state_id) } : {}),
                                 ...(patch.city_id ? { city: String(patch.city_id) } : {}),
                               }));
+                              if (patch.state_id) {
+                                fetch(`/api/backend/profile?state_id=${encodeURIComponent(String(patch.state_id))}`)
+                                  .then((r) => r.json())
+                                  .then((d) => {
+                                    if (d.status && Array.isArray(d.cities)) {
+                                      setCities((prev) => {
+                                        const merged = new Map<number, GeoOption>();
+                                        for (const c of prev) merged.set(Number(c.id), c);
+                                        for (const c of d.cities as GeoOption[]) merged.set(Number(c.id), c);
+                                        return Array.from(merged.values());
+                                      });
+                                    }
+                                  })
+                                  .catch(() => {});
+                              }
                             }}
                           />
                         </div>

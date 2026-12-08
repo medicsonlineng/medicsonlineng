@@ -80,7 +80,7 @@ export async function GET(request: NextRequest) {
     ? await City.find({ state_id: selectedState, deleted_at: null })
         .select("id name state_id")
         .sort({ name: 1 })
-        .limit(300)
+        .limit(600)
         .lean()
     : await City.find({
         state_id: { $in: ngStates.map((s) => Number(s.id)) },
@@ -88,7 +88,7 @@ export async function GET(request: NextRequest) {
       })
         .select("id name state_id")
         .sort({ name: 1 })
-        .limit(300)
+        .limit(1500)
         .lean();
 
   const sortedCountries = [...countries].sort((a, b) =>

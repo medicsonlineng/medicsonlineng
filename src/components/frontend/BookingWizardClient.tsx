@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { EnrichedClinic, EnrichedDoctor, EnrichedService } from "@/lib/frontend-data";
 import { sortClinicsByDistance } from "@/lib/location";
+import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
+import { LocationPickerMap } from "@/components/common/LocationPickerMap";
 import { useApp } from "@/components/providers/AppProvider";
 import { getGatewayDisplayLabel, getGatewayIconUrl } from "@/lib/payment-gateways";
 
@@ -74,37 +76,37 @@ export function BookingWizardClient({
   const [pricing, setPricing] = useState<PricingState | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [userAddressLabel, setUserAddressLabel] = useState("");
   const [locatingClinic, setLocatingClinic] = useState(false);
 
   const orderedClinics: Array<EnrichedClinic & { distance_km?: number }> = userCoords
     ? sortClinicsByDistance(clinics, userCoords.lat, userCoords.lng)
     : clinics;
 
-  const handleSortNearest = () => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      toast.error("Geolocation is unavailable in this browser.");
-      return;
-    }
+  const handleSortNearest = async () => {
     setLocatingClinic(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        setUserCoords(coords);
-        const sorted = sortClinicsByDistance(clinics, coords.lat, coords.lng);
-        if (sorted[0]) setSelectedClinic(sorted[0]);
-        setLocatingClinic(false);
-        toast.success(
-          sorted[0]?.distance_km !== undefined
-            ? `Closest hospital selected: ${sorted[0].name} (${sorted[0].distance_km.toFixed(1)} km away)`
-            : "Hospitals sorted nearest to you!"
-        );
-      },
-      () => {
-        setLocatingClinic(false);
-        toast.info("Location access declined.");
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
+    try {
+      const loc = await resolveCurrentClientLocation();
+      if (!loc.ok || loc.latitude === undefined || loc.longitude === undefined) {
+        toast.info(loc.message || "Location access declined.");
+        return;
+      }
+      const coords = { lat: loc.latitude, lng: loc.longitude };
+      setUserCoords(coords);
+      setUserAddressLabel(
+        (loc.formatted_address || "").trim() ||
+          [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ")
+      );
+      const sorted = sortClinicsByDistance(clinics, coords.lat, coords.lng);
+      if (sorted[0]) setSelectedClinic(sorted[0]);
+      toast.success(
+        sorted[0]?.distance_km !== undefined
+          ? `Closest hospital selected: ${sorted[0].name} (${sorted[0].distance_km.toFixed(1)} km away)`
+          : "Hospitals sorted nearest to you!"
+      );
+    } finally {
+      setLocatingClinic(false);
+    }
   };
 
   const clinicMatchedDoctors = selectedClinic
@@ -361,9 +363,15 @@ export function BookingWizardClient({
                     className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
                   >
                     <i className="ph ph-navigation-arrow" />
-                    {locatingClinic ? "Finding Nearest..." : userCoords ? "Refresh Nearest Hospital" : "Use My Location (Nearest)"}
+                  {locatingClinic ? "Finding Nearest..." : userCoords ? "Refresh Nearest Hospital" : "Use My Location (Nearest)"}
                   </button>
                 </div>
+                {userAddressLabel && (
+                  <p className="font-size-13 text-primary fw-medium mb-3">
+                    <i className="ph-fill ph-map-pin me-1" />
+                    Sorted nearest to: {userAddressLabel}
+                  </p>
+                )}
                 <div className="row row-cols-1 row-cols-md-2 g-3">
                   {orderedClinics.map((c) => {
                     const active = selectedClinic?.id === c.id;
@@ -404,6 +412,20 @@ export function BookingWizardClient({
                     );
                   })}
                 </div>
+                {selectedClinic && (
+                  <div className="mt-3">
+                    <LocationPickerMap
+                      readOnly
+                      height={190}
+                      address={selectedClinic.address || ""}
+                      cityName={selectedClinic.city_name || ""}
+                      stateName={selectedClinic.state_name || ""}
+                      countryName={selectedClinic.country_name || "Nigeria"}
+                      latitude={selectedClinic.latitude}
+                      longitude={selectedClinic.longitude}
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -444,6 +466,20 @@ export function BookingWizardClient({
                     );
                   })}
                 </div>
+                {selectedClinic && (
+                  <div className="mt-3">
+                    <LocationPickerMap
+                      readOnly
+                      height={190}
+                      address={selectedClinic.address || ""}
+                      cityName={selectedClinic.city_name || ""}
+                      stateName={selectedClinic.state_name || ""}
+                      countryName={selectedClinic.country_name || "Nigeria"}
+                      latitude={selectedClinic.latitude}
+                      longitude={selectedClinic.longitude}
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -560,6 +596,20 @@ export function BookingWizardClient({
                     </div>
                   )}
                 </div>
+                {selectedClinic && (
+                  <div className="mt-3">
+                    <LocationPickerMap
+                      readOnly
+                      height={190}
+                      address={selectedClinic.address || ""}
+                      cityName={selectedClinic.city_name || ""}
+                      stateName={selectedClinic.state_name || ""}
+                      countryName={selectedClinic.country_name || "Nigeria"}
+                      latitude={selectedClinic.latitude}
+                      longitude={selectedClinic.longitude}
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -613,6 +663,20 @@ export function BookingWizardClient({
                     )
                   )}
                 </div>
+                {selectedClinic && (
+                  <div className="mt-3">
+                    <LocationPickerMap
+                      readOnly
+                      height={190}
+                      address={selectedClinic.address || ""}
+                      cityName={selectedClinic.city_name || ""}
+                      stateName={selectedClinic.state_name || ""}
+                      countryName={selectedClinic.country_name || "Nigeria"}
+                      latitude={selectedClinic.latitude}
+                      longitude={selectedClinic.longitude}
+                    />
+                  </div>
+                )}
               </div>
             )}
 

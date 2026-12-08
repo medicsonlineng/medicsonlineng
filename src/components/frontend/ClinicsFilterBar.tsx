@@ -1,11 +1,17 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import type { EnrichedClinic } from "@/lib/frontend-data";
+import { ClinicCard } from "@/components/frontend/Cards";
+import { LocationPickerMap, type GeocodeSuggestion } from "@/components/common/LocationPickerMap";
+import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
 
 export function ClinicsFilterBar({
   initialSearch = "",
+  initialLocAddress = "",
   initialLat = "",
   initialLng = "",
   initialRadius = "",
@@ -15,6 +21,7 @@ export function ClinicsFilterBar({
   cities = [],
 }: {
   initialSearch?: string;
+  initialLocAddress?: string;
   initialLat?: string;
   initialLng?: string;
   initialRadius?: string;
@@ -25,24 +32,41 @@ export function ClinicsFilterBar({
 }) {
   const router = useRouter();
   const [search, setSearch] = useState(initialSearch);
+  const [locAddress, setLocAddress] = useState(initialLocAddress);
   const [stateId, setStateId] = useState(initialStateId);
   const [cityId, setCityId] = useState(initialCityId);
   const [lat, setLat] = useState(initialLat);
   const [lng, setLng] = useState(initialLng);
   const [radius, setRadius] = useState(initialRadius || "16");
   const [locating, setLocating] = useState(false);
+  const [suggestions, setSuggestions] = useState<GeocodeSuggestion[]>([]);
+  const [showSuggest, setShowSuggest] = useState(false);
+
+  useEffect(() => {
+    setSearch(initialSearch);
+    setLocAddress(initialLocAddress);
+    setLat(initialLat);
+    setLng(initialLng);
+    setRadius(initialRadius || "16");
+    setStateId(initialStateId);
+    setCityId(initialCityId);
+  }, [initialSearch, initialLocAddress, initialLat, initialLng, initialRadius, initialCityId, initialStateId]);
 
   const hasGeo = Boolean(lat && lng);
 
-  const pushFilter = (overrides?: Partial<{
-    search: string;
-    stateId: string;
-    cityId: string;
-    lat: string;
-    lng: string;
-    radius: string;
-  }>) => {
+  const pushFilter = (
+    overrides?: Partial<{
+      search: string;
+      locAddress: string;
+      stateId: string;
+      cityId: string;
+      lat: string;
+      lng: string;
+      radius: string;
+    }>
+  ) => {
     const nextSearch = overrides?.search ?? search;
+    const nextLoc = overrides?.locAddress ?? locAddress;
     const nextState = overrides?.stateId ?? stateId;
     const nextCity = overrides?.cityId ?? cityId;
     const nextLat = overrides?.lat ?? lat;
@@ -51,39 +75,114 @@ export function ClinicsFilterBar({
 
     const qs = new URLSearchParams();
     if (nextSearch.trim()) qs.set("search", nextSearch.trim());
+    if (nextLoc.trim()) qs.set("loc", nextLoc.trim());
     if (nextState) qs.set("state_id", nextState);
     if (nextCity) qs.set("city_id", nextCity);
     if (nextLat && nextLng) {
       qs.set("lat", nextLat);
       qs.set("lng", nextLng);
-      if (nextRadius && nextRadius !== "0") qs.set("radius", nextRadius);
+      qs.set("radius", nextRadius || "0");
     }
     const str = qs.toString();
     router.push(str ? `/clinics?${str}` : "/clinics");
   };
 
-  const handleUseMyLocation = () => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      toast.error("Geolocation is not supported in this browser. Pick a state/city instead.");
+  const handleLocAddressChange = async (val: string) => {
+    setLocAddress(val);
+    if (val.trim().length < 3) {
+      setSuggestions([]);
+      setShowSuggest(false);
       return;
     }
+    setShowSuggest(true);
+    try {
+      const r = await fetch(`/api/location/geocode?mode=search&q=${encodeURIComponent(val.trim())}`);
+      const d = await r.json();
+      setSuggestions(Array.isArray(d.results) ? d.results : []);
+    } catch {
+      setSuggestions([]);
+    }
+  };
+
+  const handleSelectLocSuggestion = (item: GeocodeSuggestion) => {
+    const label = item.formatted_address || item.display_name;
+    setLocAddress(label);
+    setLat(item.latitude);
+    setLng(item.longitude);
+    setShowSuggest(false);
+    setSuggestions([]);
+    // Clear confining state/city dropdown filters so nearby radius across LGA/state borders works smoothly
+    setStateId("");
+    setCityId("");
+    pushFilter({
+      locAddress: label,
+      lat: item.latitude,
+      lng: item.longitude,
+      radius: radius || "16",
+      stateId: "",
+      cityId: "",
+    });
+  };
+
+  const handleUseMyLocation = async () => {
     setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const nextLat = pos.coords.latitude.toFixed(6);
-        const nextLng = pos.coords.longitude.toFixed(6);
-        setLat(nextLat);
-        setLng(nextLng);
-        setLocating(false);
-        toast.success("Sorting hospitals closest to your location!");
-        pushFilter({ lat: nextLat, lng: nextLng, radius });
-      },
-      () => {
-        setLocating(false);
-        toast.info("Location permission declined. Showing all hospitals or select a Nigerian city below.");
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
+    try {
+      const loc = await resolveCurrentClientLocation();
+      if (!loc.ok || loc.latitude === undefined || loc.longitude === undefined) {
+        toast.error(loc.message || "Unable to access your location. Enter an address or select a state/city.");
+        return;
+      }
+
+      const nextLat = loc.latitude.toFixed(6);
+      const nextLng = loc.longitude.toFixed(6);
+      const resolvedAddr =
+        (loc.formatted_address || "").trim() ||
+        [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ") ||
+        `${nextLat}, ${nextLng}`;
+
+      setLocAddress(resolvedAddr);
+      setLat(nextLat);
+      setLng(nextLng);
+      setStateId("");
+      setCityId("");
+      setShowSuggest(false);
+      setSuggestions([]);
+
+      toast.success(
+        loc.source === "ip"
+          ? `Showing nearest hospitals near approximate location: ${resolvedAddr}`
+          : `Showing nearest hospitals to ${resolvedAddr}`
+      );
+      pushFilter({
+        locAddress: resolvedAddr,
+        lat: nextLat,
+        lng: nextLng,
+        radius: radius || "16",
+        stateId: "",
+        cityId: "",
+      });
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const handleSearchSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setShowSuggest(false);
+    if (locAddress.trim() && (!hasGeo || locAddress !== initialLocAddress)) {
+      try {
+        const r = await fetch(`/api/location/geocode?mode=search&q=${encodeURIComponent(locAddress.trim())}`);
+        const d = await r.json();
+        const top: GeocodeSuggestion | undefined = Array.isArray(d.results) ? d.results[0] : undefined;
+        if (top) {
+          handleSelectLocSuggestion(top);
+          return;
+        }
+      } catch {
+        // Proceed with text search fallback
+      }
+    }
+    pushFilter();
   };
 
   const filteredCities = stateId
@@ -92,14 +191,8 @@ export function ClinicsFilterBar({
 
   return (
     <div className="section-bg rounded p-3 p-md-4 mb-4">
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          pushFilter();
-        }}
-        className="row g-2 align-items-center"
-      >
-        <div className={hasGeo ? "col-lg-3 col-md-6" : "col-lg-4 col-md-6"}>
+      <form onSubmit={handleSearchSubmit} className="row g-2 align-items-center">
+        <div className="col-lg-3 col-md-6">
           <div className="input-group">
             <span className="input-group-text">
               <i className="ph ph-magnifying-glass" />
@@ -107,14 +200,49 @@ export function ClinicsFilterBar({
             <input
               type="text"
               className="form-control"
-              placeholder="Search hospitals, areas, specialties..."
+              placeholder="Hospital, specialty..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
         </div>
 
-        <div className="col-lg-2 col-md-3 col-sm-6">
+        <div className="col-lg-3 col-md-6 position-relative">
+          <div className="input-group">
+            <span className="input-group-text">
+              <i className="ph ph-map-pin-line text-primary" />
+            </span>
+            <input
+              type="text"
+              className="form-control"
+              aria-label="Your Location or Area"
+              placeholder="Your area/address for nearby..."
+              value={locAddress}
+              onChange={(e) => handleLocAddressChange(e.target.value)}
+              onFocus={() => suggestions.length > 0 && setShowSuggest(true)}
+            />
+          </div>
+          {showSuggest && suggestions.length > 0 && (
+            <div
+              className="position-absolute start-0 end-0 mt-1 rounded-3 border bg-body shadow-lg overflow-hidden"
+              style={{ zIndex: 1095, maxHeight: 210, overflowY: "auto" }}
+            >
+              {suggestions.map((s, idx) => (
+                <button
+                  key={`${s.latitude}-${s.longitude}-${idx}`}
+                  type="button"
+                  className="w-100 text-start px-3 py-2 border-0 border-bottom bg-body text-body d-flex align-items-start gap-2 small hover-bg-light"
+                  onClick={() => handleSelectLocSuggestion(s)}
+                >
+                  <i className="ph ph-map-pin text-primary mt-1 flex-shrink-0" />
+                  <span className="lh-sm">{s.display_name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="col-lg-2 col-md-4 col-sm-6">
           <select
             className="form-select"
             aria-label="Filter by State"
@@ -134,7 +262,7 @@ export function ClinicsFilterBar({
           </select>
         </div>
 
-        <div className="col-lg-2 col-md-3 col-sm-6">
+        <div className="col-lg-2 col-md-4 col-sm-6">
           <select
             className="form-select"
             aria-label="Filter by City"
@@ -171,7 +299,7 @@ export function ClinicsFilterBar({
           </div>
         )}
 
-        <div className={`${hasGeo ? "col-lg-3" : "col-lg-4"} col-md-8 d-flex flex-wrap gap-2 justify-content-lg-end`}>
+        <div className={`${hasGeo ? "col-12" : "col-lg-2 col-md-12"} d-flex flex-wrap gap-2 justify-content-lg-end`}>
           <button type="submit" className="btn btn-primary btn-sm px-3">
             Search
           </button>
@@ -182,13 +310,14 @@ export function ClinicsFilterBar({
             className="btn btn-secondary btn-sm px-3 d-inline-flex align-items-center gap-1"
           >
             <i className="ph ph-navigation-arrow" />
-            {locating ? "Locating..." : hasGeo ? "Update GPS" : "Use My Location"}
+            {locating ? "Locating..." : hasGeo ? "Refresh GPS" : "Use My Location"}
           </button>
-          {(hasGeo || search || cityId || stateId) && (
+          {(hasGeo || search || locAddress || cityId || stateId) && (
             <button
               type="button"
               onClick={() => {
                 setSearch("");
+                setLocAddress("");
                 setStateId("");
                 setCityId("");
                 setLat("");
@@ -204,12 +333,227 @@ export function ClinicsFilterBar({
       </form>
 
       {hasGeo && (
-        <div className="mt-2 pt-2 border-top d-flex flex-wrap align-items-center gap-2 font-size-13 text-primary fw-semibold">
-          <i className="ph-fill ph-map-pin" />
-          <span>
-            Showing nearest hospitals sorted by distance from your location
-            {radius !== "0" ? ` (within ${radius} km)` : " (nationwide distances)"}
-          </span>
+        <div className="mt-2 pt-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-2 font-size-13">
+          <div className="text-primary fw-semibold d-flex align-items-center gap-1">
+            <i className="ph-fill ph-map-pin" />
+            <span>
+              Nearest hospitals to{" "}
+              <span className="text-body">{locAddress || `${lat}, ${lng}`}</span>
+              {radius !== "0" ? ` (within ${radius} km)` : " (all distances)"}
+            </span>
+          </div>
+          {radius !== "0" && (
+            <div className="d-flex gap-2">
+              {radius !== "50" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRadius("50");
+                    pushFilter({ radius: "50" });
+                  }}
+                  className="btn btn-sm btn-outline-primary py-0 px-2"
+                >
+                  Expand to 50 km
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setRadius("0");
+                  pushFilter({ radius: "0" });
+                }}
+                className="btn btn-sm btn-outline-secondary py-0 px-2"
+              >
+                Show All Distances
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ClinicsExplorerClient({
+  clinics,
+  userLat,
+  userLng,
+  userAddress,
+  radiusKm,
+  hasGeo,
+}: {
+  clinics: EnrichedClinic[];
+  userLat?: number;
+  userLng?: number;
+  userAddress?: string;
+  radiusKm?: number;
+  hasGeo: boolean;
+}) {
+  const router = useRouter();
+  const [showMap, setShowMap] = useState(true);
+  const [mapFocus, setMapFocus] = useState<"user" | number>(clinics[0]?.id || "user");
+
+  useEffect(() => {
+    if (clinics[0]?.id) {
+      setMapFocus(clinics[0].id);
+    } else if (hasGeo) {
+      setMapFocus("user");
+    }
+  }, [clinics, hasGeo]);
+
+  const focusedClinic =
+    typeof mapFocus === "number" ? clinics.find((c) => c.id === mapFocus) || clinics[0] : undefined;
+
+  const mapAddress =
+    mapFocus === "user" && hasGeo
+      ? userAddress || `${userLat},${userLng}`
+      : focusedClinic
+      ? focusedClinic.address || [focusedClinic.name, focusedClinic.city_name, focusedClinic.state_name].filter(Boolean).join(", ")
+      : userAddress || "Lagos, Nigeria";
+
+  const mapLat =
+    mapFocus === "user" && hasGeo
+      ? userLat
+      : focusedClinic?.latitude;
+
+  const mapLng =
+    mapFocus === "user" && hasGeo
+      ? userLng
+      : focusedClinic?.longitude;
+
+  const expandRadius = (nextRadius: string) => {
+    if (!userLat || !userLng) return;
+    const qs = new URLSearchParams();
+    if (userAddress) qs.set("loc", userAddress);
+    qs.set("lat", String(userLat));
+    qs.set("lng", String(userLng));
+    qs.set("radius", nextRadius);
+    router.push(`/clinics?${qs.toString()}`);
+  };
+
+  return (
+    <div>
+      {/* Functional Interactive Map Explorer */}
+      {(clinics.length > 0 || hasGeo) && (
+        <div className="section-bg rounded p-3 mb-4">
+          <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              <h6 className="fw-semibold mb-0 d-flex align-items-center gap-1">
+                <i className="ph ph-map-trifold text-primary" />
+                Live Clinics Location Map
+              </h6>
+              <div className="d-flex flex-wrap gap-1">
+                {hasGeo && (
+                  <button
+                    type="button"
+                    onClick={() => setMapFocus("user")}
+                    className={`btn btn-sm py-0 px-2 ${
+                      mapFocus === "user" ? "btn-secondary" : "btn-outline-secondary"
+                    }`}
+                  >
+                    <i className="ph ph-crosshair me-1" />
+                    My Location
+                  </button>
+                )}
+                {clinics.slice(0, 6).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setMapFocus(c.id);
+                      setShowMap(true);
+                    }}
+                    className={`btn btn-sm py-0 px-2 ${
+                      mapFocus === c.id ? "btn-primary" : "btn-outline-primary"
+                    }`}
+                  >
+                    {c.name.split(" ")[0]}
+                    {typeof c.distance_km === "number" ? ` (${c.distance_km.toFixed(1)} km)` : ""}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowMap((v) => !v)}
+              className="btn btn-sm btn-primary-subtle py-0 px-2"
+            >
+              {showMap ? "Hide Map" : "Show Map"}
+            </button>
+          </div>
+
+          {showMap && (
+            <LocationPickerMap
+              readOnly
+              height={290}
+              address={mapAddress}
+              latitude={mapLat}
+              longitude={mapLng}
+              cityName={mapFocus === "user" ? "" : focusedClinic?.city_name || ""}
+              stateName={mapFocus === "user" ? "" : focusedClinic?.state_name || ""}
+              countryName={mapFocus === "user" ? "Nigeria" : focusedClinic?.country_name || "Nigeria"}
+            />
+          )}
+        </div>
+      )}
+
+      {clinics.length > 0 ? (
+        <div className="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+          {clinics.map((c) => (
+            <div key={c.id} className="col d-flex flex-column gap-2">
+              <div className="flex-grow-1 position-relative">
+                <ClinicCard clinic={c} />
+              </div>
+              <div className="d-flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMapFocus(c.id);
+                    setShowMap(true);
+                    window.scrollTo({ top: 180, behavior: "smooth" });
+                  }}
+                  className={`btn btn-sm flex-grow-1 ${
+                    mapFocus === c.id ? "btn-primary" : "btn-outline-primary"
+                  }`}
+                >
+                  <i className="ph ph-map-pin-line me-1" />
+                  {mapFocus === c.id ? "Pinned on Map Above" : "Show on Map"}
+                </button>
+                <Link href={`/clinic-details/${c.id}`} className="btn btn-sm btn-primary-subtle">
+                  Details
+                </Link>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="section-bg rounded text-center py-5 px-3">
+          <i className="ph ph-hospital text-muted d-block mb-2" style={{ fontSize: 38 }} />
+          <p className="text-muted mb-3">
+            {hasGeo && radiusKm
+              ? `No clinics found within ${radiusKm} km of ${userAddress || "your location"}.`
+              : "No clinics found matching your filter criteria."}
+          </p>
+          {hasGeo && radiusKm ? (
+            <div className="d-flex justify-content-center gap-2 flex-wrap">
+              {radiusKm < 50 && (
+                <button
+                  type="button"
+                  onClick={() => expandRadius("50")}
+                  className="btn btn-sm btn-primary"
+                >
+                  Search Within 50 km
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => expandRadius("0")}
+                className="btn btn-sm btn-secondary"
+              >
+                Show Nearest Clinics Nationwide
+              </button>
+            </div>
+          ) : null}
         </div>
       )}
     </div>

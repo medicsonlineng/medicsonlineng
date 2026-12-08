@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { toast } from "sonner";
+import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
 
 export interface GeocodeSuggestion {
   display_name: string;
@@ -134,6 +135,7 @@ export function LocationPickerMap({
 }) {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastRegionQueryRef = useRef<string>("");
+  const lastTypedRef = useRef<string>(address);
 
   const parsedLat = Number(latitude);
   const parsedLng = Number(longitude);
@@ -154,45 +156,13 @@ export function LocationPickerMap({
     onChangeRef.current = onChangeLocation;
   }, [onChangeLocation]);
 
-  // Keep map iframe synced when opening Edit modal for another record
+  // Sync iframe cleanly only on external changes (opening modal, editing a row, GPS resolve), avoiding keystroke reloads
   useEffect(() => {
-    setDebouncedAddress(address);
-  }, [address]);
-
-  const reverseResolve = useCallback(async (lat: number, lng: number, updateAddressText = true) => {
-    try {
-      const res = await fetch(`/api/location/geocode?mode=reverse&lat=${lat}&lng=${lng}`);
-      const d = await res.json();
-      if (d.status && d.result) {
-        const item = d.result as GeocodeSuggestion;
-        const caption =
-          [item.city_name, item.state_name, item.country_name].filter(Boolean).join(", ") || item.formatted_address;
-        setResolvedCaption(caption);
-        if (updateAddressText && item.formatted_address) {
-          setDebouncedAddress(item.formatted_address);
-        }
-        onChangeRef.current?.({
-          ...(updateAddressText && item.formatted_address ? { address: item.formatted_address } : {}),
-          latitude: item.latitude,
-          longitude: item.longitude,
-          ...(item.postcode ? { pincode: item.postcode } : {}),
-          ...(item.country_id ? { country_id: item.country_id } : {}),
-          ...(item.state_id ? { state_id: item.state_id } : {}),
-          ...(item.city_id ? { city_id: item.city_id } : {}),
-        });
-      } else {
-        onChangeRef.current?.({
-          latitude: lat.toFixed(6),
-          longitude: lng.toFixed(6),
-        });
-      }
-    } catch {
-      onChangeRef.current?.({
-        latitude: lat.toFixed(6),
-        longitude: lng.toFixed(6),
-      });
+    if (address !== lastTypedRef.current) {
+      lastTypedRef.current = address;
+      setDebouncedAddress(address);
     }
-  }, []);
+  }, [address]);
 
   const runAddressGeocode = useCallback(
     async (queryText: string, syncCoords = true, overwriteAddress = false) => {
@@ -250,6 +220,7 @@ export function LocationPickerMap({
   // Live resolve while typing (debounced so the Google Map iframe updates cleanly once the user pauses)
   const handleAddressInput = (nextVal: string) => {
     const cleanPasted = nextVal.includes("<iframe") ? extractIframeSrc(nextVal) : nextVal;
+    lastTypedRef.current = cleanPasted;
     onChangeLocation?.({ address: cleanPasted });
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
@@ -273,6 +244,7 @@ export function LocationPickerMap({
 
   const handleSelectSuggestion = (item: GeocodeSuggestion) => {
     const resolvedText = item.formatted_address || item.display_name;
+    lastTypedRef.current = resolvedText;
     setShowDropdown(false);
     setSuggestions([]);
     setDebouncedAddress(resolvedText);
@@ -290,26 +262,45 @@ export function LocationPickerMap({
     });
   };
 
-  const handleLocateMe = () => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      toast.error("Browser geolocation is unavailable.");
-      return;
-    }
+  const handleLocateMe = async () => {
     setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lt = pos.coords.latitude;
-        const lg = pos.coords.longitude;
-        await reverseResolve(lt, lg, true);
-        setLocating(false);
-        toast.success("Location resolved on Google Map from GPS.");
-      },
-      () => {
-        setLocating(false);
-        toast.error("Could not access GPS location. Enter your street address to locate on the map.");
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
+    try {
+      const loc = await resolveCurrentClientLocation();
+      if (!loc.ok || loc.latitude === undefined || loc.longitude === undefined) {
+        toast.error(loc.message || "Could not detect your location. Please type your address below.");
+        return;
+      }
+
+      const resolvedAddr =
+        (loc.formatted_address || "").trim() ||
+        [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ") ||
+        `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`;
+
+      setShowDropdown(false);
+      setSuggestions([]);
+      lastTypedRef.current = resolvedAddr;
+      setDebouncedAddress(resolvedAddr);
+      setResolvedCaption(
+        [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ") || resolvedAddr
+      );
+      onChangeRef.current?.({
+        address: resolvedAddr,
+        latitude: loc.latitude.toFixed(6),
+        longitude: loc.longitude.toFixed(6),
+        ...(loc.postcode ? { pincode: loc.postcode } : {}),
+        ...(loc.country_id ? { country_id: loc.country_id } : {}),
+        ...(loc.state_id ? { state_id: loc.state_id } : {}),
+        ...(loc.city_id ? { city_id: loc.city_id } : {}),
+      });
+
+      toast.success(
+        loc.source === "ip"
+          ? `Approximate location populated: ${resolvedAddr}`
+          : `Location populated from GPS: ${resolvedAddr}`
+      );
+    } finally {
+      setLocating(false);
+    }
   };
 
   const { embedUrl, externalUrl } = useMemo(

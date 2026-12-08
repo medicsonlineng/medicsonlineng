@@ -18,8 +18,63 @@ export function calculateDistanceKm(
   return Math.round(R * c * 100) / 100;
 }
 
+export const NIGERIA_CLINIC_COORDS_PRESET: Array<{
+  cityMatch: RegExp;
+  latitude: string;
+  longitude: string;
+}> = [
+  { cityMatch: /lagoon|ikoyi|falomo/i, latitude: "6.4474", longitude: "3.4378" },
+  { cityMatch: /reddington|victoria island|\bvi\b/i, latitude: "6.4281", longitude: "3.4219" },
+  { cityMatch: /lekki|chevron|ajah/i, latitude: "6.4698", longitude: "3.5852" },
+  { cityMatch: /eko|ikeja/i, latitude: "6.5965", longitude: "3.3489" },
+  { cityMatch: /surulere/i, latitude: "6.5059", longitude: "3.3568" },
+  { cityMatch: /yaba/i, latitude: "6.5095", longitude: "3.3711" },
+  { cityMatch: /lagos/i, latitude: "6.5244", longitude: "3.3792" },
+  { cityMatch: /nizamiye|life camp/i, latitude: "9.0765", longitude: "7.3986" },
+  { cityMatch: /cedarcrest|garki|apo/i, latitude: "8.9830", longitude: "7.4760" },
+  { cityMatch: /maitama|wuse|abuja|fct/i, latitude: "9.0765", longitude: "7.3986" },
+  { cityMatch: /pamo|port harcourt|rivers/i, latitude: "4.8156", longitude: "7.0498" },
+  { cityMatch: /ibadan|oyo/i, latitude: "7.3775", longitude: "3.9470" },
+  { cityMatch: /kano/i, latitude: "12.0022", longitude: "8.5920" },
+  { cityMatch: /enugu/i, latitude: "6.4584", longitude: "7.5464" },
+  { cityMatch: /kaduna/i, latitude: "10.5105", longitude: "7.4165" },
+  { cityMatch: /benin|edo/i, latitude: "6.3350", longitude: "5.6037" },
+];
+
+export function inferClinicCoordinates(clinic: {
+  latitude?: string | number | null;
+  longitude?: string | number | null;
+  address?: string | null;
+  city_name?: string | null;
+  state_name?: string | null;
+  name?: string | null;
+}): { lat: number; lng: number } | null {
+  const lat = Number(clinic.latitude);
+  const lng = Number(clinic.longitude);
+  if (Number.isFinite(lat) && Number.isFinite(lng) && (Math.abs(lat) > 0.001 || Math.abs(lng) > 0.001)) {
+    return { lat, lng };
+  }
+  const haystack = [clinic.address, clinic.city_name, clinic.state_name, clinic.name]
+    .filter(Boolean)
+    .join(" ");
+  if (haystack) {
+    const preset = NIGERIA_CLINIC_COORDS_PRESET.find((p) => p.cityMatch.test(haystack));
+    if (preset) {
+      return { lat: Number(preset.latitude), lng: Number(preset.longitude) };
+    }
+  }
+  return null;
+}
+
 export function sortClinicsByDistance<
-  T extends { latitude?: string | number | null; longitude?: string | number | null }
+  T extends {
+    latitude?: string | number | null;
+    longitude?: string | number | null;
+    address?: string | null;
+    city_name?: string | null;
+    state_name?: string | null;
+    name?: string | null;
+  }
 >(
   clinics: T[],
   userLat: number,
@@ -28,18 +83,17 @@ export function sortClinicsByDistance<
 ): Array<T & { distance_km?: number }> {
   if (!Number.isFinite(userLat) || !Number.isFinite(userLng)) return clinics;
   const withDist = clinics.map((clinic) => {
-    const lat = Number(clinic.latitude);
-    const lng = Number(clinic.longitude);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
+    const resolved = inferClinicCoordinates(clinic);
+    if (!resolved) {
       return { ...clinic, distance_km: undefined };
     }
-    const distance_km = calculateDistanceKm(userLat, userLng, lat, lng);
+    const distance_km = calculateDistanceKm(userLat, userLng, resolved.lat, resolved.lng);
     return { ...clinic, distance_km };
   });
 
   const filtered =
     maxRadiusKm && maxRadiusKm > 0
-      ? withDist.filter((c) => c.distance_km === undefined || c.distance_km <= maxRadiusKm)
+      ? withDist.filter((c) => typeof c.distance_km === "number" && c.distance_km <= maxRadiusKm)
       : withDist;
 
   return filtered.sort((a, b) => {
@@ -48,15 +102,3 @@ export function sortClinicsByDistance<
     return da - db;
   });
 }
-
-export const NIGERIA_CLINIC_COORDS_PRESET: Array<{
-  cityMatch: RegExp;
-  latitude: string;
-  longitude: string;
-}> = [
-  { cityMatch: /lagoon|ikoyi/i, latitude: "6.4474", longitude: "3.4378" },
-  { cityMatch: /reddington|victoria island|vi\b/i, latitude: "6.4281", longitude: "3.4219" },
-  { cityMatch: /eko|ikeja/i, latitude: "6.5965", longitude: "3.3489" },
-  { cityMatch: /nizamiye|life camp/i, latitude: "9.0765", longitude: "7.3986" },
-  { cityMatch: /cedarcrest|garki|abuja/i, latitude: "8.9830", longitude: "7.4760" },
-];
