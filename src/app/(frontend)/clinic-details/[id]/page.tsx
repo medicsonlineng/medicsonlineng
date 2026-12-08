@@ -108,7 +108,7 @@ export default async function ClinicDetailsPage({
               <div className="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-4">
                 {services.map((s) => (
                   <div key={s.id} className="col">
-                    <ServiceCard service={s} currency={currency} />
+                    <ServiceCard service={s} currency={currency} hideClinicInfo />
                   </div>
                 ))}
               </div>

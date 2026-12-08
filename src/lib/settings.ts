@@ -86,6 +86,22 @@ async function fetchSettingsMapFromDb(): Promise<Record<string, string>> {
   if (!map.app_name || map.app_name.toLowerCase().includes("kivicare")) {
     map.app_name = process.env.APP_NAME || BRAND_NAME;
   }
+  // Never expose legacy third-party KiviCare store links; keep clean generic links until Superadmin configures real URLs
+  for (const storeKey of [
+    "patient_app_play_store",
+    "patient_app_app_store",
+    "clinicadmin_app_play_store",
+    "clinicadmin_app_app_store",
+    "customer_app_play_store",
+    "customer_app_app_store",
+    "doctor_app_play_store",
+    "doctor_app_app_store",
+  ]) {
+    const val = (map[storeKey] || "").trim();
+    if (!val || /kivicare|com\.wellness/i.test(val)) {
+      map[storeKey] = "#";
+    }
+  }
 
   settingsCache = { map, expiresAt: now + 30_000 };
   return map;

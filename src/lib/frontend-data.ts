@@ -38,6 +38,13 @@ export interface EnrichedCategory {
   service_count: number;
 }
 
+export interface ServiceClinicSummary {
+  id: number;
+  name: string;
+  city_name: string;
+  state_name: string;
+}
+
 export interface EnrichedService {
   id: number;
   name: string;
@@ -59,6 +66,7 @@ export interface EnrichedService {
   file_url: string;
   clinic_ids: number[];
   doctor_ids: number[];
+  clinics: ServiceClinicSummary[];
 }
 
 export interface EnrichedClinic {
@@ -128,7 +136,7 @@ async function cachedCatalog<T>(key: string, ttlMs: number, loader: () => Promis
 export const getEnrichedCategories = cache(async (limit?: number): Promise<EnrichedCategory[]> => {
   return cachedCatalog(`categories:${limit || "all"}`, 20_000, async () => {
     await connectDB();
-    let q = ClinicsCategory.find({ status: 1, deleted_at: null }).sort({ featured: -1, id: 1 });
+    let q = ClinicsCategory.find({ status: 1, deleted_at: null }).sort({ featured: -1, id: -1 });
     if (limit) q = q.limit(limit);
     const cats = await q.lean<Array<Record<string, unknown>>>();
     if (cats.length === 0) return [];
@@ -217,12 +225,53 @@ export const getEnrichedServices = cache(async (opts?: {
 
   const catMap = new Map(cats.map((c) => [Number(c.id), c.name]));
   const svcClinicMap = new Map<number, number[]>();
+  const allClinicIds = new Set<number>();
   for (const m of clinicMaps) {
     const sid = Number(m.service_id);
+    const cid = Number(m.clinic_id);
+    if (!cid) continue;
+    allClinicIds.add(cid);
     const list = svcClinicMap.get(sid) || [];
-    list.push(Number(m.clinic_id));
+    if (!list.includes(cid)) list.push(cid);
     svcClinicMap.set(sid, list);
   }
+
+  const clinicSummaryMap = new Map<number, ServiceClinicSummary>();
+  if (allClinicIds.size > 0) {
+    const clinicRows = await Clinic.find({
+      id: { $in: Array.from(allClinicIds) },
+      status: 1,
+      deleted_at: null,
+    })
+      .select("id name city state")
+      .lean<Array<{ id: number; name?: string; city?: number; state?: number }>>();
+    const cIds = Array.from(new Set(clinicRows.map((c) => Number(c.city)).filter(Boolean)));
+    const sIds = Array.from(new Set(clinicRows.map((c) => Number(c.state)).filter(Boolean)));
+    const [cityRows, stateRows] = await Promise.all([
+      cIds.length
+        ? City.find({ id: { $in: cIds } }).select("id name").lean<Array<{ id: number; name: string }>>()
+        : [],
+      sIds.length
+        ? State.find({ id: { $in: sIds } }).select("id name").lean<Array<{ id: number; name: string }>>()
+        : [],
+    ]);
+    const cityMap = new Map(cityRows.map((c) => [Number(c.id), String(c.name || "")]));
+    const stateMap = new Map(
+      stateRows.map((s) => {
+        const raw = String(s.name || "").trim();
+        return [Number(s.id), raw === "Abuja Federal Capital Territor" ? "FCT Abuja" : raw];
+      })
+    );
+    for (const c of clinicRows) {
+      clinicSummaryMap.set(Number(c.id), {
+        id: Number(c.id),
+        name: String(c.name || ""),
+        city_name: cityMap.get(Number(c.city)) || "",
+        state_name: stateMap.get(Number(c.state)) || "",
+      });
+    }
+  }
+
   const svcDocMap = new Map<number, number[]>();
   for (const m of docMaps) {
     const sid = Number(m.service_id);
@@ -252,6 +301,7 @@ export const getEnrichedServices = cache(async (opts?: {
         : discVal
       : 0;
     const payable = Math.max(0, Math.round((baseWithInc - discAmt) * 100) / 100);
+    const clinicIds = svcClinicMap.get(id) || [];
 
     return {
       id,
@@ -272,8 +322,11 @@ export const getEnrichedServices = cache(async (opts?: {
       advance_payment_amount: Number(s.advance_payment_amount || 0),
       is_inclusive_tax: Number(s.is_inclusive_tax || 0),
       file_url: mediaMap.get(id) || "/img/frontend/service-detail-img.jpeg",
-      clinic_ids: svcClinicMap.get(id) || [],
+      clinic_ids: clinicIds,
       doctor_ids: svcDocMap.get(id) || [],
+      clinics: clinicIds
+        .map((cid) => clinicSummaryMap.get(cid))
+        .filter((c): c is ServiceClinicSummary => Boolean(c)),
     };
   });
   };
@@ -408,7 +461,12 @@ export const getEnrichedClinics = cache(async (opts?: {
   const svcCategoryMap = new Map(mappedSvcs.map((s) => [Number(s.id), Number(s.category_id || 0)]));
 
   const cityMap = new Map(cities.map((x) => [Number(x.id), x.name]));
-  const stateMap = new Map(states.map((x) => [Number(x.id), x.name]));
+  const stateMap = new Map(
+    states.map((x) => {
+      const raw = String(x.name || "").trim();
+      return [Number(x.id), raw === "Abuja Federal Capital Territor" ? "FCT Abuja" : raw];
+    })
+  );
   const countryMap = new Map(countries.map((x) => [Number(x.id), x.name]));
 
   const docCountMap = new Map<number, number>();

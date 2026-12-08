@@ -501,25 +501,70 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                 {/* 7. APP CONFIGURATION */}
                 {section === "app-configuration" && (
                   <div className="row g-3">
-                    {textField("customer_app_play_store", "Patient App Play Store URL")}
-                    {textField("customer_app_app_store", "Patient App App Store URL")}
-                    {textField("doctor_app_play_store", "Doctor App Play Store URL")}
-                    {textField("doctor_app_app_store", "Doctor App App Store URL")}
+                    {textField(
+                      "customer_app_play_store",
+                      "Patient App Play Store URL",
+                      "col-md-6",
+                      "text",
+                      "# (generic link — update with Play Store URL later)"
+                    )}
+                    {textField(
+                      "customer_app_app_store",
+                      "Patient App App Store URL",
+                      "col-md-6",
+                      "text",
+                      "# (generic link — update with App Store URL later)"
+                    )}
+                    {textField(
+                      "doctor_app_play_store",
+                      "Doctor App Play Store URL",
+                      "col-md-6",
+                      "text",
+                      "# (generic link — update with Play Store URL later)"
+                    )}
+                    {textField(
+                      "doctor_app_app_store",
+                      "Doctor App App Store URL",
+                      "col-md-6",
+                      "text",
+                      "# (generic link — update with App Store URL later)"
+                    )}
                     {toggleField("isForceUpdateforAndroid", "Force Update (Android)")}
                     {toggleField("isForceUpdateforIos", "Force Update (iOS)")}
                     <div className="col-12 d-flex justify-content-end pt-3 border-top">
                       <button
                         type="button"
-                        onClick={() =>
-                          saveKeys([
-                            "customer_app_play_store",
-                            "customer_app_app_store",
-                            "doctor_app_play_store",
-                            "doctor_app_app_store",
-                            "isForceUpdateforAndroid",
-                            "isForceUpdateforIos",
-                          ])
-                        }
+                        disabled={saving}
+                        onClick={async () => {
+                          const syncedPairs: Record<string, string> = {
+                            customer_app_play_store: String(settings.customer_app_play_store || "#").trim() || "#",
+                            patient_app_play_store: String(settings.customer_app_play_store || "#").trim() || "#",
+                            customer_app_app_store: String(settings.customer_app_app_store || "#").trim() || "#",
+                            patient_app_app_store: String(settings.customer_app_app_store || "#").trim() || "#",
+                            doctor_app_play_store: String(settings.doctor_app_play_store || "#").trim() || "#",
+                            clinicadmin_app_play_store: String(settings.doctor_app_play_store || "#").trim() || "#",
+                            doctor_app_app_store: String(settings.doctor_app_app_store || "#").trim() || "#",
+                            clinicadmin_app_app_store: String(settings.doctor_app_app_store || "#").trim() || "#",
+                            isForceUpdateforAndroid: String(settings.isForceUpdateforAndroid ?? "0"),
+                            isForceUpdateforIos: String(settings.isForceUpdateforIos ?? "0"),
+                          };
+                          setSaving(true);
+                          try {
+                            const res = await fetch("/api/backend/settings", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ action: "save_settings", settings: syncedPairs }),
+                            });
+                            const d = await res.json();
+                            if (!d.status) throw new Error(d.message || "Failed to save settings");
+                            toast.success(d.message || "App configuration updated!");
+                            await refreshAuth();
+                          } catch (e) {
+                            toast.error((e as Error).message);
+                          } finally {
+                            setSaving(false);
+                          }
+                        }}
                         className="btn btn-primary px-4"
                       >
                         Save App Config

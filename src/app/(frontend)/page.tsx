@@ -71,10 +71,12 @@ export default async function HomePage() {
   const featuredDoctors = pickByIds(doctors, s6.doctor_id, 4);
   const featuredBlogs = pickByIds(blogs, s9.blog_id, 3);
 
+  const rawPlayUrl = settings.customer_app_play_store || settings.patient_app_play_store || "";
+  const rawAppUrl = settings.customer_app_app_store || settings.patient_app_app_store || "";
   const playStoreUrl =
-    settings.patient_app_play_store || settings.customer_app_play_store || "/quick-booking";
+    rawPlayUrl && !/kivicare|com\.wellness/i.test(rawPlayUrl) ? rawPlayUrl : "#";
   const appStoreUrl =
-    settings.patient_app_app_store || settings.customer_app_app_store || "/quick-booking";
+    rawAppUrl && !/kivicare|com\.wellness/i.test(rawAppUrl) ? rawAppUrl : "#";
 
   return (
     <div>

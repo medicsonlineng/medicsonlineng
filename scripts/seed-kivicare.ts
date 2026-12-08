@@ -246,6 +246,14 @@ async function main() {
       ["cancellation_type", "percentage", "cancellation_charge"],
       ["cancellation_charge", "10", "cancellation_charge"],
       ["cancellation_charge_hours", "24", "cancellation_charge"],
+      ["patient_app_play_store", "#", "app_config"],
+      ["patient_app_app_store", "#", "app_config"],
+      ["clinicadmin_app_play_store", "#", "app_config"],
+      ["clinicadmin_app_app_store", "#", "app_config"],
+      ["customer_app_play_store", "#", "app_config"],
+      ["customer_app_app_store", "#", "app_config"],
+      ["doctor_app_play_store", "#", "app_config"],
+      ["doctor_app_app_store", "#", "app_config"],
     ];
     let nextSid = Math.max(0, ...groupedRows.settings.map((r) => Number(r.id || 0))) + 1;
     for (const [name, val, type] of forcedSettings) {
@@ -532,6 +540,63 @@ async function main() {
       ]);
       await syncSequence("blogs", 3);
     }
+  }
+
+  // 7. Ensure common featured Nigerian categories & showcase CMS defaults
+  const ClinicsCategoryModel = MODELS_BY_TABLE.clinics_categories;
+  const FrontendSettingModel = MODELS_BY_TABLE.frontend_settings;
+  if (ClinicsCategoryModel) {
+    const ngFeaturedCats = [
+      { id: 20, slug: "immunisation-child-wellness", name: "Immunisation & Child Wellness", description: "NPI childhood vaccines, yellow fever immunisation cards, and paediatric growth clinics across Nigeria." },
+      { id: 21, slug: "diagnostics-lab-tests", name: "Diagnostics & Lab Tests", description: "Full blood count, malaria/Widal panels, kidney & liver function tests, urinalysis, and pre-employment screening." },
+      { id: 22, slug: "hypertension-diabetes-care", name: "Hypertension & Diabetes Care", description: "Routine blood pressure monitoring, HbA1c sugar control, ECG screening, and chronic disease management." },
+      { id: 23, slug: "sickle-cell-haematology", name: "Sickle Cell & Haematology", description: "Genotype screening, hydroxyurea monitoring, crisis prevention, and specialist haematology consultations." },
+      { id: 24, slug: "antenatal-maternity", name: "Antenatal & Maternity", description: "Antenatal clinic visits, obstetric ultrasound scans, safe delivery packages, and postnatal maternal care." },
+      { id: 25, slug: "malaria-typhoid-care", name: "Malaria & Typhoid Care", description: "Rapid malaria parasite testing, Widal fever workup, and prompt ACT or IV clinical treatment across Nigeria." },
+    ];
+    for (const c of ngFeaturedCats) {
+      await ClinicsCategoryModel.updateOne(
+        { id: c.id },
+        {
+          $set: { ...c, parent_id: null, status: 1, featured: 1, updated_at: now, deleted_at: null },
+          $setOnInsert: { created_at: now, created_by: 1, updated_by: 1, deleted_by: null },
+        },
+        { upsert: true }
+      );
+    }
+    await syncSequence("clinics_categories", 25);
+  }
+  if (FrontendSettingModel) {
+    await FrontendSettingModel.updateOne(
+      { key: "section_2" },
+      {
+        $set: {
+          value: JSON.stringify({
+            section_2: 1,
+            title: "Category",
+            subtitle: "Popular Nigerian Specialties",
+            category_id: ["25", "24", "23", "22", "21"],
+          }),
+          updated_at: now,
+        },
+      }
+    );
+    await FrontendSettingModel.updateOne(
+      { key: "footer-setting" },
+      {
+        $set: {
+          value: JSON.stringify({
+            footer_setting: 1,
+            enable_quick_link: 1,
+            enable_top_service: 1,
+            service_id: ["1", "2", "3"],
+            enable_top_category: 1,
+            category_id: ["25", "24", "23", "22", "21", "20"],
+          }),
+          updated_at: now,
+        },
+      }
+    );
   }
 
   console.log(`\n✅ Seeding complete! Total SQL rows imported: ${totalInserted}`);
