@@ -1,28 +1,61 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { connectDB } from "@/lib/db";
-import { getSettingsMap, resolveGoogleOAuthConfig, resolveRequestOrigin } from "@/lib/settings";
+import {
+  getSettingsMap,
+  resolveGoogleOAuthConfig,
+  resolveGoogleOAuthOrigin,
+  resolveRequestOrigin,
+  signOAuthState,
+  verifyOAuthState,
+} from "@/lib/settings";
 import { User, Role, ModelHasRole, Wallet, createWithAutoId } from "@/models";
 import { getRoleDashboardPath, hashPassword, signSessionToken, setSessionCookie } from "@/lib/auth";
 
+function isAllowedHandoffOrigin(origin: string): boolean {
+  try {
+    const u = new URL(origin);
+    const h = u.hostname.toLowerCase();
+    return (
+      h === "localhost" ||
+      h === "127.0.0.1" ||
+      h === "medicsonline.ng" ||
+      h.endsWith(".medicsonline.ng") ||
+      h.endsWith(".vercel.app")
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function GET(request: NextRequest) {
   const baseUrl = resolveRequestOrigin(request);
+  const stateData = verifyOAuthState(request.nextUrl.searchParams.get("state"));
+  const returnOrigin =
+    typeof stateData?.ret === "string" && isAllowedHandoffOrigin(stateData.ret)
+      ? stateData.ret
+      : baseUrl;
+
   const oauthError = request.nextUrl.searchParams.get("error");
   if (oauthError) {
-    return NextResponse.redirect(`${baseUrl}/login?error=${encodeURIComponent(`Google OAuth error: ${oauthError}`)}`);
+    return NextResponse.redirect(`${returnOrigin}/login?error=${encodeURIComponent(`Google OAuth error: ${oauthError}`)}`);
   }
 
   const code = request.nextUrl.searchParams.get("code");
-  if (!code) return NextResponse.redirect(`${baseUrl}/login?error=Google+OAuth+cancelled`);
+  if (!code) return NextResponse.redirect(`${returnOrigin}/login?error=Google+OAuth+cancelled`);
 
   try {
     const settings = await getSettingsMap();
     const { clientId, clientSecret } = resolveGoogleOAuthConfig(settings, "login");
-    const redirectUri = `${baseUrl}/api/auth/google/callback`;
+    const oauthOrigin = resolveGoogleOAuthOrigin(request, settings);
+    const redirectUri =
+      typeof stateData?.ru === "string" && stateData.ru.startsWith("http")
+        ? stateData.ru
+        : `${oauthOrigin}/api/auth/google/callback`;
 
     if (!clientId || !clientSecret) {
       return NextResponse.redirect(
-        `${baseUrl}/login?error=${encodeURIComponent("Google OAuth Client ID/Secret not configured.")}`
+        `${returnOrigin}/login?error=${encodeURIComponent("Google OAuth Client ID/Secret not configured.")}`
       );
     }
 
@@ -44,7 +77,7 @@ export async function GET(request: NextRequest) {
     };
     if (!tokenJson.access_token) {
       const detail = tokenJson.error_description || tokenJson.error || "Google token exchange failed";
-      return NextResponse.redirect(`${baseUrl}/login?error=${encodeURIComponent(detail)}`);
+      return NextResponse.redirect(`${returnOrigin}/login?error=${encodeURIComponent(detail)}`);
     }
 
     const profileRes = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
@@ -59,7 +92,7 @@ export async function GET(request: NextRequest) {
     };
 
     if (!profile.email) {
-      return NextResponse.redirect(`${baseUrl}/login?error=Google+profile+missing+email`);
+      return NextResponse.redirect(`${returnOrigin}/login?error=Google+profile+missing+email`);
     }
 
     await connectDB();
@@ -67,7 +100,7 @@ export async function GET(request: NextRequest) {
     let user = await User.findOne({ email, deleted_at: null }).lean<Record<string, unknown>>();
     if (user && (Number(user.is_banned ?? 0) === 1 || Number(user.status ?? 1) === 0)) {
       return NextResponse.redirect(
-        `${baseUrl}/login?error=${encodeURIComponent("Your account is suspended or inactive.")}`
+        `${returnOrigin}/login?error=${encodeURIComponent("Your account is suspended or inactive.")}`
       );
     }
     if (!user) {
@@ -98,6 +131,8 @@ export async function GET(request: NextRequest) {
         amount: 0,
         status: 1,
       });
+    } else if (!user.profile_image && profile.picture) {
+      await User.updateOne({ id: Number(user.id) }, { $set: { profile_image: profile.picture } });
     }
 
     const userType = String(user.user_type || "user");
@@ -109,11 +144,19 @@ export async function GET(request: NextRequest) {
       "30d"
     );
     const dest = getRoleDashboardPath([userType], userType);
+
+    if (returnOrigin !== baseUrl) {
+      const handoff = signOAuthState({ t: token, dest });
+      return NextResponse.redirect(
+        `${returnOrigin}/api/auth/google?handoff=${encodeURIComponent(handoff)}`
+      );
+    }
+
     const res = NextResponse.redirect(`${baseUrl}${dest}`);
     setSessionCookie(res, token, true);
     return res;
   } catch (err) {
     console.error("[Google OAuth Callback]", err);
-    return NextResponse.redirect(`${baseUrl}/login?error=Google+login+error`);
+    return NextResponse.redirect(`${returnOrigin}/login?error=Google+login+error`);
   }
 }

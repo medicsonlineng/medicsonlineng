@@ -756,11 +756,12 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                     {toggleField("is_demo_login", "Show Demo Quick-Login Buttons")}
                     {textField("google_client_id", "Google OAuth Client ID")}
                     {textField("google_client_secret", "Google OAuth Client Secret", "col-md-6", "password")}
+                    {textField("google_redirect_base_url", "Canonical OAuth Domain Override (Optional)", "col-md-12")}
                     <div className="col-12">
                       <div className="p-3 rounded border bg-body-tertiary small">
-                        <div className="fw-semibold mb-1">Google Cloud Console Authorized Redirect URI (Login)</div>
+                        <div className="fw-semibold mb-1">Google Cloud Console Authorized Redirect URIs (Login)</div>
                         <div className="text-muted">
-                          Add <code>{appOrigin}/api/auth/google/callback</code> (and <code>https://medicsonline.ng/api/auth/google/callback</code> for production) under Authorized redirect URIs in your Google OAuth 2.0 Web Client.
+                          Ensure <code>https://medicsonline.ng/api/auth/google/callback</code>, <code>https://www.medicsonline.ng/api/auth/google/callback</code>, and <code>http://localhost:3000/api/auth/google/callback</code> are listed under Authorized redirect URIs in Google Cloud Console. Leave override blank to auto-route <code>www.medicsonline.ng</code> through <code>https://medicsonline.ng</code>.
                         </div>
                       </div>
                     </div>
@@ -777,6 +778,7 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                             "is_demo_login",
                             "google_client_id",
                             "google_client_secret",
+                            "google_redirect_base_url",
                             "onesignal_app_id",
                             "onesignal_rest_api_key",
                             "twilio_sid",
@@ -916,7 +918,7 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                       <div className="p-3 rounded border bg-body-tertiary small">
                         <div className="fw-semibold mb-1">Google Meet Calendar OAuth Callback URI</div>
                         <div className="text-muted">
-                          Add <code>{appOrigin}/api/backend/telemed/google</code> under Authorized redirect URIs in Google Cloud Console and enable the <strong>Google Calendar API</strong>. Leave blank to reuse your Integrations Google OAuth credentials.
+                          Add <code>https://medicsonline.ng/api/backend/telemed/google</code> and <code>https://www.medicsonline.ng/api/backend/telemed/google</code> (or <code>{appOrigin}/api/backend/telemed/google</code>) under Authorized redirect URIs in Google Cloud Console and enable the <strong>Google Calendar API</strong>. Leave blank to reuse your Integrations Google OAuth credentials.
                         </div>
                       </div>
                     </div>

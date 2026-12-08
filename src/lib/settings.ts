@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { connectDB } from "@/lib/db";
 import { Setting, Currency, FrontendSetting, Plugin } from "@/models";
 import {
@@ -245,6 +246,81 @@ export function resolveRequestOrigin(request?: {
     return request.nextUrl.origin.replace(/\/+$/, "");
   }
   return (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+}
+
+export function resolveGoogleOAuthOrigin(
+  request?: { headers?: Headers; nextUrl?: { origin?: string } },
+  settings?: Record<string, string>
+): string {
+  const customBase = String(settings?.google_redirect_base_url || "").trim().replace(/\/+$/, "");
+  if (customBase && /^https?:\/\//i.test(customBase)) {
+    return customBase;
+  }
+
+  let origin = resolveRequestOrigin(request);
+  try {
+    const parsed = new URL(origin);
+    const host = parsed.hostname.toLowerCase();
+    const portPart = parsed.port ? `:${parsed.port}` : "";
+
+    // Normalize 127.0.0.1 -> localhost for local Google OAuth callback compatibility
+    if (host === "127.0.0.1") {
+      return `${parsed.protocol}//localhost${portPart}`;
+    }
+
+    // Production domain canonicalization:
+    // Google Cloud OAuth authorized redirect URI is registered on apex `https://medicsonline.ng`,
+    // while Vercel redirects `medicsonline.ng` -> `https://www.medicsonline.ng` preserving query params.
+    if (host === "www.medicsonline.ng" || host.endsWith(".vercel.app")) {
+      return "https://medicsonline.ng";
+    }
+  } catch {
+    // keep origin fallback
+  }
+  return origin;
+}
+
+function getOAuthStateSecret(): string {
+  return (
+    process.env.JWT_ADMIN_SECRET ||
+    process.env.JWT_USER_SECRET ||
+    "medicsonline-oauth-state-secret-key"
+  );
+}
+
+export function signOAuthState(payload: Record<string, unknown>): string {
+  const data = Buffer.from(
+    JSON.stringify({ ...payload, iat: Date.now() }),
+    "utf8"
+  ).toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", getOAuthStateSecret())
+    .update(data)
+    .digest("base64url");
+  return `${data}.${sig}`;
+}
+
+export function verifyOAuthState(token: string | null | undefined): Record<string, unknown> | null {
+  if (!token || !token.includes(".")) return null;
+  const [data, sig] = token.split(".");
+  if (!data || !sig) return null;
+  const expected = crypto
+    .createHmac("sha256", getOAuthStateSecret())
+    .update(data)
+    .digest("base64url");
+  try {
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expected);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return null;
+    }
+    const parsed = JSON.parse(Buffer.from(data, "base64url").toString("utf8")) as Record<string, unknown>;
+    const iat = Number(parsed.iat || 0);
+    if (!iat || Date.now() - iat > 15 * 60 * 1000) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 export function resolveGoogleOAuthConfig(

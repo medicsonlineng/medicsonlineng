@@ -62,6 +62,23 @@ export async function getModelMediaList(
   }));
 }
 
+function modelTypeQuery(modelType: string): RegExp | string {
+  return modelType === "User" || modelType.endsWith("\\User") ? /User$/i : modelType;
+}
+
+export async function clearModelMedia(opts: {
+  modelType: string;
+  modelId: number;
+  collectionName: string;
+}): Promise<void> {
+  await connectDB();
+  await Media.deleteMany({
+    model_type: modelTypeQuery(opts.modelType),
+    model_id: opts.modelId,
+    collection_name: opts.collectionName,
+  });
+}
+
 export async function attachMediaFromFile(opts: {
   file: File;
   modelType: string;
@@ -85,7 +102,7 @@ export async function attachMediaFromFile(opts: {
 
   if (opts.replaceExisting) {
     await Media.deleteMany({
-      model_type: opts.modelType,
+      model_type: modelTypeQuery(opts.modelType),
       model_id: opts.modelId,
       collection_name: opts.collectionName,
     });
@@ -137,7 +154,7 @@ export async function attachMediaFromBuffer(opts: {
 
   if (opts.replaceExisting) {
     await Media.deleteMany({
-      model_type: opts.modelType,
+      model_type: modelTypeQuery(opts.modelType),
       model_id: opts.modelId,
       collection_name: opts.collectionName,
     });
@@ -179,7 +196,7 @@ export async function syncMediaFromUrl(opts: {
   const collectionName = opts.collectionName || "file_url";
   const fileName = cleanUrl.split("/").pop() || "image.webp";
   await Media.deleteMany({
-    model_type: opts.modelType,
+    model_type: modelTypeQuery(opts.modelType),
     model_id: opts.modelId,
     collection_name: collectionName,
   });

@@ -2,7 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { assertRecordTenantAccess, hasResourcePermission, isBackendStaff, resolveTenantScope } from "@/lib/rbac";
-import { getSettingsMap, resolveGoogleOAuthConfig, resolveRequestOrigin } from "@/lib/settings";
+import {
+  getSettingsMap,
+  resolveGoogleOAuthConfig,
+  resolveGoogleOAuthOrigin,
+  resolveRequestOrigin,
+  signOAuthState,
+  verifyOAuthState,
+} from "@/lib/settings";
 import { provisionTelemedLink, verifyZoomCredentials } from "@/lib/telemed";
 import { Appointment, Clinic, ClinicsService, User } from "@/models";
 
@@ -15,11 +22,20 @@ export async function GET(request: NextRequest) {
   const oauthErr = sp.get("error");
   const settings = await getSettingsMap();
   const origin = resolveRequestOrigin(request);
-  const callbackUri = `${origin}/api/backend/telemed/google`;
+  const stateData = verifyOAuthState(sp.get("state"));
+  const returnOrigin =
+    typeof stateData?.ret === "string" && stateData.ret.startsWith("http")
+      ? stateData.ret
+      : origin;
+  const oauthOrigin = resolveGoogleOAuthOrigin(request, settings);
+  const callbackUri =
+    typeof stateData?.ru === "string" && stateData.ru.startsWith("http")
+      ? stateData.ru
+      : `${oauthOrigin}/api/backend/telemed/google`;
   const { clientId, clientSecret } = resolveGoogleOAuthConfig(settings, "telemed");
 
   if (oauthErr) {
-    return NextResponse.redirect(`${origin}/app/my-profile?google_error=${encodeURIComponent(oauthErr)}`);
+    return NextResponse.redirect(`${returnOrigin}/app/my-profile?google_error=${encodeURIComponent(oauthErr)}`);
   }
 
   const code = sp.get("code");
@@ -27,7 +43,7 @@ export async function GET(request: NextRequest) {
 
   if (code) {
     if (!clientId || !clientSecret) {
-      return NextResponse.redirect(`${origin}/app/my-profile?google_error=missing_credentials`);
+      return NextResponse.redirect(`${returnOrigin}/app/my-profile?google_error=missing_credentials`);
     }
     try {
       const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
@@ -47,7 +63,7 @@ export async function GET(request: NextRequest) {
         expires_in?: number;
       };
       if (!tokenRes.ok || !json.access_token) {
-        return NextResponse.redirect(`${origin}/app/my-profile?google_error=oauth_failed`);
+        return NextResponse.redirect(`${returnOrigin}/app/my-profile?google_error=oauth_failed`);
       }
 
       const existingUser = await User.findOne({ id: session.id }).lean<{ google_access_token?: string }>();
@@ -71,9 +87,9 @@ export async function GET(request: NextRequest) {
         { id: session.id },
         { $set: { google_access_token: payload, is_telmet: 1, updated_at: new Date() } }
       );
-      return NextResponse.redirect(`${origin}/app/my-profile?google_connected=1`);
+      return NextResponse.redirect(`${returnOrigin}/app/my-profile?google_connected=1`);
     } catch {
-      return NextResponse.redirect(`${origin}/app/my-profile?google_error=oauth_exception`);
+      return NextResponse.redirect(`${returnOrigin}/app/my-profile?google_error=oauth_exception`);
     }
   }
 
@@ -88,6 +104,10 @@ export async function GET(request: NextRequest) {
     authUrl.searchParams.set("scope", "https://www.googleapis.com/auth/calendar.events");
     authUrl.searchParams.set("access_type", "offline");
     authUrl.searchParams.set("prompt", "consent");
+    authUrl.searchParams.set(
+      "state",
+      signOAuthState({ ru: callbackUri, ret: origin, uid: session.id })
+    );
     return NextResponse.redirect(authUrl.toString());
   }
 

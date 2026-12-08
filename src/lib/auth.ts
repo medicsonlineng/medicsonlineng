@@ -181,21 +181,25 @@ export async function hydrateAuthUser(userId: number): Promise<AuthSessionUser |
     permissions = perms.map((p) => p.name);
   }
 
-  // Resolve profile image from media table or user field
+  // Resolve profile image prioritizing latest Media entry, then user.profile_image, then user.avatar
   let profileImage = "/img/avatar/avatar.webp";
-  if (typeof user.profile_image === "string" && user.profile_image) {
+  const media = await Media.findOne({
+    model_id: userId,
+    model_type: /User$/i,
+    collection_name: "profile_image",
+  })
+    .sort({ id: -1 })
+    .lean<{ custom_properties?: unknown; file_name?: string; url?: string }>();
+
+  const isDummyLegacy = (raw: unknown) =>
+    !raw || /^\/?img\/avatar\/(male|female)\.webp$/i.test(String(raw).trim());
+
+  if (media?.url && !isDummyLegacy(media.url)) {
+    profileImage = resolvePublicAssetUrl(media.url, "/img/avatar/avatar.webp");
+  } else if (typeof user.profile_image === "string" && !isDummyLegacy(user.profile_image)) {
     profileImage = resolvePublicAssetUrl(user.profile_image, "/img/avatar/avatar.webp");
-  } else {
-    const media = await Media.findOne({
-      model_id: userId,
-      model_type: /User$/i,
-      collection_name: "profile_image",
-    })
-      .sort({ id: -1 })
-      .lean<{ custom_properties?: unknown; file_name?: string; url?: string }>();
-    if (media?.url) {
-      profileImage = resolvePublicAssetUrl(media.url, "/img/avatar/avatar.webp");
-    }
+  } else if (typeof user.avatar === "string" && !isDummyLegacy(user.avatar)) {
+    profileImage = resolvePublicAssetUrl(user.avatar, "/img/avatar/avatar.webp");
   }
 
   const first = String(user.first_name || "");

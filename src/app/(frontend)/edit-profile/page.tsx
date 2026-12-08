@@ -48,7 +48,22 @@ export default function EditProfilePage() {
     const d = await res.json();
     if (d.status && d.data?.url) {
       setForm((prev) => ({ ...prev, profile_image: d.data.url }));
+      await refreshAuth();
       toast.success("Profile photo uploaded.");
+    }
+  };
+
+  const handleRemoveImage = async () => {
+    const res = await fetch("/api/frontend/patient", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "update_profile", ...form, remove_profile_image: true, profile_image: null }),
+    });
+    const d = await res.json();
+    if (d.status) {
+      setForm((prev) => ({ ...prev, profile_image: "/img/avatar/avatar.webp" }));
+      await refreshAuth();
+      toast.success("Profile photo removed.");
     }
   };
 
@@ -85,7 +100,7 @@ export default function EditProfilePage() {
                 height={110}
                 className="rounded-circle object-fit-cover mb-3"
               />
-              <div>
+              <div className="d-flex justify-content-center gap-2">
                 <label className="btn btn-sm btn-primary cursor-pointer">
                   Upload Photo
                   <input
@@ -98,6 +113,11 @@ export default function EditProfilePage() {
                     }}
                   />
                 </label>
+                {form.profile_image && !form.profile_image.includes("/img/avatar/avatar.webp") && (
+                  <button type="button" onClick={handleRemoveImage} className="btn btn-sm btn-outline-danger">
+                    Remove
+                  </button>
+                )}
               </div>
             </div>
 

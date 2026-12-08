@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser, verifyPassword, hashPassword, clearSessionCookie } from "@/lib/auth";
 import { creditWallet, getOrCreateWallet } from "@/lib/payments";
+import { clearModelMedia, syncMediaFromUrl } from "@/lib/media";
 import { dispatchNotification } from "@/lib/notifications";
 import {
   User,
@@ -112,6 +113,25 @@ export async function POST(request: NextRequest) {
   const action = String(body.action || "");
 
   if (action === "update_profile") {
+    const removePhoto =
+      body.remove_profile_image === true ||
+      body.profile_image === null ||
+      body.profile_image === "";
+    const nextPhoto = !removePhoto && typeof body.profile_image === "string" && body.profile_image.trim()
+      ? body.profile_image.trim()
+      : null;
+
+    if (removePhoto) {
+      await clearModelMedia({ modelType: "User", modelId: user.id, collectionName: "profile_image" });
+    } else if (nextPhoto && !/^\/?img\/avatar\/(avatar|male|female)\.webp$/i.test(nextPhoto)) {
+      await syncMediaFromUrl({
+        url: nextPhoto,
+        modelType: "App\\Models\\User",
+        modelId: user.id,
+        collectionName: "profile_image",
+      });
+    }
+
     await User.updateOne(
       { id: user.id },
       {
@@ -123,7 +143,7 @@ export async function POST(request: NextRequest) {
           date_of_birth: body.date_of_birth ? String(body.date_of_birth) : null,
           gender: body.gender ? String(body.gender) : user.gender,
           address: body.address ? String(body.address) : null,
-          ...(body.profile_image ? { profile_image: String(body.profile_image) } : {}),
+          ...(removePhoto ? { profile_image: null, avatar: null } : nextPhoto ? { profile_image: nextPhoto } : {}),
           updated_at: new Date(),
         },
       }
