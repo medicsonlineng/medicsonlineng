@@ -1030,6 +1030,12 @@ export async function POST(
     payload.password = await hashPassword(String(body.password || "12345678"));
     payload.status = Number(body.status ?? 1);
     payload.email_verified_at = new Date();
+    if (payload.latitude !== undefined && payload.latitude !== null && String(payload.latitude).trim() !== "") {
+      payload.latitude = String(payload.latitude);
+    }
+    if (payload.longitude !== undefined && payload.longitude !== null && String(payload.longitude).trim() !== "") {
+      payload.longitude = String(payload.longitude);
+    }
   }
 
   if (resource === "currencies" && Number(payload.is_primary) === 1) {
@@ -1154,6 +1160,12 @@ export async function PUT(
   }
 
   if (cfg.isUserType) {
+    if (updatePayload.latitude !== undefined && updatePayload.latitude !== null && String(updatePayload.latitude).trim() !== "") {
+      updatePayload.latitude = String(updatePayload.latitude);
+    }
+    if (updatePayload.longitude !== undefined && updatePayload.longitude !== null && String(updatePayload.longitude).trim() !== "") {
+      updatePayload.longitude = String(updatePayload.longitude);
+    }
     if (updatePayload.password && String(updatePayload.password).length >= 8) {
       updatePayload.password = await hashPassword(String(updatePayload.password));
     } else {

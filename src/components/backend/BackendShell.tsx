@@ -327,6 +327,13 @@ export function BackendShell({
       show: (isAdmin || isVendor || isPharma) && flags.pharmaActive && hasPermission("view_prescription"),
     },
     {
+      key: "pharma_billing",
+      title: "Pharma Billing",
+      href: "/app/pharma/billing-records",
+      icon: "ph ph-receipt",
+      show: (isAdmin || isVendor) && flags.pharmaActive && hasPermission(["view_pharma_billing_record", "view_prescription"]),
+    },
+    {
       key: "medicines",
       title: "All Medicines",
       href: "/app/medicine",
@@ -441,7 +448,7 @@ export function BackendShell({
       title: isPharma ? "My Pharma Earnings" : "Pharma Earnings",
       href: "/app/earning",
       icon: "ph ph-credit-card",
-      show: (isAdmin || isPharma) && flags.pharmaActive && hasPermission("view_pharma_payout"),
+      show: (isAdmin || isVendor || isPharma) && flags.pharmaActive && hasPermission("view_pharma_payout"),
     },
     {
       key: "vendor_earnings",
@@ -497,7 +504,7 @@ export function BackendShell({
       title: "Pharma Payout",
       href: "/app/payout/pharma-payout-report",
       icon: "ph ph-currency-circle-dollar",
-      show: (isAdmin || isPharma) && flags.pharmaActive && hasPermission("view_pharma_payout"),
+      show: (isAdmin || isVendor || isPharma) && flags.pharmaActive && hasPermission("view_pharma_payout"),
     },
     {
       key: "vendor_payout",

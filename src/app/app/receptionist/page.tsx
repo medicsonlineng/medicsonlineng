@@ -59,7 +59,7 @@ export default function ReceptionistsAdminPage() {
         { name: "clinic_id", label: "Assigned Clinic", type: "select", optionsResource: "clinics", required: true, col: "col-md-6" },
         { name: "gender", label: "Gender", type: "select", defaultValue: "female", options: [{ value: "male", label: "Male" }, { value: "female", label: "Female" }], col: "col-md-6" },
         { name: "file_url", label: "Profile Photo", type: "file", col: "col-md-12" },
-        { name: "address", label: "Address", type: "textarea" },
+        { name: "address", label: "Address & Map Pin", type: "location_map", mapHeight: 200, col: "col-12" },
         { name: "status", label: "Active", type: "checkbox", defaultValue: 1 },
       ]}
       extraActions={[

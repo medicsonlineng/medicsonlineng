@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { toast } from "sonner";
 import { Breadcrumb } from "@/components/frontend/Cards";
 import { useApp } from "@/components/providers/AppProvider";
+import { LocationPickerMap } from "@/components/common/LocationPickerMap";
 
 export default function EditProfilePage() {
   const { user, refreshAuth } = useApp();
@@ -15,6 +16,9 @@ export default function EditProfilePage() {
     date_of_birth: "",
     gender: "male",
     address: "",
+    pincode: "",
+    latitude: "",
+    longitude: "",
     profile_image: "",
   });
   const [saving, setSaving] = useState(false);
@@ -29,6 +33,9 @@ export default function EditProfilePage() {
         date_of_birth: user.date_of_birth || "",
         gender: user.gender || "male",
         address: user.address || "",
+        pincode: user.pincode || "",
+        latitude: user.latitude || "",
+        longitude: user.longitude || "",
         profile_image: user.profile_image || "/img/avatar/avatar.webp",
       });
     }
@@ -152,8 +159,22 @@ export default function EditProfilePage() {
                   </select>
                 </div>
                 <div className="col-12">
-                  <label className="form-label">Address</label>
-                  <textarea className="form-control" rows={2} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+                  <LocationPickerMap
+                    label="Address & Live Map Pin"
+                    height={230}
+                    address={form.address}
+                    latitude={form.latitude}
+                    longitude={form.longitude}
+                    onChangeLocation={(patch) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        ...(patch.address !== undefined ? { address: patch.address } : {}),
+                        ...(patch.latitude !== undefined ? { latitude: patch.latitude } : {}),
+                        ...(patch.longitude !== undefined ? { longitude: patch.longitude } : {}),
+                        ...(patch.pincode !== undefined ? { pincode: patch.pincode } : {}),
+                      }))
+                    }
+                  />
                 </div>
               </div>
               <button type="submit" disabled={saving} className="btn btn-secondary mt-4 px-5">

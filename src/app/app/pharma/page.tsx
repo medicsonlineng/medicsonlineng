@@ -91,7 +91,7 @@ export default function PharmaStaffPage() {
           ],
         },
         { name: "file_url", label: "Profile Photo", type: "file", col: "col-md-6" },
-        { name: "address", label: "Address", type: "textarea", col: "col-12" },
+        { name: "address", label: "Address & Map Pin", type: "location_map", mapHeight: 200, col: "col-12" },
         { name: "status", label: "Active", type: "checkbox", defaultValue: 1 },
       ]}
       extraActions={[

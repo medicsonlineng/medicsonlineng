@@ -108,7 +108,18 @@ export default function MultiVendorsAdminPage() {
         { name: "country", label: "Country", type: "select", optionsResource: "countries", defaultValue: 160, col: "col-md-4" },
         { name: "state", label: "State", type: "select", optionsResource: "states", dependsOn: "country", filterKey: "country_id", col: "col-md-4" },
         { name: "city", label: "City", type: "select", optionsResource: "cities", dependsOn: "state", filterKey: "state_id", col: "col-md-4" },
-        { name: "address", label: "Address", type: "textarea", col: "col-12" },
+        {
+          name: "address",
+          label: "Address & Map Location",
+          type: "location_map",
+          countryField: "country",
+          stateField: "state",
+          cityField: "city",
+          latField: "latitude",
+          lngField: "longitude",
+          mapHeight: 210,
+          col: "col-12",
+        },
         { name: "status", label: "Active", type: "checkbox", defaultValue: 1 },
       ]}
       extraActions={[

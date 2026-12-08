@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import Swal from "sweetalert2";
 import { useApp } from "@/components/providers/AppProvider";
+import { LocationPickerMap } from "@/components/common/LocationPickerMap";
 
 interface GeoOption {
   id: number;
@@ -40,6 +41,8 @@ export default function StaffMyProfilePage() {
     state: "",
     city: "",
     pincode: "",
+    latitude: "",
+    longitude: "",
     show_in_calender: 1,
     profile_image: "/img/avatar/avatar.webp",
     has_custom_photo: false,
@@ -88,6 +91,8 @@ export default function StaffMyProfilePage() {
             state: String(d.state || ""),
             city: String(d.city || ""),
             pincode: String(d.pincode || ""),
+            latitude: String(d.latitude || ""),
+            longitude: String(d.longitude || ""),
             show_in_calender: Number(d.show_in_calender ?? 1),
             profile_image: String(d.profile_image || "/img/avatar/avatar.webp"),
             has_custom_photo: Boolean(d.has_custom_photo),
@@ -495,12 +500,29 @@ export default function StaffMyProfilePage() {
                         </div>
 
                         <div className="col-12">
-                          <label className="form-label small fw-semibold">Address</label>
-                          <input
-                            className="form-control"
-                            placeholder="Enter address"
-                            value={profile.address}
-                            onChange={(e) => setProfile({ ...profile, address: e.target.value })}
+                          <LocationPickerMap
+                            label="Address & Map Location"
+                            height={220}
+                            address={profile.address}
+                            latitude={profile.latitude}
+                            longitude={profile.longitude}
+                            countryName={
+                              countries.find((c) => String(c.id) === String(profile.country))?.name || "Nigeria"
+                            }
+                            stateName={states.find((s) => String(s.id) === String(profile.state))?.name || ""}
+                            cityName={cities.find((c) => String(c.id) === String(profile.city))?.name || ""}
+                            onChangeLocation={(patch) => {
+                              setProfile((prev) => ({
+                                ...prev,
+                                ...(patch.address !== undefined ? { address: patch.address } : {}),
+                                ...(patch.latitude !== undefined ? { latitude: patch.latitude } : {}),
+                                ...(patch.longitude !== undefined ? { longitude: patch.longitude } : {}),
+                                ...(patch.pincode ? { pincode: patch.pincode } : {}),
+                                ...(patch.country_id ? { country: String(patch.country_id) } : {}),
+                                ...(patch.state_id ? { state: String(patch.state_id) } : {}),
+                                ...(patch.city_id ? { city: String(patch.city_id) } : {}),
+                              }));
+                            }}
                           />
                         </div>
 

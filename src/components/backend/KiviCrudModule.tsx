@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import Swal from "sweetalert2";
 import { useApp } from "@/components/providers/AppProvider";
 import { RESOURCE_PERMISSIONS } from "@/lib/rbac-shared";
+import { LocationPickerMap } from "@/components/common/LocationPickerMap";
 
 export interface CrudColumn {
   key: string;
@@ -30,7 +31,7 @@ export type CrudDynamicOptionsMap = Record<
 export interface CrudField {
   name: string;
   label: string | ((formState: Record<string, unknown>) => string);
-  type?: "text" | "email" | "password" | "number" | "textarea" | "select" | "multiselect" | "date" | "checkbox" | "file" | "radio_cards" | "custom";
+  type?: "text" | "email" | "password" | "number" | "textarea" | "select" | "multiselect" | "date" | "checkbox" | "file" | "radio_cards" | "custom" | "location_map";
   required?: boolean;
   requiredWhen?: (formState: Record<string, unknown>) => boolean;
   visibleWhen?: (formState: Record<string, unknown>) => boolean;
@@ -46,6 +47,13 @@ export interface CrudField {
   col?: string; // e.g., 'col-md-6'
   sectionTitle?: string;
   sectionSubtitle?: string;
+  countryField?: string;
+  stateField?: string;
+  cityField?: string;
+  pincodeField?: string;
+  latField?: string;
+  lngField?: string;
+  mapHeight?: number;
   helpText?: string | ((formState: Record<string, unknown>, dynamicOptions: CrudDynamicOptionsMap) => React.ReactNode);
   renderCustom?: (
     formState: Record<string, unknown>,
@@ -266,6 +274,10 @@ export function KiviCrudModule({
     for (const f of fields) {
       if (f.type === "custom") continue;
       defaults[f.name] = f.defaultValue ?? (f.type === "checkbox" ? 1 : f.type === "multiselect" ? [] : "");
+      if (f.type === "location_map") {
+        defaults[f.latField || "latitude"] = "";
+        defaults[f.lngField || "longitude"] = "";
+      }
     }
     setFormState(defaults);
     setDrawerOpen(true);
@@ -283,6 +295,12 @@ export function KiviCrudModule({
         initial[f.name] = Array.isArray(val) ? val : val ? [val] : [];
       } else {
         initial[f.name] = row[f.name] ?? f.defaultValue ?? "";
+      }
+      if (f.type === "location_map") {
+        const ltKey = f.latField || "latitude";
+        const lgKey = f.lngField || "longitude";
+        initial[ltKey] = row[ltKey] ?? "";
+        initial[lgKey] = row[lgKey] ?? "";
       }
     }
     setFormState(initial);
@@ -471,6 +489,55 @@ export function KiviCrudModule({
                         <div className={f.col || "col-12"}>
                           {f.type === "custom" && f.renderCustom ? (
                             f.renderCustom(formState, setFormState, dynamicOptions)
+                          ) : f.type === "location_map" ? (
+                            (() => {
+                              const cKey = f.countryField || "country";
+                              const sKey = f.stateField || "state";
+                              const ctKey = f.cityField || "city";
+                              const ltKey = f.latField || "latitude";
+                              const lgKey = f.lngField || "longitude";
+                              const pKey = f.pincodeField || "pincode";
+                              const cName =
+                                (dynamicOptions[cKey] || []).find((o) => String(o.value) === String(formState[cKey] || ""))?.label || "Nigeria";
+                              const sName =
+                                (dynamicOptions[sKey] || []).find((o) => String(o.value) === String(formState[sKey] || ""))?.label || "";
+                              const ctName =
+                                (dynamicOptions[ctKey] || []).find((o) => String(o.value) === String(formState[ctKey] || ""))?.label || "";
+                              return (
+                                <LocationPickerMap
+                                  label={fieldLabel}
+                                  required={isReq}
+                                  placeholder={f.placeholder}
+                                  height={f.mapHeight || 220}
+                                  address={String(formState[f.name] ?? "")}
+                                  latitude={formState[ltKey] as string | number | undefined}
+                                  longitude={formState[lgKey] as string | number | undefined}
+                                  countryName={cName}
+                                  stateName={sName}
+                                  cityName={ctName}
+                                  onChangeLocation={(patch) => {
+                                    setFormState((prev) => ({
+                                      ...prev,
+                                      ...(patch.address !== undefined ? { [f.name]: patch.address } : {}),
+                                      ...(patch.latitude !== undefined ? { [ltKey]: patch.latitude } : {}),
+                                      ...(patch.longitude !== undefined ? { [lgKey]: patch.longitude } : {}),
+                                      ...(patch.pincode !== undefined && fields.some((x) => x.name === pKey)
+                                        ? { [pKey]: patch.pincode }
+                                        : {}),
+                                      ...(patch.country_id && fields.some((x) => x.name === cKey)
+                                        ? { [cKey]: String(patch.country_id) }
+                                        : {}),
+                                      ...(patch.state_id && fields.some((x) => x.name === sKey)
+                                        ? { [sKey]: String(patch.state_id) }
+                                        : {}),
+                                      ...(patch.city_id && fields.some((x) => x.name === ctKey)
+                                        ? { [ctKey]: String(patch.city_id) }
+                                        : {}),
+                                    }));
+                                  }}
+                                />
+                              );
+                            })()
                           ) : f.type === "checkbox" ? (
                             <div className="form-check form-switch mt-2">
                               <input

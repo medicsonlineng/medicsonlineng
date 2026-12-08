@@ -489,12 +489,12 @@ export async function GET(request: NextRequest) {
     }
 
     const payerRole: "admin" | "vendor" =
-      roleType === "doctor"
+      roleType === "doctor" || roleType === "pharma"
         ? ledgerPayerRole ||
           (docClinic?.doctor_payout_responsibility === "hospital_pays_doctor" ? "vendor" : "admin")
         : "admin";
     const payerLabel =
-      roleType === "doctor" && payerRole === "vendor"
+      (roleType === "doctor" || roleType === "pharma") && payerRole === "vendor"
         ? "Hospital / Clinic Admin"
         : "Super Admin (MedicsOnline)";
     const commissionSourceLabel =
@@ -507,9 +507,9 @@ export async function GET(request: NextRequest) {
         : "Doctor Individual Plan";
     const rowCanPayOut =
       scope.isSuperAdmin
-        ? roleType !== "doctor" || payerRole === "admin"
+        ? (roleType !== "doctor" && roleType !== "pharma") || payerRole === "admin"
         : scope.isVendor
-        ? roleType === "pharma" || (roleType === "doctor" && payerRole === "vendor")
+        ? (roleType === "pharma" && payerRole === "vendor") || (roleType === "doctor" && payerRole === "vendor")
         : false;
 
     return {
@@ -815,12 +815,17 @@ export async function POST(request: NextRequest) {
     const userType = String(reqDoc.user_type || "doctor");
 
     let docPayerRole: "admin" | "vendor" = "admin";
-    if (userType === "doctor") {
+    if (userType === "doctor" || userType === "pharma") {
       const reqCid = Number(reqDoc.clinic_id || 0);
-      const mapRow = !reqCid
-        ? await DoctorClinicMapping.findOne({ doctor_id: employeeId, deleted_at: null }).lean<{ clinic_id?: number }>()
-        : null;
-      const cid = reqCid || Number(mapRow?.clinic_id || 0);
+      const mapRow =
+        !reqCid && userType === "doctor"
+          ? await DoctorClinicMapping.findOne({ doctor_id: employeeId, deleted_at: null }).lean<{ clinic_id?: number }>()
+          : null;
+      const empUser =
+        !reqCid && userType === "pharma"
+          ? await User.findOne({ id: employeeId }).lean<{ clinic_id?: number }>()
+          : null;
+      const cid = reqCid || Number(mapRow?.clinic_id || empUser?.clinic_id || 0);
       if (cid) {
         const cl = await Clinic.findOne({ id: cid }).lean<{ doctor_payout_responsibility?: string }>();
         if (cl?.doctor_payout_responsibility === "hospital_pays_doctor") docPayerRole = "vendor";
@@ -832,7 +837,11 @@ export async function POST(request: NextRequest) {
         ? docPayerRole === "vendor"
           ? scope.isVendor && scope.doctorIds.includes(employeeId)
           : scope.isSuperAdmin
-        : scope.isSuperAdmin || (scope.isVendor && userType === "pharma" && scope.pharmaIds.includes(employeeId));
+        : userType === "pharma"
+        ? docPayerRole === "vendor"
+          ? scope.isVendor && scope.pharmaIds.includes(employeeId)
+          : scope.isSuperAdmin
+        : scope.isSuperAdmin;
 
     if (!canSettle) {
       const reasonMsg =
@@ -956,6 +965,12 @@ export async function POST(request: NextRequest) {
       const cl = await Clinic.findOne({ id: Number(mapRow.clinic_id) }).lean<{ doctor_payout_responsibility?: string }>();
       if (cl?.doctor_payout_responsibility === "hospital_pays_doctor") docPayerRole = "vendor";
     }
+  } else if (userType === "pharma") {
+    const pUser = await User.findOne({ id: employeeId }).lean<{ clinic_id?: number }>();
+    if (pUser?.clinic_id) {
+      const cl = await Clinic.findOne({ id: Number(pUser.clinic_id) }).lean<{ doctor_payout_responsibility?: string }>();
+      if (cl?.doctor_payout_responsibility === "hospital_pays_doctor") docPayerRole = "vendor";
+    }
   }
 
   const canSettle =
@@ -963,7 +978,11 @@ export async function POST(request: NextRequest) {
       ? docPayerRole === "vendor"
         ? scope.isVendor && scope.doctorIds.includes(employeeId)
         : scope.isSuperAdmin
-      : scope.isSuperAdmin || (scope.isVendor && userType === "pharma" && scope.pharmaIds.includes(employeeId));
+      : userType === "pharma"
+      ? docPayerRole === "vendor"
+        ? scope.isVendor && scope.pharmaIds.includes(employeeId)
+        : scope.isSuperAdmin
+      : scope.isSuperAdmin;
 
   if (!canSettle) {
     const reasonMsg =

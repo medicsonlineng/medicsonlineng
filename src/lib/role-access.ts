@@ -149,7 +149,7 @@ const ROUTE_POLICIES: RoutePolicy[] = [
   { prefix: "/app/expired-medicine", roles: ["admin", "demo_admin", "vendor", "pharma"], requiresPharma: true },
   { prefix: "/app/order-medicine", roles: ["admin", "demo_admin", "vendor", "pharma"], requiresPharma: true },
   { prefix: "/app/suppliers", roles: ["admin", "demo_admin", "vendor", "pharma"], requiresPharma: true },
-  { prefix: "/app/earning", roles: ["admin", "demo_admin", "pharma"], requiresPharma: true },
+  { prefix: "/app/earning", roles: ["admin", "demo_admin", "vendor", "pharma"], requiresPharma: true },
   { prefix: "/app/payout", roles: ["admin", "demo_admin", "vendor", "pharma"], requiresPharma: true },
 
   // Billing, Earnings & Reports

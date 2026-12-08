@@ -123,7 +123,7 @@ export default function DoctorsAdminPage() {
         { name: "experience", label: "Experience / Qualification", col: "col-md-6" },
         { name: "Signature", label: "Signature / License Title", col: "col-md-6" },
         { name: "file_url", label: "Profile Photo", type: "file", col: "col-md-12" },
-        { name: "address", label: "Address", type: "textarea" },
+        { name: "address", label: "Address & Map Pin", type: "location_map", mapHeight: 200, col: "col-12" },
         { name: "description", label: "About Doctor", type: "textarea" },
         { name: "status", label: "Active", type: "checkbox", defaultValue: 1 },
       ]}

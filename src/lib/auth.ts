@@ -42,6 +42,9 @@ export interface AuthSessionUser {
   gender: string | null;
   date_of_birth: string | null;
   address: string | null;
+  pincode?: string | null;
+  latitude?: string | null;
+  longitude?: string | null;
   user_type: KiviRoleName | string;
   status: number;
   is_banned: number;
@@ -185,7 +188,7 @@ export async function hydrateAuthUser(userId: number, forceRefresh = false): Pro
   await connectDB();
   const [user, modelRoles, directPerms, media, allRoles, permsDirectory] = await Promise.all([
     User.findOne({ id: userId, deleted_at: null })
-      .select("id first_name last_name email mobile gender date_of_birth address user_type status is_banned profile_image avatar email_verified_at")
+      .select("id first_name last_name email mobile gender date_of_birth address pincode latitude longitude user_type status is_banned profile_image avatar email_verified_at")
       .lean<Record<string, unknown>>(),
     ModelHasRole.find({ model_id: userId }).select("role_id").lean<Array<{ role_id: number }>>(),
     ModelHasPermission.find({ model_id: userId }).select("permission_id").lean<Array<{ permission_id: number }>>(),
@@ -265,6 +268,9 @@ export async function hydrateAuthUser(userId: number, forceRefresh = false): Pro
     gender: user.gender ? String(user.gender) : null,
     date_of_birth: user.date_of_birth ? String(user.date_of_birth) : null,
     address: user.address ? String(user.address) : null,
+    pincode: user.pincode ? String(user.pincode) : null,
+    latitude: user.latitude ? String(user.latitude) : null,
+    longitude: user.longitude ? String(user.longitude) : null,
     user_type: String(user.user_type || roles[0] || "user"),
     status: Number(user.status ?? 1),
     is_banned: Number(user.is_banned ?? 0),

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getEnrichedClinics, getEnrichedDoctors, getEnrichedServices } from "@/lib/frontend-data";
 import { getPrimaryCurrency } from "@/lib/settings";
 import { Breadcrumb, DoctorCard, ServiceCard } from "@/components/frontend/Cards";
+import { LocationPickerMap } from "@/components/common/LocationPickerMap";
 
 export const dynamic = "force-dynamic";
 
@@ -92,6 +93,19 @@ export default async function ClinicDetailsPage({
               </div>
             </div>
           </div>
+
+          {clinic.latitude && clinic.longitude && (
+            <div className="mt-4">
+              <LocationPickerMap
+                readOnly
+                height={260}
+                titleLabel={clinic.name}
+                address={[clinic.address, clinic.city_name, clinic.state_name, clinic.country_name].filter(Boolean).join(", ")}
+                latitude={clinic.latitude}
+                longitude={clinic.longitude}
+              />
+            </div>
+          )}
 
           {services.length > 0 && (
             <div className="mt-5">

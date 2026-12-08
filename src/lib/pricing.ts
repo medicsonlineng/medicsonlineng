@@ -1010,32 +1010,59 @@ export async function recordPharmaEncounterCommissions(
   totalProfit = round2(Math.max(0, totalProfit));
   if (totalProfit <= 0) return;
 
-  let resolvedPharmaId = Number(pharmaUserId || 0) || inferredMedPharmaId;
-  if (!resolvedPharmaId) {
-    const enc = await PatientEncounter.findOne({ id: encounterId }).lean<{
-      pharma_id?: number;
-      clinic_id?: number;
-    }>();
-    if (enc?.pharma_id) {
-      resolvedPharmaId = Number(enc.pharma_id);
-    } else if (enc?.clinic_id) {
-      const clinicPharma = await User.findOne({
-        user_type: "pharma",
-        clinic_id: enc.clinic_id,
-        deleted_at: null,
-      }).lean<{ id: number }>();
-      if (clinicPharma) resolvedPharmaId = Number(clinicPharma.id);
-    }
-    if (!resolvedPharmaId) {
-      const anyPharma = await User.findOne({
-        user_type: "pharma",
-        status: 1,
-        deleted_at: null,
-      })
-        .sort({ id: 1 })
-        .lean<{ id: number }>();
-      if (anyPharma) resolvedPharmaId = Number(anyPharma.id);
-    }
+  const enc = await PatientEncounter.findOne({ id: encounterId }).lean<{
+    pharma_id?: number;
+    clinic_id?: number;
+    vendor_id?: number;
+  }>();
+  const multiVendorOn = await isMultiVendor();
+  const clinic = enc?.clinic_id
+    ? await Clinic.findOne({ id: Number(enc.clinic_id) }).lean<{
+        vendor_id?: number;
+        doctor_payout_responsibility?: string;
+      }>()
+    : null;
+  const hospitalPaysStaffDirectly =
+    String(clinic?.doctor_payout_responsibility || "") === "hospital_pays_doctor";
+
+  let resolvedVendorId = Number(enc?.vendor_id || clinic?.vendor_id || 0);
+  if (!resolvedVendorId && inferredMedPharmaId) {
+    const maybeVendor = await User.findOne({
+      id: inferredMedPharmaId,
+      user_type: "vendor",
+      deleted_at: null,
+    }).lean<{ id: number }>();
+    if (maybeVendor) resolvedVendorId = Number(maybeVendor.id);
+  }
+  const vendor =
+    multiVendorOn && resolvedVendorId
+      ? await User.findOne({ id: resolvedVendorId, user_type: "vendor", deleted_at: null }).lean<{ id: number }>()
+      : null;
+
+  // Resolve active pharmacist (user_type === "pharma" ONLY — never misclassify vendor self-managed pharmacy as pharma staff)
+  const candidatePharmaId = Number(pharmaUserId || 0) || inferredMedPharmaId || Number(enc?.pharma_id || 0);
+  let pharmaStaff = candidatePharmaId
+    ? await User.findOne({ id: candidatePharmaId, user_type: "pharma", deleted_at: null }).lean<{ id: number }>()
+    : null;
+
+  if (!pharmaStaff && enc?.clinic_id) {
+    pharmaStaff = await User.findOne({
+      user_type: "pharma",
+      clinic_id: Number(enc.clinic_id),
+      status: 1,
+      deleted_at: null,
+    })
+      .sort({ id: 1 })
+      .lean<{ id: number }>();
+  }
+  if (!pharmaStaff && !vendor) {
+    pharmaStaff = await User.findOne({
+      user_type: "pharma",
+      status: 1,
+      deleted_at: null,
+    })
+      .sort({ id: 1 })
+      .lean<{ id: number }>();
   }
 
   await CommissionEarning.deleteMany({
@@ -1045,13 +1072,16 @@ export async function recordPharmaEncounterCommissions(
   });
 
   let pharmaAmt = 0;
-  const minAdminPctSetting = Number(await getSetting("pharma_min_admin_percent", "10")) || 0;
-  const minAdminReserve = round2((totalProfit * Math.min(90, Math.max(0, minAdminPctSetting))) / 100);
+  const minAdminPctSetting = Math.min(
+    90,
+    Math.max(0, Number(await getSetting("pharma_min_admin_percent", "10")) || 0)
+  );
+  const minAdminReserve = round2((totalProfit * minAdminPctSetting) / 100);
   const maxPharmaCap = Math.max(0, round2(totalProfit - minAdminReserve));
 
-  if (resolvedPharmaId) {
+  if (pharmaStaff) {
     const empIds = (
-      await EmployeeCommission.find({ employee_id: resolvedPharmaId, deleted_at: null }).lean<Array<{ commission_id: number }>>()
+      await EmployeeCommission.find({ employee_id: pharmaStaff.id, deleted_at: null }).lean<Array<{ commission_id: number }>>()
     ).map((r) => Number(r.commission_id));
 
     const pharmaComms = empIds.length
@@ -1071,27 +1101,77 @@ export async function recordPharmaEncounterCommissions(
 
     if (pharmaAmt > 0) {
       await createWithAutoId(CommissionEarning, "commission_earnings", {
-        employee_id: resolvedPharmaId,
+        employee_id: pharmaStaff.id,
         commissionable_id: encounterId,
         commissionable_type: "Modules\\Appointment\\Models\\PatientEncounter",
         commission_amount: pharmaAmt,
         commission_status: "unpaid",
-        commissions: JSON.stringify(pharmaComms),
+        commissions: JSON.stringify({
+          rules: pharmaComms,
+          payer_role: multiVendorOn && vendor && hospitalPaysStaffDirectly ? "vendor" : "admin",
+          clinic_id: enc?.clinic_id || null,
+          vendor_id: vendor?.id || null,
+        }),
         user_type: "pharma",
       });
     }
   }
 
-  const adminRem = Math.max(0, round2(totalProfit - pharmaAmt));
+  const afterPharma = Math.max(0, round2(totalProfit - pharmaAmt));
   const adminUser = await User.findOne({ user_type: { $in: ["admin", "demo_admin"] } })
     .sort({ id: 1 })
     .lean<{ id: number }>();
-  if (adminUser && adminRem > 0) {
+
+  if (multiVendorOn && vendor) {
+    // Clinic-Owned Pharmacy (Multi-Vendor): Super Admin takes platform reserve; Clinic Admin keeps remaining pharmacy profit
+    const adminPlatformCut = Math.min(totalProfit, minAdminReserve);
+    const poolAfterAdmin = Math.max(0, round2(totalProfit - adminPlatformCut));
+    const vendorNetProfit = Math.max(0, round2(poolAfterAdmin - pharmaAmt));
+    const vendorGrossPool = hospitalPaysStaffDirectly ? poolAfterAdmin : vendorNetProfit;
+
+    if (adminUser && adminPlatformCut > 0) {
+      await createWithAutoId(CommissionEarning, "commission_earnings", {
+        employee_id: adminUser.id,
+        commissionable_id: encounterId,
+        commissionable_type: "Modules\\Appointment\\Models\\PatientEncounter",
+        commission_amount: adminPlatformCut,
+        commission_status: "unpaid",
+        commissions: JSON.stringify({
+          note: `Platform Reserve on Clinic Pharmacy (${minAdminPctSetting}%)`,
+          clinic_id: enc?.clinic_id || null,
+          vendor_id: vendor.id,
+        }),
+        user_type: "admin",
+      });
+    }
+
+    if (vendorGrossPool > 0) {
+      await createWithAutoId(CommissionEarning, "commission_earnings", {
+        employee_id: vendor.id,
+        commissionable_id: encounterId,
+        commissionable_type: "Modules\\Appointment\\Models\\PatientEncounter",
+        commission_amount: vendorGrossPool,
+        commission_status: "unpaid",
+        commissions: JSON.stringify({
+          note: hospitalPaysStaffDirectly
+            ? "Clinic-Owned Pharmacy Pool (Includes Pharmacist Share Payable by Clinic Admin)"
+            : "Clinic-Owned Pharmacy Net Profit (After Platform Fee & Pharmacist Share)",
+          clinic_id: enc?.clinic_id || null,
+          hospital_net: vendorNetProfit,
+          pharma_commission: pharmaAmt,
+          payer_role: hospitalPaysStaffDirectly ? "vendor" : "admin",
+          admin_reserve: adminPlatformCut,
+        }),
+        user_type: "vendor",
+      });
+    }
+  } else if (adminUser && afterPharma > 0) {
+    // Platform / Single-Clinic Pharmacy: Super Admin keeps remainder profit after pharmacist commission
     await createWithAutoId(CommissionEarning, "commission_earnings", {
       employee_id: adminUser.id,
       commissionable_id: encounterId,
       commissionable_type: "Modules\\Appointment\\Models\\PatientEncounter",
-      commission_amount: adminRem,
+      commission_amount: afterPharma,
       commission_status: "unpaid",
       commissions: JSON.stringify({ note: "Remaining Profit after Pharma Commission" }),
       user_type: "admin",

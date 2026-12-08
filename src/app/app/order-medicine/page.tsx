@@ -25,7 +25,14 @@ export default function OrderMedicinePage() {
         { name: "supplier_id", label: "Supplier", type: "select", optionsResource: "suppliers", optionLabelKey: "first_name", required: true, col: "col-md-6" },
         { name: "quantity", label: "Quantity", type: "number", required: true, defaultValue: 50, col: "col-md-4" },
         { name: "total_amount", label: "Total Amount", type: "number", col: "col-md-4" },
-        { name: "pharma_id", label: "Pharmacist", type: "select", optionsResource: "pharma", col: "col-md-4" },
+        {
+          name: "pharma_id",
+          label: "Pharmacist",
+          type: "select",
+          optionsResource: "pharma",
+          col: "col-md-4",
+          helpText: "Leave blank to assign automatically to your Clinic Pharmacy.",
+        },
         { name: "order_date", label: "Order Date", type: "date", required: true, col: "col-md-6", defaultValue: new Date().toISOString().slice(0, 10) },
         { name: "delivery_date", label: "Expected Delivery", type: "date", col: "col-md-6" },
         {
