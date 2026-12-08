@@ -1257,3 +1257,85 @@ body {
 .hover-bg-light:hover {
   background-color: var(--bs-tertiary-bg) !important;
 }
+
+.min-w-0 {
+  min-width: 0 !important;
+}
+
+/* ServiceCard Hospital & Location Banner — Theme-Aware & Overflow-Safe */
+.services-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.service-clinic-box {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background-color: rgba(var(--bs-primary-rgb, 86, 112, 204), 0.06);
+  border: 1px solid rgba(var(--bs-primary-rgb, 86, 112, 204), 0.22);
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.service-clinic-box:hover {
+  background-color: rgba(var(--bs-primary-rgb, 86, 112, 204), 0.12);
+  border-color: var(--kivi-primary, #5670cc);
+}
+
+html[data-bs-theme="dark"] .service-clinic-box {
+  background-color: rgba(124, 149, 240, 0.11);
+  border-color: rgba(124, 149, 240, 0.28);
+}
+
+html[data-bs-theme="dark"] .service-clinic-box:hover {
+  background-color: rgba(124, 149, 240, 0.18);
+  border-color: var(--kivi-primary, #7c95f0);
+}
+
+.service-clinic-row,
+.service-clinic-loc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.service-clinic-loc-row {
+  justify-content: flex-start;
+  gap: 0.35rem;
+}
+
+.service-clinic-main {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.service-clinic-icon,
+.service-clinic-name {
+  color: var(--kivi-primary, var(--bs-primary, #5670cc));
+}
+
+.service-clinic-name,
+.service-clinic-location {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.service-clinic-loc-icon,
+.service-clinic-location {
+  color: var(--kivi-text-muted, var(--bs-secondary-color, #6c757d));
+}

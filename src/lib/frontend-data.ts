@@ -136,7 +136,7 @@ async function cachedCatalog<T>(key: string, ttlMs: number, loader: () => Promis
 export const getEnrichedCategories = cache(async (limit?: number): Promise<EnrichedCategory[]> => {
   return cachedCatalog(`categories:${limit || "all"}`, 20_000, async () => {
     await connectDB();
-    let q = ClinicsCategory.find({ status: 1, deleted_at: null }).sort({ featured: -1, id: -1 });
+    let q = ClinicsCategory.find({ status: 1, deleted_at: null }).sort({ featured: -1, id: 1 });
     if (limit) q = q.limit(limit);
     const cats = await q.lean<Array<Record<string, unknown>>>();
     if (cats.length === 0) return [];

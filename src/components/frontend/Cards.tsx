@@ -38,15 +38,7 @@ export function Breadcrumb({
 
 export function CategoryCard({ category }: { category: EnrichedCategory }) {
   return (
-    <div className="category-card text-center rounded h-100 d-flex flex-column position-relative">
-      {category.featured === 1 && (
-        <span
-          className="badge rounded-pill bg-primary-subtle text-primary position-absolute top-0 end-0 m-2 font-size-11"
-          style={{ zIndex: 1 }}
-        >
-          Featured
-        </span>
-      )}
+    <div className="category-card text-center rounded h-100 d-flex flex-column">
       <Link href={`/services?category_id=${category.id}`} className="d-block text-decoration-none flex-grow-1">
         <div className="category-img d-inline-block">
           <img
@@ -143,22 +135,20 @@ export function ServiceCard({
       {primaryClinic && (
         <Link
           href={`/clinic-details/${primaryClinic.id}`}
-          className="d-flex flex-column gap-1 rounded-2 px-2 py-2 mb-3 text-decoration-none border"
-          style={{
-            backgroundColor: "var(--bs-tertiary-bg, rgba(86, 112, 204, 0.06))",
-            borderColor: "var(--kivi-border, rgba(86, 112, 204, 0.14))",
-          }}
+          className="service-clinic-box rounded-2 px-2 py-2 mb-3 text-decoration-none"
           title={
             extraClinicsCount > 0
               ? `${primaryClinic.name} (+${extraClinicsCount} more hospital${extraClinicsCount > 1 ? "s" : ""})`
               : primaryClinic.name
           }
         >
-          <div className="d-flex align-items-center justify-content-between gap-2 min-w-0">
-            <span className="d-inline-flex align-items-center gap-1 min-w-0 fw-semibold font-size-13 text-body">
-              <i className="ph ph-hospital text-primary flex-shrink-0 font-size-14" />
-              <span className="text-truncate">{primaryClinic.name}</span>
-            </span>
+          <div className="service-clinic-row">
+            <div className="service-clinic-main">
+              <i className="ph ph-hospital service-clinic-icon flex-shrink-0 font-size-14" />
+              <span className="service-clinic-name fw-semibold font-size-13">
+                {primaryClinic.name}
+              </span>
+            </div>
             {extraClinicsCount > 0 && (
               <span className="badge rounded-pill bg-primary-subtle text-primary font-size-11 flex-shrink-0">
                 +{extraClinicsCount}
@@ -166,10 +156,12 @@ export function ServiceCard({
             )}
           </div>
           {clinicLocation && (
-            <span className="d-inline-flex align-items-center gap-1 min-w-0 font-size-12 text-muted">
-              <i className="ph ph-map-pin-line flex-shrink-0 font-size-13" />
-              <span className="text-truncate">{clinicLocation}</span>
-            </span>
+            <div className="service-clinic-loc-row mt-1">
+              <i className="ph ph-map-pin-line service-clinic-loc-icon flex-shrink-0 font-size-13" />
+              <span className="service-clinic-location font-size-12">
+                {clinicLocation}
+              </span>
+            </div>
           )}
         </Link>
       )}
