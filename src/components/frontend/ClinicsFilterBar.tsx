@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import type { EnrichedClinic } from "@/lib/frontend-data";
 import { ClinicCard } from "@/components/frontend/Cards";
 import { type GeocodeSuggestion } from "@/components/common/LocationPickerMap";
-import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
+import { resolveCurrentClientLocation, saveUserLocationCookie } from "@/lib/client-geolocation";
 
 export function ClinicsFilterBar({
   initialSearch = "",
@@ -106,11 +106,16 @@ export function ClinicsFilterBar({
 
   const handleSelectLocSuggestion = (item: GeocodeSuggestion) => {
     const label = item.formatted_address || item.display_name;
+    const lt = Number(item.latitude);
+    const lg = Number(item.longitude);
     setLocAddress(label);
     setLat(item.latitude);
     setLng(item.longitude);
     setShowSuggest(false);
     setSuggestions([]);
+    if (Number.isFinite(lt) && Number.isFinite(lg)) {
+      saveUserLocationCookie({ lat: lt, lng: lg, label, source: "manual" });
+    }
     // Clear confining state/city dropdown filters so nearby radius across LGA/state borders works smoothly
     setStateId("");
     setCityId("");

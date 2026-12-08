@@ -5,6 +5,9 @@ import { HomeBannerClient } from "@/components/frontend/HomeBannerClient";
 import { CategoryCard, ClinicCard, DoctorCard, ServiceCard } from "@/components/frontend/Cards";
 import { FaqAccordionClient } from "@/components/frontend/FaqAccordionClient";
 import { TestimonialCarouselClient } from "@/components/frontend/TestimonialCarouselClient";
+import { getServerUserLocation } from "@/lib/server-location";
+import { sortClinicsByDistance, sortServicesByDistance } from "@/lib/location";
+import { LocationSortButton } from "@/components/common/AutoLocationSync";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +19,7 @@ function formatShortDate(dateInput?: string): string {
 }
 
 export default async function HomePage() {
-  const data = await getHomeLandingData();
+  const [data, userLoc] = await Promise.all([getHomeLandingData(), getServerUserLocation()]);
   const {
     sectionData,
     settings,
@@ -65,9 +68,19 @@ export default async function HomePage() {
     return items.slice(0, limit);
   };
 
+  const s3PreferredIds = Array.isArray(s3.service_id) ? s3.service_id.map(Number).filter(Boolean) : [];
+  const locationSortedServices = userLoc
+    ? sortServicesByDistance(services, userLoc.lat, userLoc.lng, s3PreferredIds)
+    : services;
+  const locationSortedClinics = userLoc
+    ? sortClinicsByDistance(clinics, userLoc.lat, userLoc.lng)
+    : clinics;
+
   const featuredCategories = pickByIds(categories, s2.category_id, 5);
-  const featuredServices = pickByIds(services, s3.service_id, 8);
-  const featuredClinics = pickByIds(clinics, s5.clinic_id, 6);
+  const featuredServices = userLoc
+    ? locationSortedServices.slice(0, 8)
+    : pickByIds(locationSortedServices, s3.service_id, 8);
+  const featuredClinics = pickByIds(locationSortedClinics, s5.clinic_id, 6);
   const featuredDoctors = pickByIds(doctors, s6.doctor_id, 4);
   const featuredBlogs = pickByIds(blogs, s9.blog_id, 3);
 
@@ -86,8 +99,8 @@ export default async function HomePage() {
           <HomeBannerClient
             sliders={sliders}
             section1={s1}
-            services={services}
-            clinics={clinics}
+            services={locationSortedServices}
+            clinics={locationSortedClinics}
             paymentMethods={paymentMethods}
           />
         </div>
@@ -130,6 +143,7 @@ export default async function HomePage() {
                 <div className="title-info">
                   <span className="sub-title">{String(s3.title || "Services")}</span>
                   <h5 className="m-0 title">{String(s3.subtitle || "Our Popular Service")}</h5>
+                  <LocationSortButton currentLabel={userLoc?.label} hasLocation={Boolean(userLoc)} />
                 </div>
                 <div>
                   <Link href="/services" className="btn btn-secondary">

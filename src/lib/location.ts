@@ -102,3 +102,89 @@ export function sortClinicsByDistance<
     return da - db;
   });
 }
+
+export interface SortableServiceClinic {
+  id: number;
+  name: string;
+  city_name: string;
+  state_name: string;
+  latitude?: string;
+  longitude?: string;
+  distance_km?: number;
+}
+
+/**
+ * Computes distance to each linked clinic for every service, puts each service's closest
+ * clinic first, and sorts services so those offered at nearby hospitals appear first.
+ */
+export function sortServicesByDistance<
+  T extends {
+    id: number;
+    clinics?: SortableServiceClinic[];
+    nearest_distance_km?: number;
+  }
+>(
+  services: T[],
+  userLat?: number,
+  userLng?: number,
+  preferredIdsOrder?: number[]
+): T[] {
+  if (
+    userLat === undefined ||
+    userLng === undefined ||
+    !Number.isFinite(userLat) ||
+    !Number.isFinite(userLng)
+  ) {
+    return services;
+  }
+
+  const orderRank = preferredIdsOrder?.length
+    ? new Map(preferredIdsOrder.map((id, idx) => [id, idx]))
+    : null;
+
+  const enriched = services.map((svc, origIdx) => {
+    const rawClinics = svc.clinics || [];
+    const clinicsWithDist = rawClinics
+      .map((clinic) => {
+        const resolved = inferClinicCoordinates(clinic);
+        const distance_km = resolved
+          ? calculateDistanceKm(userLat, userLng, resolved.lat, resolved.lng)
+          : undefined;
+        return { ...clinic, distance_km };
+      })
+      .sort((a, b) => {
+        const da = a.distance_km ?? Number.MAX_SAFE_INTEGER;
+        const db = b.distance_km ?? Number.MAX_SAFE_INTEGER;
+        return da - db;
+      });
+
+    const nearest_distance_km = clinicsWithDist.find(
+      (c) => typeof c.distance_km === "number"
+    )?.distance_km;
+
+    return {
+      svc: {
+        ...svc,
+        clinics: clinicsWithDist,
+        nearest_distance_km,
+      },
+      origIdx,
+    };
+  });
+
+  enriched.sort((a, b) => {
+    const da = a.svc.nearest_distance_km ?? Number.MAX_SAFE_INTEGER;
+    const db = b.svc.nearest_distance_km ?? Number.MAX_SAFE_INTEGER;
+    if (Math.abs(da - db) > 0.05) {
+      return da - db;
+    }
+    if (orderRank) {
+      const ra = orderRank.get(a.svc.id) ?? Number.MAX_SAFE_INTEGER;
+      const rb = orderRank.get(b.svc.id) ?? Number.MAX_SAFE_INTEGER;
+      if (ra !== rb) return ra - rb;
+    }
+    return a.origIdx - b.origIdx;
+  });
+
+  return enriched.map((e) => e.svc);
+}

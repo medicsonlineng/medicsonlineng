@@ -1,5 +1,81 @@
 import type { GeocodeSuggestion } from "@/components/common/LocationPickerMap";
 
+export const USER_LOC_COOKIE = "medics_user_loc";
+
+export interface StoredUserLocation {
+  lat: number;
+  lng: number;
+  label?: string;
+  source?: string;
+  ts?: number;
+}
+
+export function saveUserLocationCookie(loc: StoredUserLocation): void {
+  if (typeof window === "undefined") return;
+  if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) return;
+  const payload: StoredUserLocation = {
+    lat: Number(loc.lat.toFixed(6)),
+    lng: Number(loc.lng.toFixed(6)),
+    label: (loc.label || "").trim(),
+    source: loc.source || "browser",
+    ts: Date.now(),
+  };
+  try {
+    const encoded = encodeURIComponent(JSON.stringify(payload));
+    document.cookie = `${USER_LOC_COOKIE}=${encoded}; path=/; max-age=${30 * 24 * 60 * 60}; SameSite=Lax`;
+    window.localStorage?.setItem(USER_LOC_COOKIE, JSON.stringify(payload));
+    window.dispatchEvent(new CustomEvent("medics:location-changed", { detail: payload }));
+  } catch {
+    // Ignore storage/cookie restrictions
+  }
+}
+
+export function readUserLocationCookie(): StoredUserLocation | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${USER_LOC_COOKIE}=([^;]+)`));
+    if (match?.[1]) {
+      const parsed = JSON.parse(decodeURIComponent(match[1])) as StoredUserLocation;
+      if (Number.isFinite(Number(parsed?.lat)) && Number.isFinite(Number(parsed?.lng))) {
+        return {
+          lat: Number(parsed.lat),
+          lng: Number(parsed.lng),
+          label: parsed.label || "",
+          source: parsed.source || "cookie",
+          ts: Number(parsed.ts || 0),
+        };
+      }
+    }
+    const lsRaw = window.localStorage?.getItem(USER_LOC_COOKIE);
+    if (lsRaw) {
+      const parsed = JSON.parse(lsRaw) as StoredUserLocation;
+      if (Number.isFinite(Number(parsed?.lat)) && Number.isFinite(Number(parsed?.lng))) {
+        return {
+          lat: Number(parsed.lat),
+          lng: Number(parsed.lng),
+          label: parsed.label || "",
+          source: parsed.source || "storage",
+          ts: Number(parsed.ts || 0),
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function clearUserLocationCookie(): void {
+  if (typeof window === "undefined") return;
+  try {
+    document.cookie = `${USER_LOC_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
+    window.localStorage?.removeItem(USER_LOC_COOKIE);
+    window.dispatchEvent(new CustomEvent("medics:location-changed", { detail: null }));
+  } catch {
+    // ignore
+  }
+}
+
 export interface ResolvedClientLocation {
   ok: boolean;
   source: "gps" | "browser";
@@ -175,12 +251,23 @@ export async function resolveCurrentClientLocation(): Promise<ResolvedClientLoca
 
   try {
     const pos = await watchBrowserPosition(15000);
-    return fetchReverseAndBuild(
+    const resolved = await fetchReverseAndBuild(
       pos.coords.latitude,
       pos.coords.longitude,
       "gps",
       pos.coords.accuracy
     );
+    if (resolved.ok && resolved.latitude !== undefined && resolved.longitude !== undefined) {
+      saveUserLocationCookie({
+        lat: resolved.latitude,
+        lng: resolved.longitude,
+        label:
+          resolved.formatted_address ||
+          [resolved.city_name, resolved.state_name].filter(Boolean).join(", "),
+        source: "gps",
+      });
+    }
+    return resolved;
   } catch (err1: unknown) {
     const code1 =
       typeof err1 === "object" && err1 !== null && "code" in err1
@@ -198,12 +285,23 @@ export async function resolveCurrentClientLocation(): Promise<ResolvedClientLoca
     // Retry using standard Chrome / OS network location (exact Google Location Provider in Chrome)
     try {
       const pos2 = await getStandardBrowserPosition(12000);
-      return fetchReverseAndBuild(
+      const resolved2 = await fetchReverseAndBuild(
         pos2.coords.latitude,
         pos2.coords.longitude,
         "browser",
         pos2.coords.accuracy
       );
+      if (resolved2.ok && resolved2.latitude !== undefined && resolved2.longitude !== undefined) {
+        saveUserLocationCookie({
+          lat: resolved2.latitude,
+          lng: resolved2.longitude,
+          label:
+            resolved2.formatted_address ||
+            [resolved2.city_name, resolved2.state_name].filter(Boolean).join(", "),
+          source: "browser",
+        });
+      }
+      return resolved2;
     } catch (err2: unknown) {
       const code2 =
         typeof err2 === "object" && err2 !== null && "code" in err2

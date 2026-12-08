@@ -43,6 +43,9 @@ export interface ServiceClinicSummary {
   name: string;
   city_name: string;
   state_name: string;
+  latitude?: string;
+  longitude?: string;
+  distance_km?: number;
 }
 
 export interface EnrichedService {
@@ -67,6 +70,7 @@ export interface EnrichedService {
   clinic_ids: number[];
   doctor_ids: number[];
   clinics: ServiceClinicSummary[];
+  nearest_distance_km?: number;
 }
 
 export interface EnrichedClinic {
@@ -243,8 +247,8 @@ export const getEnrichedServices = cache(async (opts?: {
       status: 1,
       deleted_at: null,
     })
-      .select("id name city state")
-      .lean<Array<{ id: number; name?: string; city?: number; state?: number }>>();
+      .select("id name city state latitude longitude")
+      .lean<Array<{ id: number; name?: string; city?: number; state?: number; latitude?: string; longitude?: string }>>();
     const cIds = Array.from(new Set(clinicRows.map((c) => Number(c.city)).filter(Boolean)));
     const sIds = Array.from(new Set(clinicRows.map((c) => Number(c.state)).filter(Boolean)));
     const [cityRows, stateRows] = await Promise.all([
@@ -268,6 +272,8 @@ export const getEnrichedServices = cache(async (opts?: {
         name: String(c.name || ""),
         city_name: cityMap.get(Number(c.city)) || "",
         state_name: stateMap.get(Number(c.state)) || "",
+        latitude: String(c.latitude || ""),
+        longitude: String(c.longitude || ""),
       });
     }
   }
