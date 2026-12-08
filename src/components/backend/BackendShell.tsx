@@ -399,7 +399,25 @@ export function BackendShell({
     {
       key: "sec_finance",
       section: "FINANCE",
-      show: hasPermission(["view_tax", "view_billing_record", "view_pharma_billing_record", "view_doctor_earning", "view_doctor_payouts", "view_pharma_payout", "view_vendor_earning"]),
+      show:
+        isAdmin ||
+        hasPermission([
+          "view_tax",
+          "view_billing_record",
+          "view_pharma_billing_record",
+          "view_doctor_earning",
+          "view_doctor_payouts",
+          "view_pharma_payout",
+          "view_vendor_earning",
+          "view_vendor_payouts",
+        ]),
+    },
+    {
+      key: "commissions",
+      title: "Commissions",
+      href: "/app/commissions",
+      icon: "ph ph-sliders-horizontal",
+      show: isAdmin,
     },
     {
       key: "tax",
@@ -417,24 +435,24 @@ export function BackendShell({
     },
     {
       key: "doctor_earnings",
-      title: "Doctor Earnings",
+      title: isDoctor ? "My Earnings" : "Doctor Earnings",
       href: "/app/earnings",
       icon: "ph ph-currency-dollar",
       show: (isAdmin || isVendor || isDoctor) && hasPermission(["view_doctor_earning", "view_doctor_payouts"]),
     },
     {
       key: "pharma_earnings",
-      title: "Pharma Earnings",
+      title: isPharma ? "My Pharma Earnings" : "Pharma Earnings",
       href: "/app/earning",
       icon: "ph ph-credit-card",
-      show: isAdmin && flags.pharmaActive && hasPermission("view_pharma_payout"),
+      show: (isAdmin || isPharma) && flags.pharmaActive && hasPermission("view_pharma_payout"),
     },
     {
       key: "vendor_earnings",
-      title: "Vendor Earnings",
+      title: isVendor ? "My Hospital Earnings" : "Vendor Earnings",
       href: "/app/vendor-earnings",
       icon: "ph ph-user-circle-check",
-      show: isAdmin && flags.multiVendor && hasPermission("view_vendor_earning"),
+      show: (isAdmin || isVendor) && flags.multiVendor && hasPermission(["view_vendor_earning", "view_vendor_payouts"]),
     },
 
     // REPORTS

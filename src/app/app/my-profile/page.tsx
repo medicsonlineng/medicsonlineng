@@ -19,7 +19,7 @@ export default function StaffMyProfilePage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sigInputRef = useRef<HTMLInputElement>(null);
 
-  const [activeTab, setActiveTab] = useState<"info" | "password" | "google">("info");
+  const [activeTab, setActiveTab] = useState<"info" | "password" | "bank" | "google">("info");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -54,6 +54,14 @@ export default function StaffMyProfilePage() {
   });
 
   const [pwd, setPwd] = useState({ current_password: "", new_password: "", confirm_password: "" });
+  const [bank, setBank] = useState({
+    payout_method: "bank_transfer",
+    bank_name: "",
+    account_number: "",
+    account_name: "",
+    bank_code: "",
+    payout_notes: "",
+  });
   const [googleStatus, setGoogleStatus] = useState<{
     connected: boolean;
     has_client_config: boolean;
@@ -91,6 +99,14 @@ export default function StaffMyProfilePage() {
             instagram_link: String(d.instagram_link || ""),
             twitter_link: String(d.twitter_link || ""),
             dribbble_link: String(d.dribbble_link || ""),
+          });
+          setBank({
+            payout_method: String(d.payout_method || "bank_transfer"),
+            bank_name: String(d.bank_name || ""),
+            account_number: String(d.account_number || ""),
+            account_name: String(d.account_name || ""),
+            bank_code: String(d.bank_code || ""),
+            payout_notes: String(d.payout_notes || ""),
           });
           setCountries(profRes.options?.countries || []);
           setStates(profRes.options?.states || []);
@@ -268,6 +284,23 @@ export default function StaffMyProfilePage() {
     }
   };
 
+  const saveBankDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const res = await fetch("/api/backend/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save_bank_details", ...bank }),
+      });
+      const d = await res.json();
+      if (d.status) toast.success(d.message || "Payout bank details saved.");
+      else toast.error(d.message || "Failed to save payout bank details.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (pwd.new_password !== pwd.confirm_password) {
@@ -350,6 +383,16 @@ export default function StaffMyProfilePage() {
                 >
                   <i className="ph ph-key fs-5" />
                   <span>Change Password</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("bank")}
+                  className={`btn text-start d-flex align-items-center gap-2 ${
+                    activeTab === "bank" ? "btn-primary" : "btn-outline-light text-body border"
+                  }`}
+                >
+                  <i className="ph ph-bank fs-5" />
+                  <span>Payout Bank Account</span>
                 </button>
                 {(isDoctor || isAdminOrVendor) && (
                   <button
@@ -736,6 +779,117 @@ export default function StaffMyProfilePage() {
                     <button type="submit" disabled={saving} className="btn btn-primary px-4">
                       {saving ? "Updating..." : "Update Password"}
                     </button>
+                  </div>
+                </div>
+              </form>
+            )}
+
+            {activeTab === "bank" && (
+              <form onSubmit={saveBankDetails} className="card border-0 shadow-sm">
+                <div className="card-header bg-transparent fw-bold d-flex align-items-center justify-content-between py-3">
+                  <span className="d-flex align-items-center gap-2">
+                    <i className="ph ph-bank text-primary fs-5" />
+                    <span>Payout &amp; Bank Account Details</span>
+                  </span>
+                  {bank.account_number && (
+                    <span className="badge bg-success-subtle text-success">Configured</span>
+                  )}
+                </div>
+                <div className="card-body">
+                  <p className="text-muted small mb-3">
+                    Provide your bank settlement account where MedicsOnline Super Admin (or your Hospital Clinic Admin) settles your commission payout requests.
+                  </p>
+                  <div className="row g-3" style={{ maxWidth: 680 }}>
+                    <div className="col-md-6">
+                      <label className="form-label small fw-semibold">Payout Method</label>
+                      <select
+                        className="form-select"
+                        value={bank.payout_method}
+                        onChange={(e) => setBank({ ...bank, payout_method: e.target.value })}
+                      >
+                        <option value="bank_transfer">Nigerian / Local Bank Transfer</option>
+                        <option value="mobile_money">Mobile Money / Fintech Wallet</option>
+                        <option value="international_wire">International Wire / Domiciliary</option>
+                      </select>
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label small fw-semibold">
+                        Bank / Institution Name <span className="text-danger">*</span>
+                      </label>
+                      <input
+                        list="ng-bank-list"
+                        required
+                        className="form-control"
+                        placeholder="e.g. GTBank, Access Bank, Zenith..."
+                        value={bank.bank_name}
+                        onChange={(e) => setBank({ ...bank, bank_name: e.target.value })}
+                      />
+                      <datalist id="ng-bank-list">
+                        <option value="Access Bank" />
+                        <option value="Guaranty Trust Bank (GTBank)" />
+                        <option value="Zenith Bank" />
+                        <option value="First Bank of Nigeria" />
+                        <option value="United Bank for Africa (UBA)" />
+                        <option value="Fidelity Bank" />
+                        <option value="Stanbic IBTC Bank" />
+                        <option value="Sterling Bank" />
+                        <option value="First City Monument Bank (FCMB)" />
+                        <option value="Union Bank" />
+                        <option value="Wema Bank" />
+                        <option value="Providus Bank" />
+                        <option value="Moniepoint MFB" />
+                        <option value="OPay Digital Services" />
+                        <option value="Kuda Bank" />
+                      </datalist>
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label small fw-semibold">
+                        Account Number <span className="text-danger">*</span>
+                      </label>
+                      <input
+                        required
+                        className="form-control"
+                        placeholder="10-digit NUBAN e.g. 0123456789"
+                        value={bank.account_number}
+                        onChange={(e) => setBank({ ...bank, account_number: e.target.value })}
+                      />
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label small fw-semibold">
+                        Account Holder Name <span className="text-danger">*</span>
+                      </label>
+                      <input
+                        required
+                        className="form-control"
+                        placeholder="Exact name matching bank account"
+                        value={bank.account_name}
+                        onChange={(e) => setBank({ ...bank, account_name: e.target.value })}
+                      />
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label small fw-semibold">Bank Code / Sort / SWIFT (Optional)</label>
+                      <input
+                        className="form-control"
+                        placeholder="e.g. 058 or GTBINGLA"
+                        value={bank.bank_code}
+                        onChange={(e) => setBank({ ...bank, bank_code: e.target.value })}
+                      />
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label small fw-semibold">Settlement Notes (Optional)</label>
+                      <input
+                        className="form-control"
+                        placeholder="e.g. Hospital corporate settlement account"
+                        value={bank.payout_notes}
+                        onChange={(e) => setBank({ ...bank, payout_notes: e.target.value })}
+                      />
+                    </div>
+                    <div className="col-12 pt-2">
+                      <button type="submit" disabled={saving} className="btn btn-primary px-4">
+                        <i className="ph ph-floppy-disk me-1" />
+                        {saving ? "Saving..." : "Save Payout Bank Account"}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </form>

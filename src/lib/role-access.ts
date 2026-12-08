@@ -97,10 +97,10 @@ const ROUTE_POLICIES: RoutePolicy[] = [
   { prefix: "/app/backups", roles: ["admin", "demo_admin"] },
   { prefix: "/app/frontend-setting", roles: ["admin", "demo_admin"] },
 
-  // Platform multi-vendor admin management (Super Admin ONLY)
+  // Platform multi-vendor admin management (Super Admin + Vendor self-view for Hospital Earnings)
   { prefix: "/app/multivendors", roles: ["admin", "demo_admin"], requiresMultiVendor: true },
-  { prefix: "/app/vendor-earnings", roles: ["admin", "demo_admin"], requiresMultiVendor: true },
-  { prefix: "/app/vendor-payout-report", roles: ["admin", "demo_admin"], requiresMultiVendor: true },
+  { prefix: "/app/vendor-earnings", roles: ["admin", "demo_admin", "vendor"], requiresMultiVendor: true },
+  { prefix: "/app/vendor-payout-report", roles: ["admin", "demo_admin", "vendor"], requiresMultiVendor: true },
 
   // Master taxonomies & CMS & Geo (Super Admin ONLY)
   { prefix: "/app/system-service", roles: ["admin", "demo_admin"] },
@@ -110,6 +110,7 @@ const ROUTE_POLICIES: RoutePolicy[] = [
   { prefix: "/app/observation", roles: ["admin", "demo_admin"] },
   { prefix: "/app/encounter-template", roles: ["admin", "demo_admin"] },
   { prefix: "/app/bed-type", roles: ["admin", "demo_admin"] },
+  { prefix: "/app/commissions", roles: ["admin", "demo_admin"] },
   { prefix: "/app/tax", roles: ["admin", "demo_admin"] },
   { prefix: "/app/medicine-category", roles: ["admin", "demo_admin"], requiresPharma: true },
   { prefix: "/app/medicine-form", roles: ["admin", "demo_admin"], requiresPharma: true },

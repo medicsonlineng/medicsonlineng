@@ -549,37 +549,145 @@ export async function calculateCancellationCharge(
 }
 
 /**
- * Exact CommissionCalculationService parity for Appointments & Billing Records
+ * Pure, deterministic MedicsOnline waterfall commission split calculator.
+ * Guarantees: platformShare + doctorCommissionAmt + vendorShare === baseServiceRevenue (when >= 0)
+ * and Super Admin (platform) NEVER loses money to gateway charges or over-allocated doctor payouts.
+ */
+export function computeSafeCommissionSplit(params: {
+  baseServiceRevenue: number;
+  adminComms: Array<{ commission_type?: string; commission_value?: number }>;
+  docComms: Array<{ commission_type?: string; commission_value?: number }>;
+  multiVendorOn: boolean;
+  hasVendor: boolean;
+  doctorCommissionBasis?: "net_after_admin" | "gross_service";
+  gatewayFeeProtection?: boolean;
+  paymentMethod?: string | null;
+}): {
+  adminFee: number;
+  doctorCommissionAmt: number;
+  vendorShare: number;
+  platformShare: number;
+  gatewayFloor: number;
+  remainingAfterAdmin: number;
+} {
+  const base = Math.max(0, round2(params.baseServiceRevenue || 0));
+  const basis = params.doctorCommissionBasis === "gross_service" ? "gross_service" : "net_after_admin";
+  const protectGateway = params.gatewayFeeProtection !== false;
+  const method = String(params.paymentMethod || "").toLowerCase().trim();
+  const isDigitalGateway =
+    method !== "" &&
+    !["cash", "offline", "cod", "pay_at_clinic"].includes(method);
+
+  // Nigerian/global standard digital processing buffer (1.5% + NGN 100, capped at 2,500)
+  const gatewayFloor =
+    protectGateway && isDigitalGateway && base > 0
+      ? Math.min(base, Math.min(2500, round2(base * 0.015 + 100)))
+      : 0;
+
+  let rawAdminFee = 0;
+  for (const c of params.adminComms) {
+    const val = Number(c.commission_value || 0);
+    rawAdminFee += c.commission_type === "fixed" ? val : (val * base) / 100;
+  }
+  rawAdminFee = round2(Math.max(0, rawAdminFee));
+
+  const useMultiVendor = params.multiVendorOn && params.hasVendor;
+  const adminFee = useMultiVendor
+    ? Math.min(base, Math.max(rawAdminFee, gatewayFloor))
+    : 0;
+
+  const remainingAfterAdmin = useMultiVendor
+    ? Math.max(0, round2(base - adminFee))
+    : Math.max(0, round2(base - gatewayFloor));
+
+  const doctorBase = basis === "gross_service" ? base : remainingAfterAdmin;
+  let rawDoctorAmt = 0;
+  for (const c of params.docComms) {
+    const val = Number(c.commission_value || 0);
+    rawDoctorAmt += c.commission_type === "fixed" ? val : (val * doctorBase) / 100;
+  }
+  const doctorCommissionAmt = Math.min(remainingAfterAdmin, Math.max(0, round2(rawDoctorAmt)));
+
+  const vendorShare = useMultiVendor
+    ? Math.max(0, round2(remainingAfterAdmin - doctorCommissionAmt))
+    : 0;
+
+  const platformShare = useMultiVendor
+    ? adminFee
+    : Math.max(0, round2(base - doctorCommissionAmt));
+
+  return {
+    adminFee,
+    doctorCommissionAmt,
+    vendorShare,
+    platformShare,
+    gatewayFloor,
+    remainingAfterAdmin,
+  };
+}
+
+/**
+ * Exact CommissionCalculationService parity for Appointments & Billing Records (Loss-Proof Waterfall)
  */
 export async function recordAppointmentCommissions(opts: {
-  appointmentId: number;
+  appointmentId?: number | null;
+  billingRecordId?: number | null;
   doctorId: number;
   clinicId: number;
   finalTotalAmount: number;
   bedCharges?: number;
   exclusiveTaxAmount?: number;
   paymentStatus: number; // 1 = paid -> 'unpaid' commission; 0 -> 'pending'
+  paymentMethod?: string | null;
 }): Promise<void> {
   await connectDB();
   const status = opts.paymentStatus === 1 ? "unpaid" : "pending";
+  const apptId = Number(opts.appointmentId || 0);
+  const billingId = Number(opts.billingRecordId || 0);
+  const commissionableId = apptId || billingId;
+  const commissionableType = apptId
+    ? "Modules\\Appointment\\Models\\Appointment"
+    : "Modules\\Appointment\\Models\\BillingRecord";
+  if (!commissionableId) return;
 
   let bedCharges = opts.bedCharges;
   let exclusiveTaxAmount = opts.exclusiveTaxAmount;
-  const [apptDoc, txDoc, billingDoc] = await Promise.all([
-    Appointment.findOne({ id: opts.appointmentId }).lean<{ service_id?: number }>(),
-    exclusiveTaxAmount === undefined
-      ? AppointmentTransaction.findOne({ appointment_id: opts.appointmentId }).lean<{
+  let resolvedPaymentMethod = opts.paymentMethod || "";
+
+  const [apptDoc, txDoc, billingDoc, basisSetting, gatewaySetting] = await Promise.all([
+    apptId
+      ? Appointment.findOne({ id: apptId }).lean<{ service_id?: number }>()
+      : null,
+    apptId
+      ? AppointmentTransaction.findOne({ appointment_id: apptId }).lean<{
           total_exclusive_tax?: number;
           tax_percentage?: string;
+          transaction_type?: string;
         }>()
       : null,
-    bedCharges === undefined || exclusiveTaxAmount === undefined
-      ? BillingRecord.findOne({ appointment_id: opts.appointmentId }).lean<{
+    billingId
+      ? BillingRecord.findOne({ id: billingId }).lean<{
+          service_id?: number;
           bed_charges?: number;
           final_tax_amount?: number;
+          payment_method?: string;
+        }>()
+      : apptId
+      ? BillingRecord.findOne({ appointment_id: apptId }).lean<{
+          service_id?: number;
+          bed_charges?: number;
+          final_tax_amount?: number;
+          payment_method?: string;
         }>()
       : null,
+    getSetting("doctor_commission_basis", "net_after_admin"),
+    getSetting("gateway_fee_protection", "1"),
   ]);
+
+  const resolvedServiceId = Number(apptDoc?.service_id || billingDoc?.service_id || 0);
+  if (!resolvedPaymentMethod) {
+    resolvedPaymentMethod = String(txDoc?.transaction_type || billingDoc?.payment_method || "");
+  }
 
   if (bedCharges === undefined) {
     bedCharges = Number(billingDoc?.bed_charges || 0);
@@ -605,103 +713,94 @@ export async function recordAppointmentCommissions(opts: {
     round2(opts.finalTotalAmount - (bedCharges || 0) - (exclusiveTaxAmount || 0))
   );
 
-  // Clear previous un-paid auto commission records for this appointment so re-calculation is idempotent
+  // Clear previous un-paid auto commission records for this record so re-calculation is idempotent
   await CommissionEarning.deleteMany({
-    commissionable_id: opts.appointmentId,
-    commissionable_type: "Modules\\Appointment\\Models\\Appointment",
+    commissionable_id: commissionableId,
+    commissionable_type: commissionableType,
     commission_status: { $ne: "paid" },
   });
 
-  // 1. Doctor commission: strictly from EmployeeCommission rows assigned to this doctor (matching PHP CommissionCalculationService)
-  let doctorCommissionAmt = 0;
-  const empCommRows = await EmployeeCommission.find({
-    employee_id: opts.doctorId,
-    deleted_at: null,
-  }).lean<Array<{ commission_id: number }>>();
+  const [empCommRows, svcDoc, clinic, adminUser, multiVendorOn, adminComms] = await Promise.all([
+    opts.doctorId
+      ? EmployeeCommission.find({ employee_id: opts.doctorId, deleted_at: null }).lean<Array<{ commission_id: number }>>()
+      : [],
+    resolvedServiceId
+      ? ClinicsService.findOne({ id: resolvedServiceId }).lean<{ vendor_id?: number }>()
+      : null,
+    Clinic.findOne({ id: opts.clinicId }).lean<{ vendor_id?: number }>(),
+    User.findOne({ user_type: { $in: ["admin", "demo_admin"] } })
+      .sort({ id: 1 })
+      .lean<{ id: number }>(),
+    isMultiVendor(),
+    Commission.find({ type: "admin_fees", status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
+  ]);
+
   const empCommIds = empCommRows.map((e) => Number(e.commission_id));
   const docCommissions = empCommIds.length
     ? await Commission.find({ id: { $in: empCommIds }, status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>()
     : [];
 
-  for (const c of docCommissions) {
-    const val = Number(c.commission_value || 0);
-    doctorCommissionAmt +=
-      c.commission_type === "fixed" ? val : (val * baseServiceRevenue) / 100;
-  }
-  doctorCommissionAmt = round2(doctorCommissionAmt);
+  const resolvedVendorId = Number(svcDoc?.vendor_id || clinic?.vendor_id || 0);
+  const vendor = resolvedVendorId
+    ? await User.findOne({ id: resolvedVendorId, user_type: "vendor", deleted_at: null }).lean<{ id: number }>()
+    : null;
+  const adminId = adminUser?.id || 1;
 
-  if (opts.doctorId && doctorCommissionAmt > 0) {
+  const split = computeSafeCommissionSplit({
+    baseServiceRevenue,
+    adminComms: adminComms as Array<{ commission_type?: string; commission_value?: number }>,
+    docComms: docCommissions as Array<{ commission_type?: string; commission_value?: number }>,
+    multiVendorOn,
+    hasVendor: Boolean(vendor),
+    doctorCommissionBasis: basisSetting === "gross_service" ? "gross_service" : "net_after_admin",
+    gatewayFeeProtection: gatewaySetting !== "0",
+    paymentMethod: resolvedPaymentMethod,
+  });
+
+  if (opts.doctorId && split.doctorCommissionAmt > 0) {
     await createWithAutoId(CommissionEarning, "commission_earnings", {
       employee_id: opts.doctorId,
-      commissionable_id: opts.appointmentId,
-      commissionable_type: "Modules\\Appointment\\Models\\Appointment",
-      commission_amount: doctorCommissionAmt,
+      commissionable_id: commissionableId,
+      commissionable_type: commissionableType,
+      commission_amount: split.doctorCommissionAmt,
       commission_status: status,
       commissions: JSON.stringify(docCommissions),
       user_type: "doctor",
     });
   }
 
-  // 2. Identify service/clinic vendor & admin (PHP checks service->vendor_id then clinic->vendor_id)
-  const svcDoc = apptDoc?.service_id
-    ? await ClinicsService.findOne({ id: apptDoc.service_id }).lean<{ vendor_id?: number }>()
-    : null;
-  const clinic = await Clinic.findOne({ id: opts.clinicId }).lean<{ vendor_id?: number }>();
-  const resolvedVendorId = Number(svcDoc?.vendor_id || clinic?.vendor_id || 0);
-  const vendor = resolvedVendorId
-    ? await User.findOne({ id: resolvedVendorId, user_type: "vendor", deleted_at: null }).lean<{ id: number }>()
-    : null;
-  const adminUser = await User.findOne({
-    user_type: { $in: ["admin", "demo_admin"] },
-  })
-    .sort({ id: 1 })
-    .lean<{ id: number }>();
-  const adminId = adminUser?.id || 1;
-  const multiVendorOn = await isMultiVendor();
-
   if (multiVendorOn && vendor) {
-    const adminComms = await Commission.find({
-      type: "admin_fees",
-      status: 1,
-      deleted_at: null,
-    }).lean<Array<Record<string, unknown>>>();
-
-    let adminFee = 0;
-    for (const c of adminComms) {
-      const val = Number(c.commission_value || 0);
-      adminFee += c.commission_type === "fixed" ? val : (val * baseServiceRevenue) / 100;
-    }
-    adminFee = round2(adminFee);
-
     await createWithAutoId(CommissionEarning, "commission_earnings", {
       employee_id: adminId,
-      commissionable_id: opts.appointmentId,
-      commissionable_type: "Modules\\Appointment\\Models\\Appointment",
-      commission_amount: adminFee,
+      commissionable_id: commissionableId,
+      commissionable_type: commissionableType,
+      commission_amount: split.adminFee,
       commission_status: status,
-      commissions: JSON.stringify(adminComms),
+      commissions: JSON.stringify({
+        rules: adminComms,
+        gateway_floor: split.gatewayFloor,
+        basis: basisSetting,
+      }),
       user_type: "admin",
     });
 
-    const vendorShare = Math.max(0, round2(baseServiceRevenue - doctorCommissionAmt - adminFee));
     await createWithAutoId(CommissionEarning, "commission_earnings", {
       employee_id: vendor.id,
-      commissionable_id: opts.appointmentId,
-      commissionable_type: "Modules\\Appointment\\Models\\Appointment",
-      commission_amount: vendorShare,
+      commissionable_id: commissionableId,
+      commissionable_type: commissionableType,
+      commission_amount: split.vendorShare,
       commission_status: status,
-      commissions: JSON.stringify({ note: "Remaining Profit/Revenue" }),
+      commissions: JSON.stringify({ note: "Remaining Hospital/Vendor Revenue" }),
       user_type: "vendor",
     });
   } else {
-    const adminShare = Math.max(0, round2(baseServiceRevenue - doctorCommissionAmt));
     await createWithAutoId(CommissionEarning, "commission_earnings", {
       employee_id: adminId,
-      commissionable_id: opts.appointmentId,
-      commissionable_type: "Modules\\Appointment\\Models\\Appointment",
-      commission_amount: adminShare,
+      commissionable_id: commissionableId,
+      commissionable_type: commissionableType,
+      commission_amount: split.platformShare,
       commission_status: status,
-      commissions: JSON.stringify({ note: "Remaining Profit/Revenue" }),
+      commissions: JSON.stringify({ note: "Remaining Platform Revenue" }),
       user_type: "admin",
     });
   }
@@ -772,6 +871,10 @@ export async function recordPharmaEncounterCommissions(
   });
 
   let pharmaAmt = 0;
+  const minAdminPctSetting = Number(await getSetting("pharma_min_admin_percent", "10")) || 0;
+  const minAdminReserve = round2((totalProfit * Math.min(90, Math.max(0, minAdminPctSetting))) / 100);
+  const maxPharmaCap = Math.max(0, round2(totalProfit - minAdminReserve));
+
   if (resolvedPharmaId) {
     const empIds = (
       await EmployeeCommission.find({ employee_id: resolvedPharmaId, deleted_at: null }).lean<Array<{ commission_id: number }>>()
@@ -790,7 +893,7 @@ export async function recordPharmaEncounterCommissions(
       const val = Number(c.commission_value || 0);
       pharmaAmt += c.commission_type === "fixed" ? val : (totalProfit * val) / 100;
     }
-    pharmaAmt = round2(pharmaAmt);
+    pharmaAmt = Math.min(maxPharmaCap, Math.max(0, round2(pharmaAmt)));
 
     if (pharmaAmt > 0) {
       await createWithAutoId(CommissionEarning, "commission_earnings", {

@@ -7,7 +7,7 @@ import { Appointment, ClinicAppointment, AppointmentTransaction, BillingRecord, 
 import { PatientEncounter, EncounterMedicalHistory, EncounterMedicalReport, EncounterOtherDetail, EncounterPrescription, EncounterPrescriptionBillingDetail, EncounterTemplate, TemplateMedicalHistory, TemplateOtherDetail, TemplatePrescription, AppointmentPatientRecord, AppointmentPatientBodychart, BodychartSetting } from "./encounter";
 import { BedType, BedMaster, BedAllocation } from "./bed";
 import { Medicine, MedicineCategory, MedicineForm, MedicineHistory, Manufacturer, Supplier, SupplierType, PurchasedOrder, StockLog } from "./pharma";
-import { Tax, Commission, CommissionEarning, EmployeeCommission, VendorCommission, Earning, EmployeeEarning, TipEarning, Wallet, WalletHistory, Currency } from "./finance";
+import { Tax, Commission, CommissionEarning, EmployeeCommission, VendorCommission, Earning, EmployeeEarning, TipEarning, Wallet, WalletHistory, Currency, PayoutRequest } from "./finance";
 import { FrontendSetting, Page, Blog, Faq, Slider, Incidence } from "./cms";
 import { Notification, NotificationTemplate, NotificationTemplateContentMapping, WebhookCall } from "./notification";
 import { CustomForm, CustomFormData, CustomFieldGroup, CustomField, CustomFieldData } from "./customForm";
@@ -98,6 +98,7 @@ export { TipEarning } from "./finance";
 export { Wallet } from "./finance";
 export { WalletHistory } from "./finance";
 export { Currency } from "./finance";
+export { PayoutRequest } from "./finance";
 export { FrontendSetting } from "./cms";
 export { Page } from "./cms";
 export { Blog } from "./cms";
@@ -251,6 +252,7 @@ export const MODELS_BY_TABLE: Record<string, Model<any>> = {
   "wallets": Wallet,
   "wallet_histories": WalletHistory,
   "currencies": Currency,
+  "payout_requests": PayoutRequest,
   "frontend_settings": FrontendSetting,
   "pages": Page,
   "blogs": Blog,

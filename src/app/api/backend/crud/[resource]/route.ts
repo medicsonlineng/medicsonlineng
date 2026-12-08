@@ -18,6 +18,7 @@ import {
 import { getMediaMap } from "@/lib/media";
 import { resolvePublicAssetUrl } from "@/lib/r2";
 import { syncAllInclusiveTaxServices } from "@/lib/pricing";
+import { getPrimaryCurrency, getSetting } from "@/lib/settings";
 import { logActivity } from "@/lib/notifications";
 import { buildExportBuffer } from "@/lib/excel";
 import {
@@ -201,7 +202,11 @@ export async function GET(
   const query: Record<string, unknown> = { ...(cfg.baseFilter || {}) };
   if (cfg.hasSoftDelete) query.deleted_at = null;
   if (statusFilter !== null && statusFilter !== "") {
-    query.status = Number(statusFilter);
+    if (resource === "billing-records") {
+      query.payment_status = Number(statusFilter);
+    } else {
+      query.status = Number(statusFilter);
+    }
   }
 
   // Expired medicines special filter
@@ -216,7 +221,37 @@ export async function GET(
 
   if (search && cfg.searchFields.length > 0) {
     const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-    andConditions.push({ $or: cfg.searchFields.map((f) => ({ [f]: rx })) });
+    const searchClauses: Record<string, unknown>[] = cfg.searchFields.map((f) => ({ [f]: rx }));
+    if (resource === "billing-records") {
+      const cleanedNum = Number(search.replace(/^#/, ""));
+      if (Number.isFinite(cleanedNum) && cleanedNum > 0) {
+        searchClauses.push({ encounter_id: cleanedNum }, { id: cleanedNum });
+      }
+      const [matchedUsers, matchedClinics, matchedServices] = await Promise.all([
+        User.find({
+          $or: [{ first_name: rx }, { last_name: rx }, { email: rx }],
+          deleted_at: null,
+        })
+          .select({ id: 1 })
+          .limit(50)
+          .lean<Array<{ id: number }>>(),
+        Clinic.find({ name: rx, deleted_at: null })
+          .select({ id: 1 })
+          .limit(30)
+          .lean<Array<{ id: number }>>(),
+        ClinicsService.find({ name: rx, deleted_at: null })
+          .select({ id: 1 })
+          .limit(30)
+          .lean<Array<{ id: number }>>(),
+      ]);
+      const muIds = matchedUsers.map((u) => Number(u.id)).filter(Boolean);
+      const mcIds = matchedClinics.map((c) => Number(c.id)).filter(Boolean);
+      const msIds = matchedServices.map((s) => Number(s.id)).filter(Boolean);
+      if (muIds.length) searchClauses.push({ user_id: { $in: muIds } }, { doctor_id: { $in: muIds } });
+      if (mcIds.length) searchClauses.push({ clinic_id: { $in: mcIds } });
+      if (msIds.length) searchClauses.push({ service_id: { $in: msIds } });
+    }
+    andConditions.push({ $or: searchClauses });
   }
   if (andConditions.length === 1) Object.assign(query, andConditions[0]);
   else if (andConditions.length > 1) query.$and = andConditions;
@@ -225,6 +260,22 @@ export async function GET(
   if (sp.get("country_id")) query.country_id = Number(sp.get("country_id"));
   if (sp.get("state_id")) query.state_id = Number(sp.get("state_id"));
   if (sp.get("clinic_id")) query.clinic_id = Number(sp.get("clinic_id"));
+  if (resource === "billing-records") {
+    if (sp.get("payment_status") !== null && sp.get("payment_status") !== "") {
+      query.payment_status = Number(sp.get("payment_status"));
+    }
+    if (sp.get("doctor_id")) query.doctor_id = Number(sp.get("doctor_id"));
+    if (sp.get("user_id")) query.user_id = Number(sp.get("user_id"));
+    if (sp.get("service_id")) query.service_id = Number(sp.get("service_id"));
+    const dateFrom = (sp.get("date_from") || "").trim();
+    const dateTo = (sp.get("date_to") || "").trim();
+    if (dateFrom || dateTo) {
+      query.date = {
+        ...(dateFrom ? { $gte: dateFrom } : {}),
+        ...(dateTo ? { $lte: dateTo } : {}),
+      };
+    }
+  }
 
   const [total, rows] = await Promise.all([
     cfg.model.countDocuments(query),
@@ -323,7 +374,28 @@ export async function GET(
     const medIds = Array.from(new Set(sanitized.map((r) => Number(r.medicine_id || 0)).filter(Boolean)));
     const supIds = Array.from(new Set(sanitized.map((r) => Number(r.supplier_id || 0)).filter(Boolean)));
     const catIds = Array.from(new Set(sanitized.map((r) => Number(r.category_id || 0)).filter(Boolean)));
-    const svcIdsForReviews = resource === "reviews" ? Array.from(new Set(sanitized.map((r) => Number(r.service_id || 0)).filter(Boolean))) : [];
+    const svcIdsForReviews = ["reviews", "billing-records"].includes(resource)
+      ? Array.from(new Set(sanitized.map((r) => Number(r.service_id || 0)).filter(Boolean)))
+      : [];
+    const billingEncIds =
+      resource === "billing-records"
+        ? Array.from(new Set(sanitized.map((r) => Number(r.encounter_id || 0)).filter(Boolean)))
+        : [];
+    const [primaryCurr, invPrefixVal] =
+      resource === "billing-records"
+        ? await Promise.all([getPrimaryCurrency(), getSetting("inv_prefix", "INV-")])
+        : [null, "INV-"];
+    const billingEncDocs =
+      billingEncIds.length
+        ? await PatientEncounter.find({ id: { $in: billingEncIds } })
+            .select({ id: 1, appointment_id: 1 })
+            .lean<Array<{ id: number; appointment_id?: number }>>()
+        : [];
+    const encApptMap = new Map(billingEncDocs.map((e) => [Number(e.id), Number(e.appointment_id || 0)]));
+    const billingClinicMediaMap =
+      resource === "billing-records" && clIds.length
+        ? await getMediaMap(/Clinics?$/i, clIds, "file_url")
+        : new Map<number, string>();
     const formIds = Array.from(new Set(sanitized.map((r) => Number(r.form_id || 0)).filter(Boolean)));
     const mfgIds = Array.from(new Set(sanitized.map((r) => Number(r.manufacturer_id || 0)).filter(Boolean)));
     const ciIds = Array.from(new Set(sanitized.flatMap((r) => [Number(r.city_id || 0), Number(r.city || 0)]).filter(Boolean)));
@@ -426,6 +498,7 @@ export async function GET(
     const uMap = new Map(usersDocs.map((u) => [Number(u.id), `${u.first_name || ""} ${u.last_name || ""}`.trim()]));
     const uEmailMap = new Map(usersDocs.map((u) => [Number(u.id), String(u.email || "")]));
     const uObjMap = new Map(usersDocs.map((u) => [Number(u.id), u]));
+    const clObjMap = new Map([...clinicsDocs, ...extraClinics].map((c) => [Number(c.id), c]));
     const clMap = new Map([...clinicsDocs, ...extraClinics].map((c) => [Number(c.id), String(c.name || "")]));
     const btMap = new Map(bedTypesDocs.map((b) => [Number(b.id), String(b.type || "")]));
     const bmMap = new Map(bedMastersDocs.map((b) => [Number(b.id), String(b.bed || "")]));
@@ -563,6 +636,20 @@ export async function GET(
           : {}),
         ...(resource === "reviews" && r.service_id
           ? { service_name: revSvcMap.get(Number(r.service_id)) || `Service #${r.service_id}` }
+          : {}),
+        ...(resource === "billing-records"
+          ? {
+              service_name:
+                String(r.service_name || "").trim() ||
+                (r.service_id ? revSvcMap.get(Number(r.service_id)) || `Service #${r.service_id}` : "-"),
+              appointment_id: Number(r.appointment_id || encApptMap.get(Number(r.encounter_id || 0)) || 0) || null,
+              clinic_image:
+                billingClinicMediaMap.get(resolvedClinicId) ||
+                resolveAssetOrNull(clObjMap.get(resolvedClinicId)?.file_url) ||
+                "",
+              currency_symbol: primaryCurr?.currency_symbol || "₦",
+              inv_prefix: invPrefixVal || "INV-",
+            }
           : {}),
         ...(resource === "blogs" && r.author_id
           ? { author_name: uMap.get(Number(r.author_id)) || `User #${r.author_id}` }

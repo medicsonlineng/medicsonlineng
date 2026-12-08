@@ -122,6 +122,12 @@ export async function GET(request: NextRequest) {
       dribbble_link: String(profileDoc?.dribbble_link || ""),
       experience: String(doctorDoc?.experience || ""),
       signature: String(doctorDoc?.Signature || ""),
+      payout_method: String(userDoc.payout_method || "bank_transfer"),
+      bank_name: String(userDoc.bank_name || ""),
+      account_number: String(userDoc.account_number || ""),
+      account_name: String(userDoc.account_name || ""),
+      bank_code: String(userDoc.bank_code || ""),
+      payout_notes: String(userDoc.payout_notes || ""),
     },
     options: {
       countries: sortedCountries,
@@ -218,6 +224,58 @@ export async function POST(request: NextRequest) {
       variables: { user_id: session.id, user_name: session.full_name },
     });
     return NextResponse.json({ status: true, message: "Password updated successfully." });
+  }
+
+  if (action === "save_bank_details") {
+    const payoutMethod = String(body.payout_method || "bank_transfer").trim();
+    const bankName = String(body.bank_name || "").trim();
+    const accountNumber = String(body.account_number || "").trim();
+    const accountName = String(body.account_name || "").trim();
+    const bankCode = String(body.bank_code || "").trim();
+    const payoutNotes = String(body.payout_notes || "").trim();
+
+    if (!bankName || !accountNumber || !accountName) {
+      return NextResponse.json(
+        { status: false, message: "Bank name, account number, and account holder name are required." },
+        { status: 422 }
+      );
+    }
+
+    await User.updateOne(
+      { id: session.id },
+      {
+        $set: {
+          payout_method: payoutMethod,
+          bank_name: bankName,
+          account_number: accountNumber,
+          account_name: accountName,
+          bank_code: bankCode || null,
+          payout_notes: payoutNotes || null,
+          updated_at: new Date(),
+          updated_by: session.id,
+        },
+      }
+    );
+
+    await logActivity({
+      logName: "profile",
+      event: "updated",
+      description: `Updated payout bank account details (${bankName} - ${accountNumber})`,
+      causerId: session.id,
+    });
+
+    return NextResponse.json({
+      status: true,
+      message: "Payout bank account details saved successfully.",
+      bank_details: {
+        payout_method: payoutMethod,
+        bank_name: bankName,
+        account_number: accountNumber,
+        account_name: accountName,
+        bank_code: bankCode,
+        payout_notes: payoutNotes,
+      },
+    });
   }
 
   // Standard full PHP Personal Information update

@@ -217,3 +217,34 @@ export const Currency = createKiviModel(
   },
   []
 );
+
+export const PayoutRequest = createKiviModel(
+  "PayoutRequest",
+  "payout_requests",
+  {
+    "id": { type: Number, default: null },
+    "employee_id": { type: Number, default: null },
+    "user_type": { type: String, default: null },
+    "clinic_id": { type: Number, default: null },
+    "requested_amount": { type: Number, default: null },
+    "currency_symbol": { type: String, default: null },
+    "payout_method": { type: String, default: null },
+    "bank_name": { type: String, default: null },
+    "account_number": { type: String, default: null },
+    "account_name": { type: String, default: null },
+    "bank_code": { type: String, default: null },
+    "notes": { type: String, default: null },
+    "status": { type: String, default: "pending" },
+    "rejection_reason": { type: String, default: null },
+    "processed_by": { type: Number, default: null },
+    "processed_at": { type: Date, default: null },
+    "employee_earning_id": { type: Number, default: null },
+    "created_by": { type: Number, default: null },
+    "updated_by": { type: Number, default: null },
+    "deleted_by": { type: Number, default: null },
+    "created_at": { type: Date, default: null },
+    "updated_at": { type: Date, default: null },
+    "deleted_at": { type: Date, default: null },
+  },
+  [{ fields: { employee_id: 1, user_type: 1, status: 1 } }]
+);

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
+import { CommissionsWorkspace } from "@/components/backend/CommissionsWorkspace";
 
 export const SETTINGS_TABS = [
   { key: "general", label: "General", icon: "ph-gear-six" },
@@ -246,47 +247,7 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
               ]}
             />
           ) : section === "commission" ? (
-            <KiviCrudModule
-              resource="commissions"
-              title="Commissions"
-              subtitle="Configure Doctor, Admin Multi-Vendor & Pharma profit commissions"
-              columns={[
-                { key: "id", label: "ID" },
-                { key: "title", label: "Title" },
-                { key: "type", label: "Role Target", type: "badge" },
-                { key: "commission_type", label: "Calc Type", type: "badge" },
-                { key: "commission_value", label: "Value" },
-                { key: "status", label: "Active", type: "status" },
-              ]}
-              fields={[
-                { name: "title", label: "Commission Title", required: true, col: "col-md-6" },
-                {
-                  name: "type",
-                  label: "Commission Role",
-                  type: "select",
-                  required: true,
-                  col: "col-md-6",
-                  options: [
-                    { value: "doctor_commission", label: "Doctor Commission" },
-                    { value: "admin_fees", label: "Admin Fees (Multi-Vendor)" },
-                    { value: "pharma_commission", label: "Pharma Commission" },
-                  ],
-                },
-                {
-                  name: "commission_type",
-                  label: "Calculation Type",
-                  type: "select",
-                  defaultValue: "percentage",
-                  col: "col-md-6",
-                  options: [
-                    { value: "percentage", label: "Percentage (%)" },
-                    { value: "fixed", label: "Fixed Amount" },
-                  ],
-                },
-                { name: "commission_value", label: "Value", type: "number", required: true, col: "col-md-6" },
-                { name: "status", label: "Active", type: "checkbox", defaultValue: 1 },
-              ]}
-            />
+            <CommissionsWorkspace />
           ) : section === "custom-fields" ? (
             <KiviCrudModule
               resource="customfields"

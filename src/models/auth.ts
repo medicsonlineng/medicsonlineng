@@ -48,6 +48,12 @@ export const User = createKiviModel(
     "otp": { type: Number, default: null },
     "is_google_authentication": { type: Number, default: null },
     "google_authentication_type": { type: String, default: null },
+    "payout_method": { type: String, default: null },
+    "bank_name": { type: String, default: null },
+    "account_number": { type: String, default: null },
+    "account_name": { type: String, default: null },
+    "bank_code": { type: String, default: null },
+    "payout_notes": { type: String, default: null },
   },
   [{"fields":{"email":1}},{"fields":{"user_type":1,"status":1}}]
 );

@@ -2,8 +2,9 @@ import type { AuthSessionUser } from "@/lib/auth";
 import type { TenantScope } from "@/lib/rbac";
 import { syncMediaFromUrl } from "@/lib/media";
 import { dispatchNotification } from "@/lib/notifications";
-import { syncAllInclusiveTaxServices, syncInclusiveTaxForService } from "@/lib/pricing";
+import { recordAppointmentCommissions, syncAllInclusiveTaxServices, syncInclusiveTaxForService } from "@/lib/pricing";
 import {
+  BillingRecord,
   Clinic,
   ClinicServiceMapping,
   ClinicSession,
@@ -18,6 +19,7 @@ import {
   MedicineCategory,
   MedicineForm,
   MedicineHistory,
+  PatientEncounter,
   Receptionist,
   Role,
   ModelHasRole,
@@ -393,6 +395,24 @@ export async function applyPostCreateHooks(opts: {
     return;
   }
 
+  if (resource === "billing-records" && Number(created.payment_status) === 1) {
+    const enc = created.encounter_id
+      ? await PatientEncounter.findOne({ id: Number(created.encounter_id) }).lean<{ appointment_id?: number }>()
+      : null;
+    await recordAppointmentCommissions({
+      appointmentId: Number(created.appointment_id || enc?.appointment_id || 0) || null,
+      billingRecordId: newId,
+      doctorId: Number(created.doctor_id || 0),
+      clinicId: Number(created.clinic_id || 0),
+      finalTotalAmount: Number(created.final_total_amount || created.total_amount || 0),
+      bedCharges: Number(created.bed_charges || 0),
+      exclusiveTaxAmount: Number(created.final_tax_amount || 0),
+      paymentStatus: 1,
+      paymentMethod: String(created.payment_method || "cash"),
+    });
+    return;
+  }
+
   if (isUserType) {
     const roleDoc = await Role.findOne({ name: isUserType }).lean<{ id: number }>();
     if (roleDoc) {
@@ -592,6 +612,27 @@ export async function applyPostUpdateHooks(opts: {
 
   if (resource === "taxes") {
     await syncAllInclusiveTaxServices();
+    return;
+  }
+
+  if (resource === "billing-records") {
+    const updated = await BillingRecord.findOne({ id }).lean<Record<string, unknown>>();
+    if (updated && Number(updated.payment_status) === 1) {
+      const enc = updated.encounter_id
+        ? await PatientEncounter.findOne({ id: Number(updated.encounter_id) }).lean<{ appointment_id?: number }>()
+        : null;
+      await recordAppointmentCommissions({
+        appointmentId: Number(updated.appointment_id || enc?.appointment_id || 0) || null,
+        billingRecordId: id,
+        doctorId: Number(updated.doctor_id || 0),
+        clinicId: Number(updated.clinic_id || 0),
+        finalTotalAmount: Number(updated.final_total_amount || updated.total_amount || 0),
+        bedCharges: Number(updated.bed_charges || 0),
+        exclusiveTaxAmount: Number(updated.final_tax_amount || 0),
+        paymentStatus: 1,
+        paymentMethod: String(updated.payment_method || "cash"),
+      });
+    }
     return;
   }
 
