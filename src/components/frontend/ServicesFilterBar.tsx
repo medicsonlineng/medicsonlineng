@@ -58,6 +58,8 @@ export function ServicesFilterBar({
           label: detail.label || [detail.city, detail.state].filter(Boolean).join(", ") || "",
           source: detail.source,
         });
+      } else {
+        setGeoInfo({ active: false, label: "", source: "" });
       }
     };
     window.addEventListener(USER_GEO_EVENT, onGeoUpdate);

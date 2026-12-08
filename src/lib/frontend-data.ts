@@ -717,7 +717,7 @@ export const getHomeLandingData = cache(async () => {
       getSettingsMap(),
       getPrimaryCurrency(),
       getEnabledPaymentMethods(true),
-      getEnrichedCategories(12),
+      getEnrichedCategories(),
       getEnrichedServices({ limit: 120 }),
       getEnrichedClinics({ limit: 80 }),
       getEnrichedDoctors({ limit: 12 }),

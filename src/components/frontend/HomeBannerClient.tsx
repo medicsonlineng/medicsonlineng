@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import type { EnrichedClinic, EnrichedService } from "@/lib/frontend-data";
 import { sortClinicsByDistance } from "@/lib/location";
 import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
+import { readUserGeoClient, USER_GEO_EVENT, type UserGeoLocation } from "@/lib/geo-cookie";
 import { useApp } from "@/components/providers/AppProvider";
 import { getGatewayDisplayLabel, getGatewayIconUrl } from "@/lib/payment-gateways";
 
@@ -73,9 +74,27 @@ export function HomeBannerClient({
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [userAddressLabel, setUserAddressLabel] = useState("");
   const [locatingNearest, setLocatingNearest] = useState(false);
+  const touchStartXRef = useRef<number | null>(null);
 
   useEffect(() => {
     setMounted(true);
+    const existing = readUserGeoClient();
+    if (existing) {
+      setUserCoords({ lat: existing.lat, lng: existing.lng });
+      if (existing.label) setUserAddressLabel(existing.label);
+    }
+    const onGeoUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<UserGeoLocation | null>).detail;
+      if (detail) {
+        setUserCoords({ lat: detail.lat, lng: detail.lng });
+        if (detail.label) setUserAddressLabel(detail.label);
+      } else {
+        setUserCoords(null);
+        setUserAddressLabel("");
+      }
+    };
+    window.addEventListener(USER_GEO_EVENT, onGeoUpdate);
+    return () => window.removeEventListener(USER_GEO_EVENT, onGeoUpdate);
   }, []);
 
   const slides =
@@ -85,7 +104,7 @@ export function HomeBannerClient({
 
   useEffect(() => {
     if (slides.length <= 1) return;
-    const t = setInterval(() => setSlideIdx((i) => (i + 1) % slides.length), 6000);
+    const t = setInterval(() => setSlideIdx((i) => (i + 1) % slides.length), 5000);
     return () => clearInterval(t);
   }, [slides.length]);
 
@@ -316,7 +335,21 @@ export function HomeBannerClient({
 
   return (
     <>
-      <div className="banner-section-wrapper position-relative">
+      <div
+        className="banner-section-wrapper position-relative"
+        onTouchStart={(e) => {
+          touchStartXRef.current = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(e) => {
+          if (touchStartXRef.current === null || slides.length <= 1) return;
+          const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+          const dx = endX - touchStartXRef.current;
+          touchStartXRef.current = null;
+          if (Math.abs(dx) > 40) {
+            setSlideIdx((i) => (dx < 0 ? (i + 1) % slides.length : (i - 1 + slides.length) % slides.length));
+          }
+        }}
+      >
         <div className="main-banner slick-slider position-relative">
           <div className="slick-item position-relative overflow-hidden">
             <img
@@ -330,26 +363,33 @@ export function HomeBannerClient({
           </div>
 
           {slides.length > 1 && (
-            <ul className="slick-dots d-flex justify-content-center list-unstyled m-0 w-100" style={{ zIndex: 4 }}>
-              {slides.map((s, i) => (
-                <li key={s.id} className={i === slideIdx ? "slick-active" : ""}>
-                  <button
-                    type="button"
-                    onClick={() => setSlideIdx(i)}
-                    aria-label={`Slide ${i + 1}`}
-                  />
-                </li>
-              ))}
-            </ul>
+            <>
+              <button
+                type="button"
+                className="slick-prev slick-arrow hero-slider-arrow"
+                aria-label="Previous slide"
+                onClick={() => setSlideIdx((i) => (i - 1 + slides.length) % slides.length)}
+              >
+                <i className="ph ph-caret-left" />
+              </button>
+              <button
+                type="button"
+                className="slick-next slick-arrow hero-slider-arrow"
+                aria-label="Next slide"
+                onClick={() => setSlideIdx((i) => (i + 1) % slides.length)}
+              >
+                <i className="ph ph-caret-right" />
+              </button>
+            </>
           )}
         </div>
 
         <div className="banner-content">
           <div className="container">
             <div className="row">
-              <div className="col-lg-7 col-xl-6">
+              <div className="col-lg-8">
                 <div className="banner-content-wrapper">
-                  <h2 className="banner-content-title mb-4">
+                  <h2 className="banner-content-title mb-4 mb-md-5">
                     {String(section1.title || "Your Health, Our Priority - Book An Appointment Today!")}
                   </h2>
 

@@ -6,6 +6,8 @@ import { getPrimaryCurrency } from "@/lib/settings";
 import { connectDB } from "@/lib/db";
 import { DoctorRating, DoctorSession, User } from "@/models";
 import { Breadcrumb, ClinicCard, ServiceCard } from "@/components/frontend/Cards";
+import { getRequestUserGeo } from "@/lib/server-geo";
+import { sortClinicsByDistance, sortServicesByDistance } from "@/lib/location";
 
 export const dynamic = "force-dynamic";
 
@@ -21,13 +23,17 @@ export default async function DoctorDetailsPage({
   if (!doctor) notFound();
 
   await connectDB();
-  const [clinics, services, currency, sessions, ratingsRaw] = await Promise.all([
+  const [rawClinics, rawServices, currency, sessions, ratingsRaw, userGeo] = await Promise.all([
     doctor.clinic_ids.length ? getEnrichedClinics({ ids: doctor.clinic_ids }) : Promise.resolve([]),
     getEnrichedServices({ doctorId: doctor.doctor_id }),
     getPrimaryCurrency(),
     DoctorSession.find({ doctor_id: doctor.doctor_id, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     DoctorRating.find({ doctor_id: doctor.doctor_id }).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
+    getRequestUserGeo(),
   ]);
+
+  const clinics = userGeo ? sortClinicsByDistance(rawClinics, userGeo.lat, userGeo.lng) : rawClinics;
+  const services = userGeo ? sortServicesByDistance(rawServices, userGeo.lat, userGeo.lng) : rawServices;
 
   const rUserIds = ratingsRaw.map((r) => Number(r.user_id)).filter(Boolean);
   const rUsers = await User.find({ id: { $in: rUserIds } }).lean<Array<Record<string, unknown>>>();

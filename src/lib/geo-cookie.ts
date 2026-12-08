@@ -58,8 +58,15 @@ export function decodeUserGeoCookie(raw?: string | null): UserGeoLocation | null
     const decoded = raw.startsWith("{") ? raw : decodeURIComponent(raw);
     const parsed = JSON.parse(decoded) as Partial<UserGeoLocation>;
     if (!isValidCoordPair(parsed.lat, parsed.lng)) return null;
-    const src: UserGeoSource =
-      parsed.source && parsed.source in SOURCE_PRIORITY ? parsed.source : "browser";
+    // Only trust real-time device/browser geolocation or explicit manual picks (never ISP edge/IP guesses)
+    if (
+      parsed.source !== "gps" &&
+      parsed.source !== "browser" &&
+      parsed.source !== "manual"
+    ) {
+      return null;
+    }
+    const src: UserGeoSource = parsed.source;
     return {
       lat: Number(parsed.lat),
       lng: Number(parsed.lng),
@@ -155,3 +162,4 @@ export function clearUserGeoClient(): void {
     // ignore
   }
 }
+

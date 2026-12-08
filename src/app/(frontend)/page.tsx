@@ -2,7 +2,8 @@ import React from "react";
 import Link from "next/link";
 import { getHomeLandingData } from "@/lib/frontend-data";
 import { HomeBannerClient } from "@/components/frontend/HomeBannerClient";
-import { CategoryCard, ClinicCard, DoctorCard, ServiceCard } from "@/components/frontend/Cards";
+import { CategoryCarouselClient } from "@/components/frontend/CategoryCarouselClient";
+import { ClinicCard, DoctorCard, ServiceCard } from "@/components/frontend/Cards";
 import { FaqAccordionClient } from "@/components/frontend/FaqAccordionClient";
 import { TestimonialCarouselClient } from "@/components/frontend/TestimonialCarouselClient";
 import { getRequestUserGeo } from "@/lib/server-geo";
@@ -75,7 +76,12 @@ export default async function HomePage() {
     ? sortClinicsByDistance(clinics, userGeo!.lat, userGeo!.lng)
     : clinics;
 
-  const featuredCategories = pickByIds(categories, s2.category_id, 5);
+  const initialPickedCategories = pickByIds(categories, s2.category_id, categories.length);
+  const pickedCatIds = new Set(initialPickedCategories.map((c) => c.id));
+  const featuredCategories = [
+    ...initialPickedCategories,
+    ...categories.filter((c) => c.featured === 1 && !pickedCatIds.has(c.id)),
+  ];
   const featuredServices = hasUserGeo
     ? localizedServices.slice(0, 8)
     : pickByIds(services, s3.service_id, 8);
@@ -123,13 +129,7 @@ export default async function HomePage() {
                   </Link>
                 </div>
               </div>
-              <div className="row row-cols-2 row-cols-md-3 row-cols-lg-5 g-3 g-md-4">
-                {featuredCategories.map((cat) => (
-                  <div key={cat.id} className="col">
-                    <CategoryCard category={cat} />
-                  </div>
-                ))}
-              </div>
+              <CategoryCarouselClient categories={featuredCategories} />
             </div>
           </div>
         </div>

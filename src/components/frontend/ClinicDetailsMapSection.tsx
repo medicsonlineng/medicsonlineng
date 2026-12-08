@@ -4,6 +4,7 @@ import React, { useState, useMemo } from "react";
 import { toast } from "sonner";
 import { LocationPickerMap, buildLocationQuery, type GeocodeSuggestion } from "@/components/common/LocationPickerMap";
 import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
+import { persistUserGeoClient } from "@/lib/geo-cookie";
 import { calculateDistanceKm, inferClinicCoordinates } from "@/lib/location";
 
 export function ClinicDetailsMapSection({
@@ -115,6 +116,15 @@ export function ClinicDetailsMapSection({
     const lg = Number(item.longitude);
     if (!Number.isFinite(lt) || !Number.isFinite(lg)) return;
     const label = item.formatted_address || item.display_name;
+    persistUserGeoClient({
+      lat: lt,
+      lng: lg,
+      label,
+      city: item.city_name || "",
+      state: item.state_name || "",
+      source: "manual",
+      ts: Date.now(),
+    });
     setUserLat(lt);
     setUserLng(lg);
     setUserAddress(label);
