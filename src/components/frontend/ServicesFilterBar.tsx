@@ -35,6 +35,7 @@ export function ServicesFilterBar({
   const [clinicId, setClinicId] = useState(initialClinicId);
   const [consultType, setConsultType] = useState(initialType);
   const [locating, setLocating] = useState(false);
+  const [revealLocationBadge, setRevealLocationBadge] = useState(false);
   const [geoInfo, setGeoInfo] = useState({
     active: hasUserGeo,
     label: userLocationLabel,
@@ -60,6 +61,7 @@ export function ServicesFilterBar({
         });
       } else {
         setGeoInfo({ active: false, label: "", source: "" });
+        setRevealLocationBadge(false);
       }
     };
     window.addEventListener(USER_GEO_EVENT, onGeoUpdate);
@@ -140,6 +142,7 @@ export function ServicesFilterBar({
         [loc.city_name, loc.state_name].filter(Boolean).join(", ") ||
         `${loc.latitude.toFixed(4)}, ${loc.longitude.toFixed(4)}`;
       setGeoInfo({ active: true, label, source: loc.source });
+      setRevealLocationBadge(true);
       toast.success(`Showing services near ${label}`);
       router.refresh();
     } finally {
@@ -226,7 +229,7 @@ export function ServicesFilterBar({
             </Link>
           </div>
           <div className="d-flex flex-wrap align-items-center gap-2">
-            {geoInfo.active && (
+            {revealLocationBadge && geoInfo.active && (
               <span className="badge rounded-pill bg-primary-subtle text-primary font-size-12 px-3 py-2 d-inline-flex align-items-center gap-1">
                 <i className="ph ph-map-pin-line" />
                 {geoInfo.label

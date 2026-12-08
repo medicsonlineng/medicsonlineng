@@ -143,17 +143,7 @@ export default async function HomePage() {
               <div className="section-title d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 mb-4">
                 <div className="title-info">
                   <span className="sub-title">{String(s3.title || "Services")}</span>
-                  <div className="d-flex flex-wrap align-items-center gap-2">
-                    <h5 className="m-0 title">{String(s3.subtitle || "Our Popular Service")}</h5>
-                    {hasUserGeo && (
-                      <span className="badge rounded-pill bg-primary-subtle text-primary font-size-12 d-inline-flex align-items-center gap-1">
-                        <i className="ph ph-map-pin-line" />
-                        {userGeo?.label
-                          ? `Nearest to ${userGeo.label}`
-                          : "Nearby hospitals first"}
-                      </span>
-                    )}
-                  </div>
+                  <h5 className="m-0 title">{String(s3.subtitle || "Our Popular Service")}</h5>
                 </div>
                 <div>
                   <Link href="/services" className="btn btn-secondary">

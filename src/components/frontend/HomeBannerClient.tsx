@@ -73,6 +73,7 @@ export function HomeBannerClient({
   const [bookingBusy, setBookingBusy] = useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [userAddressLabel, setUserAddressLabel] = useState("");
+  const [showLocationLabel, setShowLocationLabel] = useState(false);
   const [locatingNearest, setLocatingNearest] = useState(false);
   const touchStartXRef = useRef<number | null>(null);
 
@@ -91,6 +92,7 @@ export function HomeBannerClient({
       } else {
         setUserCoords(null);
         setUserAddressLabel("");
+        setShowLocationLabel(false);
       }
     };
     window.addEventListener(USER_GEO_EVENT, onGeoUpdate);
@@ -139,6 +141,7 @@ export function HomeBannerClient({
       const coords = { lat: loc.latitude, lng: loc.longitude };
       setUserCoords(coords);
       setUserAddressLabel(addrLabel);
+      setShowLocationLabel(true);
 
       let sorted = sortClinicsByDistance(baseMatchingClinics, coords.lat, coords.lng);
       if (sorted.length === 0 && clinics.length > 0) {
@@ -596,7 +599,7 @@ export function HomeBannerClient({
                     </div>
                   </div>
                 </div>
-                {userAddressLabel && (
+                {showLocationLabel && userAddressLabel && (
                   <div className="mt-2 pt-2 border-top d-flex align-items-center gap-2 font-size-13 text-muted">
                     <i className="ph-fill ph-map-pin text-primary" />
                     <span>

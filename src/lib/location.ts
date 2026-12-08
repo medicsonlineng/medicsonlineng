@@ -23,18 +23,23 @@ export const NIGERIA_CLINIC_COORDS_PRESET: Array<{
   latitude: string;
   longitude: string;
 }> = [
-  { cityMatch: /lagoon|ikoyi|falomo/i, latitude: "6.4474", longitude: "3.4378" },
-  { cityMatch: /reddington|victoria island|\bvi\b/i, latitude: "6.4281", longitude: "3.4219" },
+  { cityMatch: /new bodija|bodija/i, latitude: "7.4312", longitude: "3.9114" },
+  { cityMatch: /ring road|mko abiola|challenge/i, latitude: "7.3675", longitude: "3.8732" },
+  { cityMatch: /jericho/i, latitude: "7.3918", longitude: "3.8694" },
+  { cityMatch: /akobo/i, latitude: "7.4258", longitude: "3.9498" },
+  { cityMatch: /agodi/i, latitude: "7.4028", longitude: "3.9165" },
+  { cityMatch: /oluyole/i, latitude: "7.3585", longitude: "3.8540" },
+  { cityMatch: /ibadan|oyo/i, latitude: "7.3775", longitude: "3.9470" },
+  { cityMatch: /ikoyi|falomo/i, latitude: "6.4474", longitude: "3.4378" },
+  { cityMatch: /victoria island|\bvi\b/i, latitude: "6.4281", longitude: "3.4219" },
   { cityMatch: /lekki|chevron|ajah/i, latitude: "6.4698", longitude: "3.5852" },
-  { cityMatch: /eko|ikeja/i, latitude: "6.5965", longitude: "3.3489" },
+  { cityMatch: /ikeja/i, latitude: "6.5965", longitude: "3.3489" },
   { cityMatch: /surulere/i, latitude: "6.5059", longitude: "3.3568" },
   { cityMatch: /yaba/i, latitude: "6.5095", longitude: "3.3711" },
   { cityMatch: /lagos/i, latitude: "6.5244", longitude: "3.3792" },
-  { cityMatch: /nizamiye|life camp/i, latitude: "9.0765", longitude: "7.3986" },
-  { cityMatch: /cedarcrest|garki|apo/i, latitude: "8.9830", longitude: "7.4760" },
-  { cityMatch: /maitama|wuse|abuja|fct/i, latitude: "9.0765", longitude: "7.3986" },
-  { cityMatch: /pamo|port harcourt|rivers/i, latitude: "4.8156", longitude: "7.0498" },
-  { cityMatch: /ibadan|oyo/i, latitude: "7.3775", longitude: "3.9470" },
+  { cityMatch: /life camp|maitama|wuse|abuja|fct/i, latitude: "9.0765", longitude: "7.3986" },
+  { cityMatch: /garki|apo/i, latitude: "8.9830", longitude: "7.4760" },
+  { cityMatch: /port harcourt|rivers/i, latitude: "4.8156", longitude: "7.0498" },
   { cityMatch: /kano/i, latitude: "12.0022", longitude: "8.5920" },
   { cityMatch: /enugu/i, latitude: "6.4584", longitude: "7.5464" },
   { cityMatch: /kaduna/i, latitude: "10.5105", longitude: "7.4165" },
@@ -103,6 +108,57 @@ export function sortClinicsByDistance<
   });
 }
 
+function shuffleInPlace<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+/**
+ * Interleave and shuffle services across distinct nearby hospitals within reasonable distance bands
+ * so users immediately discover services from multiple nearby hospitals rather than all items
+ * from only the single closest hospital. Runs on the server during SSR.
+ */
+function interleaveByHospitalShuffled<
+  C extends { id: number },
+  T extends { clinics?: C[]; nearest_distance_km?: number | null }
+>(bucket: T[]): T[] {
+  if (bucket.length <= 1) return bucket;
+
+  const byClinic = new Map<number, T[]>();
+  for (const svc of bucket) {
+    const primaryClinicId = svc.clinics?.[0]?.id ?? -1;
+    const list = byClinic.get(primaryClinicId);
+    if (list) {
+      list.push(svc);
+    } else {
+      byClinic.set(primaryClinicId, [svc]);
+    }
+  }
+
+  const clinicQueues = shuffleInPlace(
+    Array.from(byClinic.values()).map((svcs) => shuffleInPlace(svcs))
+  );
+
+  const interleaved: T[] = [];
+  let round = 0;
+  let remaining = true;
+  while (remaining) {
+    remaining = false;
+    for (const queue of clinicQueues) {
+      if (round < queue.length) {
+        interleaved.push(queue[round]);
+        if (round + 1 < queue.length) remaining = true;
+      }
+    }
+    round += 1;
+  }
+  return interleaved;
+}
+
 export function sortServicesByDistance<
   C extends {
     id: number;
@@ -159,9 +215,51 @@ export function sortServicesByDistance<
     };
   });
 
-  return withDistances.sort((a, b) => {
-    const da = typeof a.nearest_distance_km === "number" ? a.nearest_distance_km : Number.MAX_SAFE_INTEGER;
-    const db = typeof b.nearest_distance_km === "number" ? b.nearest_distance_km : Number.MAX_SAFE_INTEGER;
-    return da - db;
-  });
+  const numericDistances = withDistances
+    .map((s) => s.nearest_distance_km)
+    .filter((d): d is number => typeof d === "number");
+  if (numericDistances.length === 0) {
+    return withDistances;
+  }
+
+  const minDist = Math.min(...numericDistances);
+  // Reasonable local metro radius: all hospitals within ~15km of user (or minDist + 12km if further out)
+  const coreRadiusKm = Math.max(15, minDist + 12);
+  const extendedMetroKm = Math.max(35, minDist + 28);
+  const regionalKm = Math.max(80, minDist + 65);
+
+  const coreLocal: T[] = [];
+  const extendedMetro: T[] = [];
+  const regional: T[] = [];
+  const distant: T[] = [];
+  const unknown: T[] = [];
+
+  for (const svc of withDistances) {
+    const d = svc.nearest_distance_km;
+    if (typeof d !== "number") {
+      unknown.push(svc);
+    } else if (d <= coreRadiusKm) {
+      coreLocal.push(svc);
+    } else if (d <= extendedMetroKm) {
+      extendedMetro.push(svc);
+    } else if (d <= regionalKm) {
+      regional.push(svc);
+    } else {
+      distant.push(svc);
+    }
+  }
+
+  distant.sort(
+    (a, b) =>
+      (a.nearest_distance_km ?? Number.MAX_SAFE_INTEGER) -
+      (b.nearest_distance_km ?? Number.MAX_SAFE_INTEGER)
+  );
+
+  return [
+    ...interleaveByHospitalShuffled(coreLocal),
+    ...interleaveByHospitalShuffled(extendedMetro),
+    ...interleaveByHospitalShuffled(regional),
+    ...distant,
+    ...unknown,
+  ];
 }
