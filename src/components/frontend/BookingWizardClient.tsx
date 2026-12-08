@@ -420,18 +420,67 @@ export function BookingWizardClient({
                     );
                   })}
                 </div>
-                {selectedClinic && (
-                  <div className="mt-3">
-                    <LocationPickerMap
-                      readOnly
-                      height={190}
-                      address={selectedClinic.address || ""}
-                      cityName={selectedClinic.city_name || ""}
-                      stateName={selectedClinic.state_name || ""}
-                      countryName={selectedClinic.country_name || "Nigeria"}
-                      latitude={selectedClinic.latitude}
-                      longitude={selectedClinic.longitude}
-                    />
+                {(selectedClinic || userCoords) && (
+                  <div className="row g-3 mt-2">
+                    {selectedClinic && (
+                      <div className={userCoords ? "col-lg-6" : "col-12"}>
+                        <div className="bg-body rounded-3 border p-2 h-100">
+                          <div className="d-flex align-items-center justify-content-between px-1 pb-2">
+                            <span className="badge bg-primary d-inline-flex align-items-center gap-1">
+                              <i className="ph-fill ph-hospital" />
+                              Hospital Exact Location
+                            </span>
+                            {userCoords &&
+                              selectedClinic.latitude &&
+                              selectedClinic.longitude && (
+                                <a
+                                  href={`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
+                                    `${userCoords.lat},${userCoords.lng}`
+                                  )}&destination=${encodeURIComponent(
+                                    `${selectedClinic.latitude},${selectedClinic.longitude}`
+                                  )}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="small text-primary text-decoration-none fw-medium"
+                                >
+                                  Route <i className="ph ph-arrow-square-out align-middle" />
+                                </a>
+                              )}
+                          </div>
+                          <LocationPickerMap
+                            readOnly
+                            height={190}
+                            address={selectedClinic.address || ""}
+                            cityName={selectedClinic.city_name || ""}
+                            stateName={selectedClinic.state_name || ""}
+                            countryName={selectedClinic.country_name || "Nigeria"}
+                            latitude={selectedClinic.latitude}
+                            longitude={selectedClinic.longitude}
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {userCoords && (
+                      <div className={selectedClinic ? "col-lg-6" : "col-12"}>
+                        <div className="bg-body rounded-3 border p-2 h-100">
+                          <div className="d-flex align-items-center justify-content-between px-1 pb-2">
+                            <span className="badge bg-success d-inline-flex align-items-center gap-1">
+                              <i className="ph-fill ph-crosshair" />
+                              My Exact Location
+                            </span>
+                            <span className="small text-muted">GPS Lock</span>
+                          </div>
+                          <LocationPickerMap
+                            readOnly
+                            height={190}
+                            address={userAddressLabel || `${userCoords.lat.toFixed(5)}, ${userCoords.lng.toFixed(5)}`}
+                            latitude={userCoords.lat}
+                            longitude={userCoords.lng}
+                            countryName="Nigeria"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -474,20 +523,6 @@ export function BookingWizardClient({
                     );
                   })}
                 </div>
-                {selectedClinic && (
-                  <div className="mt-3">
-                    <LocationPickerMap
-                      readOnly
-                      height={190}
-                      address={selectedClinic.address || ""}
-                      cityName={selectedClinic.city_name || ""}
-                      stateName={selectedClinic.state_name || ""}
-                      countryName={selectedClinic.country_name || "Nigeria"}
-                      latitude={selectedClinic.latitude}
-                      longitude={selectedClinic.longitude}
-                    />
-                  </div>
-                )}
               </div>
             )}
 
@@ -604,20 +639,6 @@ export function BookingWizardClient({
                     </div>
                   )}
                 </div>
-                {selectedClinic && (
-                  <div className="mt-3">
-                    <LocationPickerMap
-                      readOnly
-                      height={190}
-                      address={selectedClinic.address || ""}
-                      cityName={selectedClinic.city_name || ""}
-                      stateName={selectedClinic.state_name || ""}
-                      countryName={selectedClinic.country_name || "Nigeria"}
-                      latitude={selectedClinic.latitude}
-                      longitude={selectedClinic.longitude}
-                    />
-                  </div>
-                )}
               </div>
             )}
 
@@ -671,20 +692,6 @@ export function BookingWizardClient({
                     )
                   )}
                 </div>
-                {selectedClinic && (
-                  <div className="mt-3">
-                    <LocationPickerMap
-                      readOnly
-                      height={190}
-                      address={selectedClinic.address || ""}
-                      cityName={selectedClinic.city_name || ""}
-                      stateName={selectedClinic.state_name || ""}
-                      countryName={selectedClinic.country_name || "Nigeria"}
-                      latitude={selectedClinic.latitude}
-                      longitude={selectedClinic.longitude}
-                    />
-                  </div>
-                )}
               </div>
             )}
 

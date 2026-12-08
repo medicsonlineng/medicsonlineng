@@ -64,6 +64,7 @@ export function resolveGoogleEmbedMapUrl(opts: {
   stateName?: string;
   countryName?: string;
   zoom?: number;
+  preferExactCoords?: boolean;
 }): { embedUrl: string; externalUrl: string; queryLabel: string } {
   const raw = extractIframeSrc(String(opts.address || ""));
   const parsedLat = Number(opts.latitude);
@@ -93,9 +94,11 @@ export function resolveGoogleEmbedMapUrl(opts: {
     ? `${parsedLat},${parsedLng}`
     : regionParts.join(", ") || "Lagos, Nigeria";
 
-  const zoom = opts.zoom || (hasText || hasCoords ? 15 : regionParts.length > 0 ? 12 : 11);
-  const embedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(fullQuery)}&t=&z=${zoom}&ie=UTF8&iwloc=&output=embed`;
-  const externalQuery = hasCoords && !hasText ? `${parsedLat},${parsedLng}` : fullQuery;
+  const useExactCoords = Boolean(opts.preferExactCoords && hasCoords);
+  const mapQuery = useExactCoords ? `${parsedLat},${parsedLng}` : fullQuery;
+  const zoom = opts.zoom || (useExactCoords ? 16 : hasText || hasCoords ? 15 : regionParts.length > 0 ? 12 : 11);
+  const embedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(mapQuery)}&t=&z=${zoom}&ie=UTF8&iwloc=near&output=embed`;
+  const externalQuery = hasCoords ? `${parsedLat},${parsedLng}` : fullQuery;
   const externalUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(externalQuery)}`;
 
   return {
@@ -151,6 +154,7 @@ export function LocationPickerMap({
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
   const [resolvedCaption, setResolvedCaption] = useState<string>("");
+  const [preferGpsCoordsPin, setPreferGpsCoordsPin] = useState<boolean>(false);
   const [approxCandidate, setApproxCandidate] = useState<{
     loc: ResolvedClientLocation;
     resolvedAddr: string;
@@ -166,6 +170,7 @@ export function LocationPickerMap({
     if (address !== lastTypedRef.current) {
       lastTypedRef.current = address;
       setDebouncedAddress(address);
+      setPreferGpsCoordsPin(false);
     }
   }, [address]);
 
@@ -226,6 +231,7 @@ export function LocationPickerMap({
   const handleAddressInput = (nextVal: string) => {
     const cleanPasted = nextVal.includes("<iframe") ? extractIframeSrc(nextVal) : nextVal;
     lastTypedRef.current = cleanPasted;
+    setPreferGpsCoordsPin(false);
     onChangeLocation?.({ address: cleanPasted });
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
@@ -274,6 +280,7 @@ export function LocationPickerMap({
     setSuggestions([]);
     lastTypedRef.current = resolvedAddr;
     setDebouncedAddress(resolvedAddr);
+    setPreferGpsCoordsPin(true);
     setResolvedCaption(
       [loc.city_name, loc.state_name, loc.country_name].filter(Boolean).join(", ") || resolvedAddr
     );
@@ -329,9 +336,10 @@ export function LocationPickerMap({
         cityName,
         stateName,
         countryName,
-        zoom: readOnly ? 14 : undefined,
+        zoom: readOnly || preferGpsCoordsPin ? 16 : undefined,
+        preferExactCoords: readOnly || preferGpsCoordsPin,
       }),
-    [readOnly, address, debouncedAddress, latitude, longitude, cityName, stateName, countryName]
+    [readOnly, preferGpsCoordsPin, address, debouncedAddress, latitude, longitude, cityName, stateName, countryName]
   );
 
   if (readOnly) {

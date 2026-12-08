@@ -505,36 +505,17 @@ export function ClinicsExplorerClient({
   hasGeo: boolean;
 }) {
   const router = useRouter();
+  const mapSectionRef = useRef<HTMLDivElement>(null);
   const [showMap, setShowMap] = useState(true);
-  const [mapFocus, setMapFocus] = useState<"user" | number>(clinics[0]?.id || "user");
+  const [selectedClinicId, setSelectedClinicId] = useState<number | null>(clinics[0]?.id ?? null);
 
   useEffect(() => {
-    if (clinics[0]?.id) {
-      setMapFocus(clinics[0].id);
-    } else if (hasGeo) {
-      setMapFocus("user");
-    }
-  }, [clinics, hasGeo]);
+    setSelectedClinicId((prev) =>
+      prev && clinics.some((c) => c.id === prev) ? prev : clinics[0]?.id ?? null
+    );
+  }, [clinics]);
 
-  const focusedClinic =
-    typeof mapFocus === "number" ? clinics.find((c) => c.id === mapFocus) || clinics[0] : undefined;
-
-  const mapAddress =
-    mapFocus === "user" && hasGeo
-      ? userAddress || `${userLat},${userLng}`
-      : focusedClinic
-      ? focusedClinic.address || [focusedClinic.name, focusedClinic.city_name, focusedClinic.state_name].filter(Boolean).join(", ")
-      : userAddress || "Lagos, Nigeria";
-
-  const mapLat =
-    mapFocus === "user" && hasGeo
-      ? userLat
-      : focusedClinic?.latitude;
-
-  const mapLng =
-    mapFocus === "user" && hasGeo
-      ? userLng
-      : focusedClinic?.longitude;
+  const focusedClinic = clinics.find((c) => c.id === selectedClinicId) || clinics[0];
 
   const expandRadius = (nextRadius: string) => {
     if (!userLat || !userLng) return;
@@ -546,100 +527,51 @@ export function ClinicsExplorerClient({
     router.push(`/clinics?${qs.toString()}`);
   };
 
+  const routeUrl =
+    hasGeo &&
+    userLat !== undefined &&
+    userLng !== undefined &&
+    focusedClinic?.latitude &&
+    focusedClinic?.longitude
+      ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
+          `${userLat},${userLng}`
+        )}&destination=${encodeURIComponent(`${focusedClinic.latitude},${focusedClinic.longitude}`)}`
+      : null;
+
   return (
     <div>
-      {/* Functional Interactive Map Explorer */}
-      {(clinics.length > 0 || hasGeo) && (
-        <div className="section-bg rounded p-3 mb-4">
-          <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-            <div className="d-flex align-items-center gap-2 flex-wrap">
-              <h6 className="fw-semibold mb-0 d-flex align-items-center gap-1">
-                <i className="ph ph-map-trifold text-primary" />
-                Live Clinics Location Map
-              </h6>
-              <div className="d-flex flex-wrap gap-1">
-                {hasGeo && (
-                  <button
-                    type="button"
-                    onClick={() => setMapFocus("user")}
-                    className={`btn btn-sm py-0 px-2 ${
-                      mapFocus === "user" ? "btn-secondary" : "btn-outline-secondary"
-                    }`}
-                  >
-                    <i className="ph ph-crosshair me-1" />
-                    My Location
-                  </button>
-                )}
-                {clinics.slice(0, 6).map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      setMapFocus(c.id);
-                      setShowMap(true);
-                    }}
-                    className={`btn btn-sm py-0 px-2 ${
-                      mapFocus === c.id ? "btn-primary" : "btn-outline-primary"
-                    }`}
-                  >
-                    {c.name.split(" ")[0]}
-                    {typeof c.distance_km === "number" ? ` (${c.distance_km.toFixed(1)} km)` : ""}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowMap((v) => !v)}
-              className="btn btn-sm btn-primary-subtle py-0 px-2"
-            >
-              {showMap ? "Hide Map" : "Show Map"}
-            </button>
-          </div>
-
-          {showMap && (
-            <LocationPickerMap
-              readOnly
-              height={290}
-              address={mapAddress}
-              latitude={mapLat}
-              longitude={mapLng}
-              cityName={mapFocus === "user" ? "" : focusedClinic?.city_name || ""}
-              stateName={mapFocus === "user" ? "" : focusedClinic?.state_name || ""}
-              countryName={mapFocus === "user" ? "Nigeria" : focusedClinic?.country_name || "Nigeria"}
-            />
-          )}
-        </div>
-      )}
-
+      {/* 1. List of Hospitals First — Always Immediately Visible */}
       {clinics.length > 0 ? (
         <div className="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
-          {clinics.map((c) => (
-            <div key={c.id} className="col d-flex flex-column gap-2">
-              <div className="flex-grow-1 position-relative">
-                <ClinicCard clinic={c} />
+          {clinics.map((c) => {
+            const isPinned = focusedClinic?.id === c.id;
+            return (
+              <div key={c.id} className="col d-flex flex-column gap-2">
+                <div className="flex-grow-1 position-relative">
+                  <ClinicCard clinic={c} />
+                </div>
+                <div className="d-flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedClinicId(c.id);
+                      setShowMap(true);
+                      mapSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }}
+                    className={`btn btn-sm flex-grow-1 ${
+                      isPinned ? "btn-primary" : "btn-outline-primary"
+                    }`}
+                  >
+                    <i className="ph ph-map-pin-line me-1" />
+                    {isPinned ? "Viewing on Map" : "Show on Map"}
+                  </button>
+                  <Link href={`/clinic-details/${c.id}`} className="btn btn-sm btn-primary-subtle">
+                    Details
+                  </Link>
+                </div>
               </div>
-              <div className="d-flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMapFocus(c.id);
-                    setShowMap(true);
-                    window.scrollTo({ top: 180, behavior: "smooth" });
-                  }}
-                  className={`btn btn-sm flex-grow-1 ${
-                    mapFocus === c.id ? "btn-primary" : "btn-outline-primary"
-                  }`}
-                >
-                  <i className="ph ph-map-pin-line me-1" />
-                  {mapFocus === c.id ? "Pinned on Map Above" : "Show on Map"}
-                </button>
-                <Link href={`/clinic-details/${c.id}`} className="btn btn-sm btn-primary-subtle">
-                  Details
-                </Link>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <div className="section-bg rounded text-center py-5 px-3">
@@ -669,6 +601,95 @@ export function ClinicsExplorerClient({
               </button>
             </div>
           ) : null}
+        </div>
+      )}
+
+      {/* 2. Clean Location Map Section Below List (Distinct Hospital Exact Pin & User Exact Pin) */}
+      {(focusedClinic || hasGeo) && (
+        <div id="clinics-map-section" ref={mapSectionRef} className="section-bg rounded p-3 p-md-4 mt-5">
+          <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <h6 className="fw-semibold mb-0 d-flex align-items-center gap-2">
+              <i className="ph ph-map-trifold text-primary" />
+              Exact Location Map
+            </h6>
+            <div className="d-flex align-items-center gap-2">
+              {routeUrl && (
+                <a
+                  href={routeUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-sm btn-outline-primary py-0 px-2"
+                >
+                  <i className="ph ph-path me-1" />
+                  Route From My Location
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowMap((v) => !v)}
+                className="btn btn-sm btn-primary-subtle py-0 px-2"
+              >
+                {showMap ? "Hide Map" : "Show Map"}
+              </button>
+            </div>
+          </div>
+
+          {showMap && (
+            <div className="row g-3">
+              {focusedClinic && (
+                <div className={hasGeo ? "col-lg-6" : "col-12"}>
+                  <div className="bg-body rounded-3 border p-2 h-100">
+                    <div className="d-flex align-items-center justify-content-between gap-2 px-1 pb-2">
+                      <span className="badge bg-primary d-inline-flex align-items-center gap-1">
+                        <i className="ph-fill ph-hospital" />
+                        Hospital Exact Location
+                      </span>
+                      {typeof focusedClinic.distance_km === "number" && (
+                        <span className="small fw-semibold text-primary">
+                          {focusedClinic.distance_km.toFixed(1)} km from you
+                        </span>
+                      )}
+                    </div>
+                    <LocationPickerMap
+                      readOnly
+                      height={270}
+                      address={
+                        focusedClinic.address ||
+                        [focusedClinic.city_name, focusedClinic.state_name].filter(Boolean).join(", ")
+                      }
+                      latitude={focusedClinic.latitude}
+                      longitude={focusedClinic.longitude}
+                      cityName={focusedClinic.city_name || ""}
+                      stateName={focusedClinic.state_name || ""}
+                      countryName={focusedClinic.country_name || "Nigeria"}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {hasGeo && userLat !== undefined && userLng !== undefined && (
+                <div className={focusedClinic ? "col-lg-6" : "col-12"}>
+                  <div className="bg-body rounded-3 border p-2 h-100">
+                    <div className="d-flex align-items-center justify-content-between gap-2 px-1 pb-2">
+                      <span className="badge bg-success d-inline-flex align-items-center gap-1">
+                        <i className="ph-fill ph-crosshair" />
+                        My Exact Location
+                      </span>
+                      <span className="small text-muted">GPS / Pinned Point</span>
+                    </div>
+                    <LocationPickerMap
+                      readOnly
+                      height={270}
+                      address={userAddress || `${userLat.toFixed(5)}, ${userLng.toFixed(5)}`}
+                      latitude={userLat}
+                      longitude={userLng}
+                      countryName="Nigeria"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
