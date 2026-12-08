@@ -2,7 +2,7 @@ import React from "react";
 import { getHeaderFooterLayoutData } from "@/lib/frontend-data";
 import { FrontendHeader } from "@/components/frontend/FrontendHeader";
 import { FrontendFooter } from "@/components/frontend/FrontendFooter";
-import { AutoLocationSync } from "@/components/common/AutoLocationSync";
+import { SilentLocationSync } from "@/components/frontend/SilentLocationSync";
 
 export default async function FrontendLayout({
   children,
@@ -14,8 +14,8 @@ export default async function FrontendLayout({
   return (
     <>
       <link rel="stylesheet" href="/modules/frontend/style.css" />
-      <AutoLocationSync />
       <FrontendHeader headerConfig={layoutData.headerConfig} />
+      <SilentLocationSync />
       <main>{children}</main>
       <FrontendFooter
         footerConfig={layoutData.footerConfig}

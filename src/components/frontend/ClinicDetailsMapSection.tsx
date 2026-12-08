@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from "react";
 import { toast } from "sonner";
 import { LocationPickerMap, buildLocationQuery, type GeocodeSuggestion } from "@/components/common/LocationPickerMap";
-import { resolveCurrentClientLocation, saveUserLocationCookie } from "@/lib/client-geolocation";
+import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
 import { calculateDistanceKm, inferClinicCoordinates } from "@/lib/location";
 
 export function ClinicDetailsMapSection({
@@ -115,7 +115,6 @@ export function ClinicDetailsMapSection({
     const lg = Number(item.longitude);
     if (!Number.isFinite(lt) || !Number.isFinite(lg)) return;
     const label = item.formatted_address || item.display_name;
-    saveUserLocationCookie({ lat: lt, lng: lg, label, source: "manual" });
     setUserLat(lt);
     setUserLng(lg);
     setUserAddress(label);

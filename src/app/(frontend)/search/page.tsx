@@ -1,9 +1,8 @@
 import React from "react";
 import { getEnrichedClinics, getEnrichedDoctors, getEnrichedServices } from "@/lib/frontend-data";
 import { getPrimaryCurrency } from "@/lib/settings";
+import { getRequestUserGeo } from "@/lib/server-geo";
 import { Breadcrumb, ClinicCard, DoctorCard, ServiceCard } from "@/components/frontend/Cards";
-import { getServerUserLocation } from "@/lib/server-location";
-import { sortClinicsByDistance, sortServicesByDistance } from "@/lib/location";
 
 export const dynamic = "force-dynamic";
 
@@ -14,21 +13,24 @@ export default async function SearchPage({
 }) {
   const sp = await searchParams;
   const q = (sp.query || "").trim();
+  const userGeo = await getRequestUserGeo();
 
-  const [rawServices, rawClinics, doctors, currency, userLoc] = await Promise.all([
-    getEnrichedServices({ search: q, limit: 40 }),
-    getEnrichedClinics({ search: q, limit: 30 }),
+  const [services, clinics, doctors, currency] = await Promise.all([
+    getEnrichedServices({
+      search: q,
+      limit: 12,
+      userLat: userGeo?.lat,
+      userLng: userGeo?.lng,
+    }),
+    getEnrichedClinics({
+      search: q,
+      limit: 9,
+      lat: userGeo?.lat,
+      lng: userGeo?.lng,
+    }),
     getEnrichedDoctors({ search: q, limit: 8 }),
     getPrimaryCurrency(),
-    getServerUserLocation(),
   ]);
-
-  const services = userLoc
-    ? sortServicesByDistance(rawServices, userLoc.lat, userLoc.lng).slice(0, 12)
-    : rawServices.slice(0, 12);
-  const clinics = userLoc
-    ? sortClinicsByDistance(rawClinics, userLoc.lat, userLoc.lng).slice(0, 9)
-    : rawClinics.slice(0, 9);
 
   const total = services.length + clinics.length + doctors.length;
 

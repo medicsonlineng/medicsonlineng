@@ -72,18 +72,6 @@ export function ServiceCard({
   const primaryClinic = !hideClinicInfo ? service.clinics?.[0] : undefined;
   const extraClinicsCount =
     !hideClinicInfo && (service.clinics?.length || 0) > 1 ? service.clinics!.length - 1 : 0;
-  const displayDistanceKm =
-    !hideClinicInfo && typeof primaryClinic?.distance_km === "number"
-      ? primaryClinic.distance_km
-      : !hideClinicInfo && typeof service.nearest_distance_km === "number"
-      ? service.nearest_distance_km
-      : undefined;
-  const distanceLabel =
-    typeof displayDistanceKm === "number"
-      ? displayDistanceKm < 1
-        ? `${Math.max(100, Math.round(displayDistanceKm * 1000))} m`
-        : `${displayDistanceKm.toFixed(1)} km`
-      : "";
   const clinicLocation = primaryClinic
     ? [primaryClinic.city_name, primaryClinic.state_name].filter(Boolean).join(", ")
     : "";
@@ -161,20 +149,20 @@ export function ServiceCard({
                 {primaryClinic.name}
               </span>
             </div>
-            {(distanceLabel || extraClinicsCount > 0) && (
-              <span className="d-inline-flex align-items-center gap-1 flex-shrink-0">
-                {distanceLabel && (
-                  <span className="badge rounded-pill bg-primary-subtle text-primary font-size-11">
-                    {distanceLabel}
-                  </span>
-                )}
-                {extraClinicsCount > 0 && (
-                  <span className="badge rounded-pill bg-primary-subtle text-primary font-size-11">
-                    +{extraClinicsCount}
-                  </span>
-                )}
-              </span>
-            )}
+            <div className="d-flex align-items-center gap-1 flex-shrink-0">
+              {typeof primaryClinic.distance_km === "number" && (
+                <span className="badge rounded-pill bg-primary-subtle text-primary font-size-11 flex-shrink-0">
+                  {primaryClinic.distance_km < 1
+                    ? `${Math.round(primaryClinic.distance_km * 1000)} m`
+                    : `${primaryClinic.distance_km.toFixed(1)} km`}
+                </span>
+              )}
+              {extraClinicsCount > 0 && (
+                <span className="badge rounded-pill bg-primary-subtle text-primary font-size-11 flex-shrink-0">
+                  +{extraClinicsCount}
+                </span>
+              )}
+            </div>
           </div>
           {clinicLocation && (
             <div className="service-clinic-loc-row mt-1">

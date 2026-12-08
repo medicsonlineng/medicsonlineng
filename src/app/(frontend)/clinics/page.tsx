@@ -1,5 +1,6 @@
 import React from "react";
 import { getEnrichedClinics, getLocationFilterOptions } from "@/lib/frontend-data";
+import { getRequestUserGeo } from "@/lib/server-geo";
 import { Breadcrumb } from "@/components/frontend/Cards";
 import { ClinicsFilterBar, ClinicsExplorerClient } from "@/components/frontend/ClinicsFilterBar";
 
@@ -19,20 +20,24 @@ export default async function ClinicsPage({
   }>;
 }) {
   const sp = await searchParams;
-  const lat = sp.lat !== undefined && sp.lat !== "" ? Number(sp.lat) : undefined;
-  const lng = sp.lng !== undefined && sp.lng !== "" ? Number(sp.lng) : undefined;
-  const radiusKm = sp.radius !== undefined && sp.radius !== "" ? Number(sp.radius) : undefined;
+  const explicitLat = sp.lat !== undefined && sp.lat !== "" ? Number(sp.lat) : undefined;
+  const explicitLng = sp.lng !== undefined && sp.lng !== "" ? Number(sp.lng) : undefined;
+  const hasExplicitGeo = Number.isFinite(explicitLat) && Number.isFinite(explicitLng);
+  const silentGeo = !hasExplicitGeo ? await getRequestUserGeo(sp) : null;
+  const effectiveLat = hasExplicitGeo ? explicitLat : silentGeo?.lat;
+  const effectiveLng = hasExplicitGeo ? explicitLng : silentGeo?.lng;
+  const radiusKm =
+    hasExplicitGeo && sp.radius !== undefined && sp.radius !== "" ? Number(sp.radius) : undefined;
   const cityId = sp.city_id ? Number(sp.city_id) : undefined;
   const stateId = sp.state_id ? Number(sp.state_id) : undefined;
-  const hasGeo = Number.isFinite(lat) && Number.isFinite(lng);
 
   const [clinics, locOpts] = await Promise.all([
     getEnrichedClinics({
       search: sp.search,
       cityId,
       stateId,
-      lat: hasGeo ? lat : undefined,
-      lng: hasGeo ? lng : undefined,
+      lat: effectiveLat,
+      lng: effectiveLng,
       radiusKm: Number.isFinite(radiusKm) && radiusKm && radiusKm > 0 ? radiusKm : undefined,
     }),
     getLocationFilterOptions(),
@@ -57,11 +62,11 @@ export default async function ClinicsPage({
 
           <ClinicsExplorerClient
             clinics={clinics}
-            userLat={hasGeo ? lat : undefined}
-            userLng={hasGeo ? lng : undefined}
-            userAddress={sp.loc || ""}
+            userLat={effectiveLat}
+            userLng={effectiveLng}
+            userAddress={sp.loc || silentGeo?.label || ""}
             radiusKm={Number.isFinite(radiusKm) && radiusKm ? radiusKm : undefined}
-            hasGeo={hasGeo}
+            hasGeo={hasExplicitGeo}
           />
         </div>
       </section>

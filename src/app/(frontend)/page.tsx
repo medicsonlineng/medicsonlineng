@@ -5,9 +5,8 @@ import { HomeBannerClient } from "@/components/frontend/HomeBannerClient";
 import { CategoryCard, ClinicCard, DoctorCard, ServiceCard } from "@/components/frontend/Cards";
 import { FaqAccordionClient } from "@/components/frontend/FaqAccordionClient";
 import { TestimonialCarouselClient } from "@/components/frontend/TestimonialCarouselClient";
-import { getServerUserLocation } from "@/lib/server-location";
+import { getRequestUserGeo } from "@/lib/server-geo";
 import { sortClinicsByDistance, sortServicesByDistance } from "@/lib/location";
-import { LocationSortButton } from "@/components/common/AutoLocationSync";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +18,7 @@ function formatShortDate(dateInput?: string): string {
 }
 
 export default async function HomePage() {
-  const [data, userLoc] = await Promise.all([getHomeLandingData(), getServerUserLocation()]);
+  const [data, userGeo] = await Promise.all([getHomeLandingData(), getRequestUserGeo()]);
   const {
     sectionData,
     settings,
@@ -68,19 +67,21 @@ export default async function HomePage() {
     return items.slice(0, limit);
   };
 
-  const s3PreferredIds = Array.isArray(s3.service_id) ? s3.service_id.map(Number).filter(Boolean) : [];
-  const locationSortedServices = userLoc
-    ? sortServicesByDistance(services, userLoc.lat, userLoc.lng, s3PreferredIds)
+  const hasUserGeo = Boolean(userGeo && Number.isFinite(userGeo.lat) && Number.isFinite(userGeo.lng));
+  const localizedServices = hasUserGeo
+    ? sortServicesByDistance(services, userGeo!.lat, userGeo!.lng)
     : services;
-  const locationSortedClinics = userLoc
-    ? sortClinicsByDistance(clinics, userLoc.lat, userLoc.lng)
+  const localizedClinics = hasUserGeo
+    ? sortClinicsByDistance(clinics, userGeo!.lat, userGeo!.lng)
     : clinics;
 
   const featuredCategories = pickByIds(categories, s2.category_id, 5);
-  const featuredServices = userLoc
-    ? locationSortedServices.slice(0, 8)
-    : pickByIds(locationSortedServices, s3.service_id, 8);
-  const featuredClinics = pickByIds(locationSortedClinics, s5.clinic_id, 6);
+  const featuredServices = hasUserGeo
+    ? localizedServices.slice(0, 8)
+    : pickByIds(services, s3.service_id, 8);
+  const featuredClinics = hasUserGeo
+    ? localizedClinics.slice(0, 6)
+    : pickByIds(clinics, s5.clinic_id, 6);
   const featuredDoctors = pickByIds(doctors, s6.doctor_id, 4);
   const featuredBlogs = pickByIds(blogs, s9.blog_id, 3);
 
@@ -95,12 +96,12 @@ export default async function HomePage() {
     <div>
       {/* Section 1: Main Banner + Sliders + Quick Booking (Exact banner.blade.php) */}
       {Number(s1.section_1 ?? 1) === 1 && (
-        <div id="banner-section" className="banner-section">
+          <div id="banner-section" className="banner-section">
           <HomeBannerClient
             sliders={sliders}
             section1={s1}
-            services={locationSortedServices}
-            clinics={locationSortedClinics}
+            services={localizedServices}
+            clinics={localizedClinics}
             paymentMethods={paymentMethods}
           />
         </div>
@@ -142,8 +143,17 @@ export default async function HomePage() {
               <div className="section-title d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 mb-4">
                 <div className="title-info">
                   <span className="sub-title">{String(s3.title || "Services")}</span>
-                  <h5 className="m-0 title">{String(s3.subtitle || "Our Popular Service")}</h5>
-                  <LocationSortButton currentLabel={userLoc?.label} hasLocation={Boolean(userLoc)} />
+                  <div className="d-flex flex-wrap align-items-center gap-2">
+                    <h5 className="m-0 title">{String(s3.subtitle || "Our Popular Service")}</h5>
+                    {hasUserGeo && (
+                      <span className="badge rounded-pill bg-primary-subtle text-primary font-size-12 d-inline-flex align-items-center gap-1">
+                        <i className="ph ph-map-pin-line" />
+                        {userGeo?.label
+                          ? `Nearest to ${userGeo.label}`
+                          : "Nearby hospitals first"}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div>
                   <Link href="/services" className="btn btn-secondary">

@@ -2,7 +2,7 @@ import { cache } from "react";
 import { connectDB } from "@/lib/db";
 import { getMediaMap } from "@/lib/media";
 import { calculateInclusiveTax, getActiveInclusiveServiceTaxes } from "@/lib/pricing";
-import { sortClinicsByDistance } from "@/lib/location";
+import { sortClinicsByDistance, sortServicesByDistance } from "@/lib/location";
 import { getFrontendSettingsMap, getSettingsMap, getEnabledPaymentMethods, getPrimaryCurrency } from "@/lib/settings";
 import {
   ClinicsCategory,
@@ -43,6 +43,7 @@ export interface ServiceClinicSummary {
   name: string;
   city_name: string;
   state_name: string;
+  address?: string;
   latitude?: string;
   longitude?: string;
   distance_km?: number;
@@ -70,7 +71,7 @@ export interface EnrichedService {
   clinic_ids: number[];
   doctor_ids: number[];
   clinics: ServiceClinicSummary[];
-  nearest_distance_km?: number;
+  nearest_distance_km?: number | null;
 }
 
 export interface EnrichedClinic {
@@ -174,8 +175,18 @@ export const getEnrichedServices = cache(async (opts?: {
   search?: string;
   ids?: number[];
   limit?: number;
+  userLat?: number;
+  userLng?: number;
 }): Promise<EnrichedService[]> => {
-  const key = opts?.search ? null : `services:${JSON.stringify(opts || {})}`;
+  const key = opts?.search
+    ? null
+    : `services:${JSON.stringify({
+        categoryId: opts?.categoryId,
+        clinicId: opts?.clinicId,
+        doctorId: opts?.doctorId,
+        type: opts?.type,
+        ids: opts?.ids,
+      })}`;
   const run = async (): Promise<EnrichedService[]> => {
   await connectDB();
   const filter: Record<string, unknown> = { status: 1, deleted_at: null };
@@ -207,9 +218,7 @@ export const getEnrichedServices = cache(async (opts?: {
     filter.id = { $in: allowedIds };
   }
 
-  let q = ClinicsService.find(filter).sort({ id: 1 });
-  if (opts?.limit) q = q.limit(opts.limit);
-  const services = await q.lean<Array<Record<string, unknown>>>();
+  const services = await ClinicsService.find(filter).sort({ id: 1 }).lean<Array<Record<string, unknown>>>();
   if (services.length === 0) return [];
   const ids = services.map((s) => Number(s.id));
   const catIds = Array.from(new Set(services.map((s) => Number(s.category_id)).filter(Boolean)));
@@ -247,8 +256,8 @@ export const getEnrichedServices = cache(async (opts?: {
       status: 1,
       deleted_at: null,
     })
-      .select("id name city state latitude longitude")
-      .lean<Array<{ id: number; name?: string; city?: number; state?: number; latitude?: string; longitude?: string }>>();
+      .select("id name address city state latitude longitude")
+      .lean<Array<{ id: number; name?: string; address?: string; city?: number; state?: number; latitude?: string; longitude?: string }>>();
     const cIds = Array.from(new Set(clinicRows.map((c) => Number(c.city)).filter(Boolean)));
     const sIds = Array.from(new Set(clinicRows.map((c) => Number(c.state)).filter(Boolean)));
     const [cityRows, stateRows] = await Promise.all([
@@ -272,6 +281,7 @@ export const getEnrichedServices = cache(async (opts?: {
         name: String(c.name || ""),
         city_name: cityMap.get(Number(c.city)) || "",
         state_name: stateMap.get(Number(c.state)) || "",
+        address: String(c.address || ""),
         latitude: String(c.latitude || ""),
         longitude: String(c.longitude || ""),
       });
@@ -336,7 +346,14 @@ export const getEnrichedServices = cache(async (opts?: {
     };
   });
   };
-  return key ? cachedCatalog(key, 20_000, run) : run();
+  const base = await (key ? cachedCatalog(key, 20_000, run) : run());
+  const hasGeo =
+    opts?.userLat !== undefined &&
+    opts?.userLng !== undefined &&
+    Number.isFinite(opts.userLat) &&
+    Number.isFinite(opts.userLng);
+  const ordered = hasGeo ? sortServicesByDistance(base, opts!.userLat, opts!.userLng) : base;
+  return opts?.limit ? ordered.slice(0, opts.limit) : ordered;
 });
 
 export const getLocationFilterOptions = cache(async (): Promise<{

@@ -103,32 +103,22 @@ export function sortClinicsByDistance<
   });
 }
 
-export interface SortableServiceClinic {
-  id: number;
-  name: string;
-  city_name: string;
-  state_name: string;
-  latitude?: string;
-  longitude?: string;
-  distance_km?: number;
-}
-
-/**
- * Computes distance to each linked clinic for every service, puts each service's closest
- * clinic first, and sorts services so those offered at nearby hospitals appear first.
- */
 export function sortServicesByDistance<
-  T extends {
+  C extends {
     id: number;
-    clinics?: SortableServiceClinic[];
-    nearest_distance_km?: number;
+    name: string;
+    city_name?: string;
+    state_name?: string;
+    address?: string | null;
+    latitude?: string | number | null;
+    longitude?: string | number | null;
+    distance_km?: number;
+  },
+  T extends {
+    clinics?: C[];
+    nearest_distance_km?: number | null;
   }
->(
-  services: T[],
-  userLat?: number,
-  userLng?: number,
-  preferredIdsOrder?: number[]
-): T[] {
+>(services: T[], userLat?: number, userLng?: number): T[] {
   if (
     userLat === undefined ||
     userLng === undefined ||
@@ -138,19 +128,18 @@ export function sortServicesByDistance<
     return services;
   }
 
-  const orderRank = preferredIdsOrder?.length
-    ? new Map(preferredIdsOrder.map((id, idx) => [id, idx]))
-    : null;
-
-  const enriched = services.map((svc, origIdx) => {
-    const rawClinics = svc.clinics || [];
-    const clinicsWithDist = rawClinics
+  const withDistances = services.map((service) => {
+    const clinicsList = Array.isArray(service.clinics) ? service.clinics : [];
+    const sortedClinics = clinicsList
       .map((clinic) => {
         const resolved = inferClinicCoordinates(clinic);
-        const distance_km = resolved
-          ? calculateDistanceKm(userLat, userLng, resolved.lat, resolved.lng)
-          : undefined;
-        return { ...clinic, distance_km };
+        if (!resolved) {
+          return { ...clinic, distance_km: undefined };
+        }
+        return {
+          ...clinic,
+          distance_km: calculateDistanceKm(userLat, userLng, resolved.lat, resolved.lng),
+        };
       })
       .sort((a, b) => {
         const da = a.distance_km ?? Number.MAX_SAFE_INTEGER;
@@ -158,33 +147,21 @@ export function sortServicesByDistance<
         return da - db;
       });
 
-    const nearest_distance_km = clinicsWithDist.find(
-      (c) => typeof c.distance_km === "number"
-    )?.distance_km;
+    const nearest =
+      typeof sortedClinics[0]?.distance_km === "number"
+        ? sortedClinics[0].distance_km
+        : null;
 
     return {
-      svc: {
-        ...svc,
-        clinics: clinicsWithDist,
-        nearest_distance_km,
-      },
-      origIdx,
+      ...service,
+      clinics: sortedClinics,
+      nearest_distance_km: nearest,
     };
   });
 
-  enriched.sort((a, b) => {
-    const da = a.svc.nearest_distance_km ?? Number.MAX_SAFE_INTEGER;
-    const db = b.svc.nearest_distance_km ?? Number.MAX_SAFE_INTEGER;
-    if (Math.abs(da - db) > 0.05) {
-      return da - db;
-    }
-    if (orderRank) {
-      const ra = orderRank.get(a.svc.id) ?? Number.MAX_SAFE_INTEGER;
-      const rb = orderRank.get(b.svc.id) ?? Number.MAX_SAFE_INTEGER;
-      if (ra !== rb) return ra - rb;
-    }
-    return a.origIdx - b.origIdx;
+  return withDistances.sort((a, b) => {
+    const da = typeof a.nearest_distance_km === "number" ? a.nearest_distance_km : Number.MAX_SAFE_INTEGER;
+    const db = typeof b.nearest_distance_km === "number" ? b.nearest_distance_km : Number.MAX_SAFE_INTEGER;
+    return da - db;
   });
-
-  return enriched.map((e) => e.svc);
 }
