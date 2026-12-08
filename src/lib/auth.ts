@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { cache } from "react";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
@@ -137,19 +138,80 @@ export async function createSanctumApiToken(userId: number, name = "MedicsOnline
   return `${tokenId}|${plain}`;
 }
 
-export async function hydrateAuthUser(userId: number): Promise<AuthSessionUser | null> {
+const HYDRATED_USER_TTL_MS = 15_000;
+const ROLE_PERM_TTL_MS = 60_000;
+
+const hydratedUserCache = new Map<number, { user: AuthSessionUser; expiresAt: number }>();
+let rolesCache: { list: Array<{ id: number; name: string }>; expiresAt: number } | null = null;
+let permissionsCache: { idToName: Map<number, string>; allNames: string[]; expiresAt: number } | null = null;
+
+export function clearAuthCache(userId?: number): void {
+  if (userId) {
+    hydratedUserCache.delete(Number(userId));
+  } else {
+    hydratedUserCache.clear();
+    rolesCache = null;
+    permissionsCache = null;
+  }
+}
+
+async function getRolesCached(): Promise<Array<{ id: number; name: string }>> {
+  const now = Date.now();
+  if (rolesCache && rolesCache.expiresAt > now) return rolesCache.list;
+  const list = await Role.find({}).select("id name").lean<Array<{ id: number; name: string }>>();
+  rolesCache = { list, expiresAt: now + ROLE_PERM_TTL_MS };
+  return list;
+}
+
+async function getPermissionsCached(): Promise<{ idToName: Map<number, string>; allNames: string[] }> {
+  const now = Date.now();
+  if (permissionsCache && permissionsCache.expiresAt > now) return permissionsCache;
+  const rows = await Permission.find({}).select("id name").lean<Array<{ id: number; name: string }>>();
+  const idToName = new Map(rows.map((p) => [Number(p.id), p.name]));
+  const allNames = rows.map((p) => p.name);
+  permissionsCache = { idToName, allNames, expiresAt: now + ROLE_PERM_TTL_MS };
+  return permissionsCache;
+}
+
+export async function hydrateAuthUser(userId: number, forceRefresh = false): Promise<AuthSessionUser | null> {
+  const now = Date.now();
+  if (!forceRefresh) {
+    const hit = hydratedUserCache.get(userId);
+    if (hit && hit.expiresAt > now) {
+      return hit.user;
+    }
+  }
+
   await connectDB();
-  const user = await User.findOne({ id: userId, deleted_at: null }).lean<Record<string, unknown>>();
+  const [user, modelRoles, directPerms, media, allRoles, permsDirectory] = await Promise.all([
+    User.findOne({ id: userId, deleted_at: null })
+      .select("id first_name last_name email mobile gender date_of_birth address user_type status is_banned profile_image avatar email_verified_at")
+      .lean<Record<string, unknown>>(),
+    ModelHasRole.find({ model_id: userId }).select("role_id").lean<Array<{ role_id: number }>>(),
+    ModelHasPermission.find({ model_id: userId }).select("permission_id").lean<Array<{ permission_id: number }>>(),
+    Media.findOne({
+      model_id: userId,
+      model_type: { $in: ["User", "App\\Models\\User", "App\\Models\\UserProfile"] },
+      collection_name: "profile_image",
+    })
+      .select("url")
+      .sort({ id: -1 })
+      .lean<{ url?: string }>(),
+    getRolesCached(),
+    getPermissionsCached(),
+  ]);
   if (!user) return null;
 
-  const modelRoles = await ModelHasRole.find({ model_id: userId }).lean<Array<{ role_id: number }>>();
   const roleIds = modelRoles.map((r) => Number(r.role_id));
+  const roleById = new Map(allRoles.map((r) => [Number(r.id), r]));
+  const roleByName = new Map(allRoles.map((r) => [r.name, r]));
 
   let roleDocs: Array<{ id: number; name: string }> = [];
   if (roleIds.length > 0) {
-    roleDocs = await Role.find({ id: { $in: roleIds } }).lean<Array<{ id: number; name: string }>>();
+    roleDocs = roleIds.map((rid) => roleById.get(rid)).filter((r): r is { id: number; name: string } => Boolean(r));
   } else if (user.user_type) {
-    roleDocs = await Role.find({ name: String(user.user_type) }).lean<Array<{ id: number; name: string }>>();
+    const fallbackRole = roleByName.get(String(user.user_type));
+    if (fallbackRole) roleDocs = [fallbackRole];
   }
 
   const roles = roleDocs.map((r) => r.name);
@@ -157,40 +219,28 @@ export async function hydrateAuthUser(userId: number): Promise<AuthSessionUser |
     roles.push(String(user.user_type));
   }
 
-  const permIdSet = new Set<number>();
-  const resolvedRoleIds = roleDocs.map((r) => Number(r.id));
-  if (resolvedRoleIds.length > 0) {
-    const rps = await RoleHasPermission.find({
-      role_id: { $in: resolvedRoleIds },
-    }).lean<Array<{ permission_id: number }>>();
-    for (const rp of rps) permIdSet.add(Number(rp.permission_id));
-  }
-  const directPerms = await ModelHasPermission.find({
-    model_id: userId,
-  }).lean<Array<{ permission_id: number }>>();
-  for (const dp of directPerms) permIdSet.add(Number(dp.permission_id));
-
   let permissions: string[] = [];
   if (roles.includes("admin")) {
-    const allPerms = await Permission.find({}).lean<Array<{ name: string }>>();
-    permissions = allPerms.map((p) => p.name);
-  } else if (permIdSet.size > 0) {
-    const perms = await Permission.find({
-      id: { $in: Array.from(permIdSet) },
-    }).lean<Array<{ name: string }>>();
-    permissions = perms.map((p) => p.name);
+    permissions = permsDirectory.allNames;
+  } else {
+    const permIdSet = new Set<number>();
+    const resolvedRoleIds = roleDocs.map((r) => Number(r.id));
+    if (resolvedRoleIds.length > 0) {
+      const rps = await RoleHasPermission.find({
+        role_id: { $in: resolvedRoleIds },
+      })
+        .select("permission_id")
+        .lean<Array<{ permission_id: number }>>();
+      for (const rp of rps) permIdSet.add(Number(rp.permission_id));
+    }
+    for (const dp of directPerms) permIdSet.add(Number(dp.permission_id));
+    permissions = Array.from(permIdSet)
+      .map((pid) => permsDirectory.idToName.get(pid))
+      .filter((n): n is string => Boolean(n));
   }
 
   // Resolve profile image prioritizing latest Media entry, then user.profile_image, then user.avatar
   let profileImage = "/img/avatar/avatar.webp";
-  const media = await Media.findOne({
-    model_id: userId,
-    model_type: /User$/i,
-    collection_name: "profile_image",
-  })
-    .sort({ id: -1 })
-    .lean<{ custom_properties?: unknown; file_name?: string; url?: string }>();
-
   const isDummyLegacy = (raw: unknown) =>
     !raw || /^\/?img\/avatar\/(male|female)\.webp$/i.test(String(raw).trim());
 
@@ -205,7 +255,7 @@ export async function hydrateAuthUser(userId: number): Promise<AuthSessionUser |
   const first = String(user.first_name || "");
   const last = String(user.last_name || "");
 
-  return {
+  const hydrated: AuthSessionUser = {
     id: Number(user.id),
     first_name: first,
     last_name: last,
@@ -223,9 +273,11 @@ export async function hydrateAuthUser(userId: number): Promise<AuthSessionUser |
     permissions,
     email_verified_at: user.email_verified_at ? String(user.email_verified_at) : null,
   };
+  hydratedUserCache.set(userId, { user: hydrated, expiresAt: now + HYDRATED_USER_TTL_MS });
+  return hydrated;
 }
 
-export async function getSessionUser(): Promise<AuthSessionUser | null> {
+export const getSessionUser = cache(async (): Promise<AuthSessionUser | null> => {
   try {
     // 1. Check Bearer token for API calls first
     const hdrs = await headers();
@@ -270,7 +322,7 @@ export async function getSessionUser(): Promise<AuthSessionUser | null> {
   } catch {
     return null;
   }
-}
+});
 
 export function getRoleDashboardPath(roles: string[], userType?: string): string {
   const roleSet = new Set([...roles, ...(userType ? [userType] : [])]);

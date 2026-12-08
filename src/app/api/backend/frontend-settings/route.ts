@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { clearSettingsCache } from "@/lib/settings";
+import { clearFrontendDataCache } from "@/lib/frontend-data";
 import {
   Blog,
   Clinic,
@@ -134,6 +135,7 @@ export async function POST(request: NextRequest) {
   }
 
   clearSettingsCache();
+  clearFrontendDataCache();
   try {
     revalidatePath("/");
     revalidatePath("/categories");

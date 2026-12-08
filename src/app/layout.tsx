@@ -42,13 +42,13 @@ export default async function RootLayout({
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem("data-bs-theme");if(t==="dark"||t==="light"){document.documentElement.setAttribute("data-bs-theme",t);}}catch(e){}})();`,
+            __html: `(function(){try{var t=localStorage.getItem("data-bs-theme");if(t==="dark"||t==="light"){document.documentElement.setAttribute("data-bs-theme",t);document.documentElement.classList.toggle("dark",t==="dark");}}catch(e){}})();`,
           }}
         />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,100..900;1,100..900&family=Jaldi:wght@400;700&family=Kalam:wght@300;400;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap"
           rel="stylesheet"
         />
         <link rel="stylesheet" href="/iconly/css/style.css" />

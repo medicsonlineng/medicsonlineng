@@ -562,13 +562,19 @@ export function computeSafeCommissionSplit(params: {
   doctorCommissionBasis?: "net_after_admin" | "gross_service";
   gatewayFeeProtection?: boolean;
   paymentMethod?: string | null;
+  hospitalOverrideMode?: "per_doctor" | "hospital_override" | "salaried_zero";
+  hospitalOverrideComms?: Array<{ commission_type?: string; commission_value?: number }>;
+  doctorPayoutResponsibility?: "platform_escrow" | "hospital_pays_doctor";
 }): {
   adminFee: number;
   doctorCommissionAmt: number;
   vendorShare: number;
+  vendorGrossPool: number;
   platformShare: number;
   gatewayFloor: number;
   remainingAfterAdmin: number;
+  ruleSource: "Hospital Salaried (0%)" | "Hospital Override Plan" | "Doctor Individual Plan";
+  payerRole: "admin" | "vendor";
 } {
   const base = Math.max(0, round2(params.baseServiceRevenue || 0));
   const basis = params.doctorCommissionBasis === "gross_service" ? "gross_service" : "net_after_admin";
@@ -600,16 +606,47 @@ export function computeSafeCommissionSplit(params: {
     ? Math.max(0, round2(base - adminFee))
     : Math.max(0, round2(base - gatewayFloor));
 
+  const overrideMode = params.hospitalOverrideMode || "per_doctor";
+  let effectiveDocComms = params.docComms;
+  let ruleSource: "Hospital Salaried (0%)" | "Hospital Override Plan" | "Doctor Individual Plan" =
+    "Doctor Individual Plan";
+
+  if (useMultiVendor && overrideMode === "salaried_zero") {
+    effectiveDocComms = [];
+    ruleSource = "Hospital Salaried (0%)";
+  } else if (
+    useMultiVendor &&
+    overrideMode === "hospital_override" &&
+    Array.isArray(params.hospitalOverrideComms) &&
+    params.hospitalOverrideComms.length > 0
+  ) {
+    effectiveDocComms = params.hospitalOverrideComms;
+    ruleSource = "Hospital Override Plan";
+  }
+
   const doctorBase = basis === "gross_service" ? base : remainingAfterAdmin;
   let rawDoctorAmt = 0;
-  for (const c of params.docComms) {
+  for (const c of effectiveDocComms) {
     const val = Number(c.commission_value || 0);
     rawDoctorAmt += c.commission_type === "fixed" ? val : (val * doctorBase) / 100;
   }
   const doctorCommissionAmt = Math.min(remainingAfterAdmin, Math.max(0, round2(rawDoctorAmt)));
 
+  const hospitalPaysDoctor =
+    useMultiVendor && params.doctorPayoutResponsibility === "hospital_pays_doctor";
+  const payerRole: "admin" | "vendor" = hospitalPaysDoctor ? "vendor" : "admin";
+
+  // Net hospital revenue after both admin fee & doctor share
   const vendorShare = useMultiVendor
     ? Math.max(0, round2(remainingAfterAdmin - doctorCommissionAmt))
+    : 0;
+
+  // When Hospital Admin is designated to pay Doctor directly, Hospital's settlement pool equals
+  // remainingAfterAdmin (hospital net + doctor share) so neither side double-pays or under-pays.
+  const vendorGrossPool = useMultiVendor
+    ? hospitalPaysDoctor
+      ? remainingAfterAdmin
+      : vendorShare
     : 0;
 
   const platformShare = useMultiVendor
@@ -620,9 +657,12 @@ export function computeSafeCommissionSplit(params: {
     adminFee,
     doctorCommissionAmt,
     vendorShare,
+    vendorGrossPool,
     platformShare,
     gatewayFloor,
     remainingAfterAdmin,
+    ruleSource,
+    payerRole,
   };
 }
 
@@ -727,7 +767,12 @@ export async function recordAppointmentCommissions(opts: {
     resolvedServiceId
       ? ClinicsService.findOne({ id: resolvedServiceId }).lean<{ vendor_id?: number }>()
       : null,
-    Clinic.findOne({ id: opts.clinicId }).lean<{ vendor_id?: number }>(),
+    Clinic.findOne({ id: opts.clinicId }).lean<{
+      vendor_id?: number;
+      doctor_commission_mode?: string;
+      override_commission_id?: number | null;
+      doctor_payout_responsibility?: string;
+    }>(),
     User.findOne({ user_type: { $in: ["admin", "demo_admin"] } })
       .sort({ id: 1 })
       .lean<{ id: number }>(),
@@ -735,16 +780,32 @@ export async function recordAppointmentCommissions(opts: {
     Commission.find({ type: "admin_fees", status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
   ]);
 
+  const overrideCommId = Number(clinic?.override_commission_id || 0);
   const empCommIds = empCommRows.map((e) => Number(e.commission_id));
-  const docCommissions = empCommIds.length
-    ? await Commission.find({ id: { $in: empCommIds }, status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>()
-    : [];
+  const [docCommissions, hospitalOverrideComms] = await Promise.all([
+    empCommIds.length
+      ? Commission.find({ id: { $in: empCommIds }, status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+      : [],
+    overrideCommId
+      ? Commission.find({ id: overrideCommId, status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+      : [],
+  ]);
 
   const resolvedVendorId = Number(svcDoc?.vendor_id || clinic?.vendor_id || 0);
   const vendor = resolvedVendorId
     ? await User.findOne({ id: resolvedVendorId, user_type: "vendor", deleted_at: null }).lean<{ id: number }>()
     : null;
   const adminId = adminUser?.id || 1;
+
+  const overrideModeRaw = String(clinic?.doctor_commission_mode || "per_doctor");
+  const hospitalOverrideMode =
+    overrideModeRaw === "hospital_override" || overrideModeRaw === "salaried_zero"
+      ? overrideModeRaw
+      : "per_doctor";
+  const doctorPayoutResponsibility =
+    String(clinic?.doctor_payout_responsibility || "") === "hospital_pays_doctor"
+      ? "hospital_pays_doctor"
+      : "platform_escrow";
 
   const split = computeSafeCommissionSplit({
     baseServiceRevenue,
@@ -755,7 +816,17 @@ export async function recordAppointmentCommissions(opts: {
     doctorCommissionBasis: basisSetting === "gross_service" ? "gross_service" : "net_after_admin",
     gatewayFeeProtection: gatewaySetting !== "0",
     paymentMethod: resolvedPaymentMethod,
+    hospitalOverrideMode,
+    hospitalOverrideComms: hospitalOverrideComms as Array<{ commission_type?: string; commission_value?: number }>,
+    doctorPayoutResponsibility,
   });
+
+  const effectiveDocRules =
+    split.ruleSource === "Hospital Override Plan"
+      ? hospitalOverrideComms
+      : split.ruleSource === "Hospital Salaried (0%)"
+      ? []
+      : docCommissions;
 
   if (opts.doctorId && split.doctorCommissionAmt > 0) {
     await createWithAutoId(CommissionEarning, "commission_earnings", {
@@ -764,7 +835,13 @@ export async function recordAppointmentCommissions(opts: {
       commissionable_type: commissionableType,
       commission_amount: split.doctorCommissionAmt,
       commission_status: status,
-      commissions: JSON.stringify(docCommissions),
+      commissions: JSON.stringify({
+        rules: effectiveDocRules,
+        payer_role: split.payerRole,
+        rule_source: split.ruleSource,
+        clinic_id: opts.clinicId,
+        vendor_id: vendor?.id || null,
+      }),
       user_type: "doctor",
     });
   }
@@ -788,9 +865,18 @@ export async function recordAppointmentCommissions(opts: {
       employee_id: vendor.id,
       commissionable_id: commissionableId,
       commissionable_type: commissionableType,
-      commission_amount: split.vendorShare,
+      commission_amount: split.vendorGrossPool,
       commission_status: status,
-      commissions: JSON.stringify({ note: "Remaining Hospital/Vendor Revenue" }),
+      commissions: JSON.stringify({
+        note:
+          split.payerRole === "vendor"
+            ? "Hospital Gross Pool (Includes Doctor Commission Payable by Hospital)"
+            : "Remaining Hospital/Vendor Net Revenue",
+        hospital_net: split.vendorShare,
+        doctor_commission_included: split.payerRole === "vendor" ? split.doctorCommissionAmt : 0,
+        payer_role: split.payerRole,
+        rule_source: split.ruleSource,
+      }),
       user_type: "vendor",
     });
   } else {

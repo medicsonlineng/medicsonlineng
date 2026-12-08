@@ -86,6 +86,10 @@ export function HomeBannerClient({
     return () => clearInterval(t);
   }, [slides.length]);
 
+  const matchingServices = selectedClinicId
+    ? services.filter((s) => s.clinic_ids.length === 0 || s.clinic_ids.includes(Number(selectedClinicId)))
+    : services;
+
   const baseMatchingClinics = selectedServiceId
     ? clinics.filter((c) => {
         const svc = services.find((s) => String(s.id) === selectedServiceId);
@@ -422,12 +426,21 @@ export function HomeBannerClient({
                           className="form-select bg-body border-0"
                           value={selectedServiceId}
                           onChange={(e) => {
-                            setSelectedServiceId(e.target.value);
-                            setSelectedClinicId("");
+                            const nextServiceId = e.target.value;
+                            setSelectedServiceId(nextServiceId);
+                            setSelectedSlot("");
+                            if (nextServiceId && selectedClinicId) {
+                              const nextSvc = services.find((s) => String(s.id) === nextServiceId);
+                              if (nextSvc && nextSvc.clinic_ids.length > 0 && !nextSvc.clinic_ids.includes(Number(selectedClinicId))) {
+                                setSelectedClinicId("");
+                              }
+                            }
                           }}
                         >
-                          <option value="">Select Service</option>
-                          {services.map((s) => (
+                          <option value="">
+                            {selectedClinicId ? `Select Service (${matchingServices.length} at clinic)` : "Select Service"}
+                          </option>
+                          {matchingServices.map((s) => (
                             <option key={s.id} value={s.id}>{s.name}</option>
                           ))}
                         </select>
@@ -438,10 +451,21 @@ export function HomeBannerClient({
                             aria-label="Select Clinic"
                             className="form-select bg-body border-0"
                             value={selectedClinicId}
-                            onChange={(e) => setSelectedClinicId(e.target.value)}
-                            disabled={!selectedServiceId}
+                            onChange={(e) => {
+                              const nextClinicId = e.target.value;
+                              setSelectedClinicId(nextClinicId);
+                              setSelectedSlot("");
+                              if (nextClinicId && selectedServiceId) {
+                                const currentSvc = services.find((s) => String(s.id) === selectedServiceId);
+                                if (currentSvc && currentSvc.clinic_ids.length > 0 && !currentSvc.clinic_ids.includes(Number(nextClinicId))) {
+                                  setSelectedServiceId("");
+                                }
+                              }
+                            }}
                           >
-                            <option value="">Select Clinic</option>
+                            <option value="">
+                              {selectedServiceId ? `Select Clinic (${matchingClinics.length} offering)` : "Select Clinic"}
+                            </option>
                             {matchingClinics.map((c) => (
                               <option key={c.id} value={c.id}>
                                 {c.name}

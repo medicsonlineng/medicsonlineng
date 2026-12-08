@@ -89,6 +89,7 @@ export async function GET(request: NextRequest) {
   }
 
   const appointments = await Appointment.find(apptFilter)
+    .select("id user_id doctor_id clinic_id service_id status appointment_date appointment_time start_date_time total_amount cancellation_charge_amount created_at")
     .sort({ id: -1 })
     .lean<Array<Record<string, unknown>>>();
 
@@ -234,20 +235,39 @@ export async function GET(request: NextRequest) {
       : effectiveRole === "vendor"
       ? Promise.resolve(scope.pharmaIds.length)
       : Promise.resolve(0),
-    Medicine.find(medFilter).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
-    Supplier.find(supplierFilter).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
-    PatientEncounter.find(encFilter).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
+    Medicine.find(medFilter)
+      .select("id name quntity re_order_level expiry_date")
+      .sort({ id: -1 })
+      .lean<Array<Record<string, unknown>>>(),
+    Supplier.find(supplierFilter)
+      .select("id first_name last_name email contact_number status")
+      .sort({ id: -1 })
+      .lean<Array<Record<string, unknown>>>(),
+    PatientEncounter.find(encFilter)
+      .select("id encounter_date user_id doctor_id prescription_payment_status created_at")
+      .sort({ id: -1 })
+      .lean<Array<Record<string, unknown>>>(),
     PurchasedOrder.countDocuments(orderFilter),
-    CommissionEarning.find(commFilter).lean<Array<Record<string, unknown>>>(),
+    CommissionEarning.find(commFilter)
+      .select("user_type commission_amount")
+      .lean<Array<Record<string, unknown>>>(),
     isPlatformAdminView
-      ? User.find({ user_type: "vendor", deleted_at: null }).sort({ id: -1 }).limit(5).lean<Array<Record<string, unknown>>>()
+      ? User.find({ user_type: "vendor", deleted_at: null })
+          .select("id first_name last_name email")
+          .sort({ id: -1 })
+          .limit(5)
+          .lean<Array<Record<string, unknown>>>()
       : Promise.resolve([]),
-    Clinic.find(clinicFilter).lean<Array<Record<string, unknown>>>(),
+    Clinic.find(clinicFilter).select("id name file_url").lean<Array<Record<string, unknown>>>(),
     apptIds.length
-      ? AppointmentTransaction.find({ appointment_id: { $in: apptIds } }).lean<Array<Record<string, unknown>>>()
+      ? AppointmentTransaction.find({ appointment_id: { $in: apptIds } })
+          .select("appointment_id payment_status total_amount")
+          .lean<Array<Record<string, unknown>>>()
       : Promise.resolve([]),
     apptIds.length
-      ? BillingRecord.find({ appointment_id: { $in: apptIds } }).lean<Array<Record<string, unknown>>>()
+      ? BillingRecord.find({ appointment_id: { $in: apptIds } })
+          .select("appointment_id payment_status final_total_amount bed_charges")
+          .lean<Array<Record<string, unknown>>>()
       : Promise.resolve([]),
   ]);
 
@@ -266,15 +286,23 @@ export async function GET(request: NextRequest) {
   const [rxRows, rxBills] = scopedEncIds.length
     ? await Promise.all([
         EncounterPrescription.find({ encounter_id: { $in: scopedEncIds }, deleted_at: null })
+          .select("encounter_id total_amount")
           .sort({ id: -1 })
           .lean<Array<Record<string, unknown>>>(),
-        EncounterPrescriptionBillingDetail.find({ encounter_id: { $in: scopedEncIds } }).lean<
-          Array<Record<string, unknown>>
-        >(),
+        EncounterPrescriptionBillingDetail.find({ encounter_id: { $in: scopedEncIds } })
+          .select("encounter_id total_amount payment_status")
+          .lean<Array<Record<string, unknown>>>(),
       ])
     : [[], []];
 
-  const totalPrescriptions = Array.from(new Set(rxRows.map((r) => Number(r.encounter_id)))).length;
+  const rxRowsByEncMap = new Map<number, Array<Record<string, unknown>>>();
+  for (const r of rxRows) {
+    const eid = Number(r.encounter_id);
+    const list = rxRowsByEncMap.get(eid) || [];
+    list.push(r);
+    rxRowsByEncMap.set(eid, list);
+  }
+  const totalPrescriptions = rxRowsByEncMap.size;
 
   const txMap = new Map(txs.map((t) => [Number(t.appointment_id), t]));
   const billByApptMap = new Map(paidBillings.map((b) => [Number(b.appointment_id), b]));
@@ -298,8 +326,7 @@ export async function GET(request: NextRequest) {
     const rxBillMap = new Map(rxBills.map((b) => [Number(b.encounter_id), b]));
     for (const enc of scopedEncounters) {
       const eid = Number(enc.id);
-      const hasRx = rxRows.some((r) => Number(r.encounter_id) === eid);
-      if (!hasRx) continue;
+      if (!rxRowsByEncMap.has(eid)) continue;
       const encDate = String(enc.encounter_date || String(enc.created_at || "").slice(0, 10));
       const bill = rxBillMap.get(eid);
       const amt = Number(bill?.total_amount || 0);
@@ -386,7 +413,9 @@ export async function GET(request: NextRequest) {
 
   // Scoped patient age groups
   const patients = distinctApptPatientIds.length
-    ? await User.find({ id: { $in: distinctApptPatientIds } }).lean<Array<Record<string, unknown>>>()
+    ? await User.find({ id: { $in: distinctApptPatientIds } })
+        .select("id first_name last_name date_of_birth")
+        .lean<Array<Record<string, unknown>>>()
     : [];
   const pMap = new Map(patients.map((p) => [Number(p.id), p]));
   let childCount = 0;
@@ -472,7 +501,7 @@ export async function GET(request: NextRequest) {
 
     latestPrescriptions = rxEncs.map((e) => {
       const eid = Number(e.id);
-      const items = rxRows.filter((r) => Number(r.encounter_id) === eid);
+      const items = rxRowsByEncMap.get(eid) || [];
       const bill = rxBillMap.get(eid);
       const sub = items.reduce((s, i) => s + Number(i.total_amount || 0), 0);
       return {

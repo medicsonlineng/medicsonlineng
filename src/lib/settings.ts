@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { cache } from "react";
 import { connectDB } from "@/lib/db";
 import { Setting, Currency, FrontendSetting, Plugin } from "@/models";
 import {
@@ -25,21 +26,33 @@ interface SettingsCacheEntry {
 }
 
 let settingsCache: SettingsCacheEntry | null = null;
+let currencyCache: { val: PrimaryCurrencyInfo; expiresAt: number } | null = null;
+let pluginsCache: { map: Map<string, boolean>; expiresAt: number } | null = null;
+let frontendSettingsCache: { map: Record<string, Record<string, unknown>>; expiresAt: number } | null = null;
 
 export function clearSettingsCache(): void {
   settingsCache = null;
+  currencyCache = null;
+  pluginsCache = null;
+  frontendSettingsCache = null;
 }
 
 export const invalidateSettingsCache = clearSettingsCache;
 
-export async function getSettingsMap(forceRefresh = false): Promise<Record<string, string>> {
+const getSettingsMapMemo = cache(async () => {
   const now = Date.now();
-  if (!forceRefresh && settingsCache && settingsCache.expiresAt > now) {
+  if (settingsCache && settingsCache.expiresAt > now) {
     return settingsCache.map;
   }
+  return fetchSettingsMapFromDb();
+});
 
+async function fetchSettingsMapFromDb(): Promise<Record<string, string>> {
+  const now = Date.now();
   await connectDB();
-  const rows = await Setting.find({ deleted_at: null }).lean<Array<{ name: string; val: unknown }>>();
+  const rows = await Setting.find({ deleted_at: null })
+    .select("name val")
+    .lean<Array<{ name: string; val: unknown }>>();
   const map: Record<string, string> = {
     app_name: process.env.APP_NAME || BRAND_NAME,
     logo: DEFAULT_LOGOS.logo,
@@ -73,8 +86,16 @@ export async function getSettingsMap(forceRefresh = false): Promise<Record<strin
     map.app_name = process.env.APP_NAME || BRAND_NAME;
   }
 
-  settingsCache = { map, expiresAt: now + 15_000 };
+  settingsCache = { map, expiresAt: now + 30_000 };
   return map;
+}
+
+export async function getSettingsMap(forceRefresh = false): Promise<Record<string, string>> {
+  if (forceRefresh) {
+    clearSettingsCache();
+    return fetchSettingsMapFromDb();
+  }
+  return getSettingsMapMemo();
 }
 
 export async function getSetting(name: string, defaultValue = ""): Promise<string> {
@@ -112,23 +133,27 @@ export async function upsertSettings(
 ): Promise<void> {
   await connectDB();
   const now = new Date();
-  for (const [name, val] of Object.entries(pairs)) {
-    if (!name) continue;
-    await Setting.findOneAndUpdate(
-      { name },
-      {
-        $set: {
-          name,
-          val: String(val),
-          type: "string",
-          updated_at: now,
-          ...(updatedBy ? { updated_by: updatedBy } : {}),
-          deleted_at: null,
+  const ops = Object.entries(pairs)
+    .filter(([name]) => Boolean(name))
+    .map(([name, val]) => ({
+      updateOne: {
+        filter: { name },
+        update: {
+          $set: {
+            name,
+            val: String(val),
+            type: "string",
+            updated_at: now,
+            ...(updatedBy ? { updated_by: updatedBy } : {}),
+            deleted_at: null,
+          },
+          $setOnInsert: { created_at: now },
         },
-        $setOnInsert: { created_at: now },
+        upsert: true,
       },
-      { upsert: true }
-    );
+    }));
+  if (ops.length > 0) {
+    await Setting.bulkWrite(ops, { ordered: false });
   }
   clearSettingsCache();
 }
@@ -149,47 +174,67 @@ export async function isTelemedEnabled(): Promise<boolean> {
   return (await getSetting("is_telemed_setting", "1")) === "1";
 }
 
-export async function isPluginActive(slug: string): Promise<boolean> {
-  await connectDB();
-  const plugin = await Plugin.findOne({
-    $or: [
-      { plugin_name: new RegExp(`^${slug}$`, "i") },
-      { name: new RegExp(`^${slug}$`, "i") },
-    ],
-    deleted_at: null,
-  }).lean<{ status?: number }>();
-  // Default pharma to active when seeded or if status === 1
-  if (!plugin) return slug.toLowerCase() === "pharma";
-  return Number(plugin.status) === 1;
-}
+export const isPluginActive = cache(async (slug: string): Promise<boolean> => {
+  const now = Date.now();
+  const key = slug.toLowerCase();
+  if (pluginsCache && pluginsCache.expiresAt > now) {
+    if (pluginsCache.map.has(key)) return Boolean(pluginsCache.map.get(key));
+    return key === "pharma";
+  }
 
-export async function getPrimaryCurrency(): Promise<PrimaryCurrencyInfo> {
+  await connectDB();
+  const rows = await Plugin.find({ deleted_at: null })
+    .select("plugin_name name status")
+    .lean<Array<{ plugin_name?: string; name?: string; status?: number }>>();
+  const map = new Map<string, boolean>();
+  for (const p of rows) {
+    const active = Number(p.status) === 1;
+    if (p.plugin_name) map.set(String(p.plugin_name).toLowerCase(), active);
+    if (p.name) map.set(String(p.name).toLowerCase(), active);
+  }
+  pluginsCache = { map, expiresAt: now + 30_000 };
+  if (map.has(key)) return Boolean(map.get(key));
+  return key === "pharma";
+});
+
+export const getPrimaryCurrency = cache(async (): Promise<PrimaryCurrencyInfo> => {
+  const now = Date.now();
+  if (currencyCache && currencyCache.expiresAt > now) {
+    return currencyCache.val;
+  }
+
   await connectDB();
   const cur =
     (await Currency.findOne({ is_primary: 1, deleted_at: null }).lean<PrimaryCurrencyInfo>()) ||
     (await Currency.findOne({ currency_code: "NGN", deleted_at: null }).lean<PrimaryCurrencyInfo>());
-  if (cur) {
-    const sym = cur.currency_symbol || "₦";
-    return {
-      id: cur.id || 2,
-      currency_name: cur.currency_name || "Nigerian Naira",
-      currency_symbol: sym,
-      symbol: sym,
-      currency_code: cur.currency_code || "NGN",
-      currency_position: cur.currency_position || "left",
-      no_of_decimal: Number(cur.no_of_decimal ?? 2),
-      thousand_separator: cur.thousand_separator || ",",
-      decimal_separator: cur.decimal_separator || ".",
-    };
-  }
-  return DEFAULT_NGN_CURRENCY;
-}
+  const resolved: PrimaryCurrencyInfo = cur
+    ? {
+        id: cur.id || 2,
+        currency_name: cur.currency_name || "Nigerian Naira",
+        currency_symbol: cur.currency_symbol || "₦",
+        symbol: cur.currency_symbol || "₦",
+        currency_code: cur.currency_code || "NGN",
+        currency_position: cur.currency_position || "left",
+        no_of_decimal: Number(cur.no_of_decimal ?? 2),
+        thousand_separator: cur.thousand_separator || ",",
+        decimal_separator: cur.decimal_separator || ".",
+      }
+    : DEFAULT_NGN_CURRENCY;
 
-export async function getFrontendSettingsMap(): Promise<Record<string, Record<string, unknown>>> {
+  currencyCache = { val: resolved, expiresAt: now + 30_000 };
+  return resolved;
+});
+
+export const getFrontendSettingsMap = cache(async (): Promise<Record<string, Record<string, unknown>>> => {
+  const now = Date.now();
+  if (frontendSettingsCache && frontendSettingsCache.expiresAt > now) {
+    return frontendSettingsCache.map;
+  }
+
   await connectDB();
-  const rows = await FrontendSetting.find({}).lean<
-    Array<{ key: string; type?: string; value?: string; status?: number }>
-  >();
+  const rows = await FrontendSetting.find({})
+    .select("key type value status")
+    .lean<Array<{ key: string; type?: string; value?: string; status?: number }>>();
   const out: Record<string, Record<string, unknown>> = {};
   for (const r of rows) {
     if (!r.key) continue;
@@ -200,8 +245,9 @@ export async function getFrontendSettingsMap(): Promise<Record<string, Record<st
       out[r.key] = { _status: r.status ?? 1 };
     }
   }
+  frontendSettingsCache = { map: out, expiresAt: now + 30_000 };
   return out;
-}
+});
 
 export async function getEnabledPaymentMethods(includeCash = true): Promise<string[]> {
   const map = await getSettingsMap();

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { connectDB } from "@/lib/db";
 import { getMediaMap } from "@/lib/media";
 import { calculateInclusiveTax } from "@/lib/pricing";
@@ -80,6 +81,7 @@ export interface EnrichedClinic {
   file_url: string;
   total_doctors: number;
   total_services: number;
+  category_ids?: number[];
   sessions?: Array<Record<string, unknown>>;
   gallery?: string[];
 }
@@ -105,33 +107,53 @@ export interface EnrichedDoctor {
   service_ids: number[];
 }
 
-export async function getEnrichedCategories(limit?: number): Promise<EnrichedCategory[]> {
-  await connectDB();
-  let q = ClinicsCategory.find({ status: 1, deleted_at: null }).sort({ featured: -1, id: 1 });
-  if (limit) q = q.limit(limit);
-  const cats = await q.lean<Array<Record<string, unknown>>>();
-  const ids = cats.map((c) => Number(c.id));
-  const [mediaMap, svcCounts] = await Promise.all([
-    getMediaMap("ClinicsCategory", ids, "file_url"),
-    ClinicsService.aggregate([
-      { $match: { status: 1, deleted_at: null, category_id: { $in: ids } } },
-      { $group: { _id: "$category_id", count: { $sum: 1 } } },
-    ]),
-  ]);
-  const countMap = new Map<number, number>(svcCounts.map((s) => [Number(s._id), Number(s.count)]));
+const frontendDataCache = new Map<string, { val: unknown; expiresAt: number }>();
 
-  return cats.map((c) => ({
-    id: Number(c.id),
-    name: String(c.name || ""),
-    slug: String(c.slug || ""),
-    description: String(c.description || ""),
-    featured: Number(c.featured || 0),
-    file_url: mediaMap.get(Number(c.id)) || "/img/frontend/category-1.jpeg",
-    service_count: countMap.get(Number(c.id)) || 0,
-  }));
+export function clearFrontendDataCache(): void {
+  frontendDataCache.clear();
 }
 
-export async function getEnrichedServices(opts?: {
+async function cachedCatalog<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  const hit = frontendDataCache.get(key);
+  if (hit && hit.expiresAt > now) {
+    return hit.val as T;
+  }
+  const val = await loader();
+  frontendDataCache.set(key, { val, expiresAt: now + ttlMs });
+  return val;
+}
+
+export const getEnrichedCategories = cache(async (limit?: number): Promise<EnrichedCategory[]> => {
+  return cachedCatalog(`categories:${limit || "all"}`, 20_000, async () => {
+    await connectDB();
+    let q = ClinicsCategory.find({ status: 1, deleted_at: null }).sort({ featured: -1, id: 1 });
+    if (limit) q = q.limit(limit);
+    const cats = await q.lean<Array<Record<string, unknown>>>();
+    if (cats.length === 0) return [];
+    const ids = cats.map((c) => Number(c.id));
+    const [mediaMap, svcCounts] = await Promise.all([
+      getMediaMap("ClinicsCategory", ids, "file_url"),
+      ClinicsService.aggregate([
+        { $match: { status: 1, deleted_at: null, category_id: { $in: ids } } },
+        { $group: { _id: "$category_id", count: { $sum: 1 } } },
+      ]),
+    ]);
+    const countMap = new Map<number, number>(svcCounts.map((s) => [Number(s._id), Number(s.count)]));
+
+    return cats.map((c) => ({
+      id: Number(c.id),
+      name: String(c.name || ""),
+      slug: String(c.slug || ""),
+      description: String(c.description || ""),
+      featured: Number(c.featured || 0),
+      file_url: mediaMap.get(Number(c.id)) || "/img/frontend/category-1.jpeg",
+      service_count: countMap.get(Number(c.id)) || 0,
+    }));
+  });
+});
+
+export const getEnrichedServices = cache(async (opts?: {
   categoryId?: number;
   clinicId?: number;
   doctorId?: number;
@@ -139,39 +161,68 @@ export async function getEnrichedServices(opts?: {
   search?: string;
   ids?: number[];
   limit?: number;
-}): Promise<EnrichedService[]> {
+}): Promise<EnrichedService[]> => {
+  const key = opts?.search ? null : `services:${JSON.stringify(opts || {})}`;
+  const run = async (): Promise<EnrichedService[]> => {
   await connectDB();
   const filter: Record<string, unknown> = { status: 1, deleted_at: null };
   if (opts?.categoryId) filter.category_id = opts.categoryId;
   if (opts?.type) filter.type = opts.type;
-  if (opts?.ids && opts.ids.length) filter.id = { $in: opts.ids };
   if (opts?.search) filter.name = new RegExp(opts.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
 
-  if (opts?.clinicId) {
-    const maps = await ClinicServiceMapping.find({ clinic_id: opts.clinicId }).lean<Array<{ service_id: number }>>();
-    const sIds = maps.map((m) => Number(m.service_id));
-    filter.id = { $in: sIds };
+  let allowedIds: number[] | null = opts?.ids && opts.ids.length ? [...opts.ids] : null;
+  if (opts?.clinicId || opts?.doctorId) {
+    const [clinicMaps, docMaps] = await Promise.all([
+      opts?.clinicId
+        ? ClinicServiceMapping.find({ clinic_id: opts.clinicId }).select("service_id").lean<Array<{ service_id: number }>>()
+        : null,
+      opts?.doctorId
+        ? DoctorServiceMapping.find({ doctor_id: opts.doctorId }).select("service_id").lean<Array<{ service_id: number }>>()
+        : null,
+    ]);
+    if (clinicMaps) {
+      const cSet = new Set(clinicMaps.map((m) => Number(m.service_id)));
+      allowedIds = allowedIds ? allowedIds.filter((id) => cSet.has(id)) : Array.from(cSet);
+    }
+    if (docMaps) {
+      const dSet = new Set(docMaps.map((m) => Number(m.service_id)));
+      allowedIds = allowedIds ? allowedIds.filter((id) => dSet.has(id)) : Array.from(dSet);
+    }
   }
-  if (opts?.doctorId) {
-    const dMaps = await DoctorServiceMapping.find({ doctor_id: opts.doctorId }).lean<Array<{ service_id: number }>>();
-    const sIds = dMaps.map((m) => Number(m.service_id));
-    filter.id = { $in: sIds };
+  if (allowedIds !== null) {
+    if (allowedIds.length === 0) return [];
+    filter.id = { $in: allowedIds };
   }
 
   let q = ClinicsService.find(filter).sort({ id: 1 });
   if (opts?.limit) q = q.limit(opts.limit);
   const services = await q.lean<Array<Record<string, unknown>>>();
+  if (services.length === 0) return [];
   const ids = services.map((s) => Number(s.id));
   const catIds = Array.from(new Set(services.map((s) => Number(s.category_id)).filter(Boolean)));
 
   const [mediaMap, cats, clinicMaps, docMaps] = await Promise.all([
     getMediaMap("ClinicsService", ids, "file_url"),
-    ClinicsCategory.find({ id: { $in: catIds } }).lean<Array<{ id: number; name: string }>>(),
-    ClinicServiceMapping.find({ service_id: { $in: ids } }).lean<Array<{ service_id: number; clinic_id: number }>>(),
-    DoctorServiceMapping.find({ service_id: { $in: ids } }).lean<Array<{ service_id: number; doctor_id: number }>>(),
+    catIds.length ? ClinicsCategory.find({ id: { $in: catIds } }).select("id name").lean<Array<{ id: number; name: string }>>() : [],
+    ClinicServiceMapping.find({ service_id: { $in: ids } }).select("service_id clinic_id").lean<Array<{ service_id: number; clinic_id: number }>>(),
+    DoctorServiceMapping.find({ service_id: { $in: ids } }).select("service_id doctor_id").lean<Array<{ service_id: number; doctor_id: number }>>(),
   ]);
 
   const catMap = new Map(cats.map((c) => [Number(c.id), c.name]));
+  const svcClinicMap = new Map<number, number[]>();
+  for (const m of clinicMaps) {
+    const sid = Number(m.service_id);
+    const list = svcClinicMap.get(sid) || [];
+    list.push(Number(m.clinic_id));
+    svcClinicMap.set(sid, list);
+  }
+  const svcDocMap = new Map<number, number[]>();
+  for (const m of docMaps) {
+    const sid = Number(m.service_id);
+    const list = svcDocMap.get(sid) || [];
+    list.push(Number(m.doctor_id));
+    svcDocMap.set(sid, list);
+  }
 
   return services.map((s) => {
     const id = Number(s.id);
@@ -208,38 +259,43 @@ export async function getEnrichedServices(opts?: {
       advance_payment_amount: Number(s.advance_payment_amount || 0),
       is_inclusive_tax: Number(s.is_inclusive_tax || 0),
       file_url: mediaMap.get(id) || "/img/frontend/service-detail-img.jpeg",
-      clinic_ids: clinicMaps.filter((m) => Number(m.service_id) === id).map((m) => Number(m.clinic_id)),
-      doctor_ids: docMaps.filter((m) => Number(m.service_id) === id).map((m) => Number(m.doctor_id)),
+      clinic_ids: svcClinicMap.get(id) || [],
+      doctor_ids: svcDocMap.get(id) || [],
     };
   });
-}
+  };
+  return key ? cachedCatalog(key, 20_000, run) : run();
+});
 
-export async function getLocationFilterOptions(): Promise<{
+export const getLocationFilterOptions = cache(async (): Promise<{
   states: Array<{ id: number; name: string }>;
   cities: Array<{ id: number; name: string; state_id?: number }>;
-}> {
-  await connectDB();
-  const clinics = await Clinic.find({ status: 1, deleted_at: null })
-    .select("state city")
-    .lean<Array<{ state?: number; city?: number }>>();
-  const stateIds = Array.from(new Set(clinics.map((c) => Number(c.state)).filter(Boolean)));
-  const cityIds = Array.from(new Set(clinics.map((c) => Number(c.city)).filter(Boolean)));
-  const [states, cities] = await Promise.all([
-    State.find({ ...(stateIds.length ? { id: { $in: stateIds } } : {}), deleted_at: null })
-      .select("id name")
-      .sort({ name: 1 })
-      .lean<Array<{ id: number; name: string }>>(),
-    City.find({ ...(cityIds.length ? { id: { $in: cityIds } } : {}), deleted_at: null })
-      .select("id name state_id")
-      .sort({ name: 1 })
-      .lean<Array<{ id: number; name: string; state_id?: number }>>(),
-  ]);
-  return { states, cities };
-}
+}> => {
+  return cachedCatalog("location_filter_options", 30_000, async () => {
+    await connectDB();
+    const clinics = await Clinic.find({ status: 1, deleted_at: null })
+      .select("state city")
+      .lean<Array<{ state?: number; city?: number }>>();
+    const stateIds = Array.from(new Set(clinics.map((c) => Number(c.state)).filter(Boolean)));
+    const cityIds = Array.from(new Set(clinics.map((c) => Number(c.city)).filter(Boolean)));
+    const [states, cities] = await Promise.all([
+      State.find({ ...(stateIds.length ? { id: { $in: stateIds } } : {}), deleted_at: null })
+        .select("id name")
+        .sort({ name: 1 })
+        .lean<Array<{ id: number; name: string }>>(),
+      City.find({ ...(cityIds.length ? { id: { $in: cityIds } } : {}), deleted_at: null })
+        .select("id name state_id")
+        .sort({ name: 1 })
+        .lean<Array<{ id: number; name: string; state_id?: number }>>(),
+    ]);
+    return { states, cities };
+  });
+});
 
-export async function getEnrichedClinics(opts?: {
+export const getEnrichedClinics = cache(async (opts?: {
   ids?: number[];
   search?: string;
+  categoryId?: number;
   serviceId?: number;
   cityId?: number;
   stateId?: number;
@@ -248,10 +304,13 @@ export async function getEnrichedClinics(opts?: {
   radiusKm?: number;
   limit?: number;
   includeDetails?: boolean;
-}): Promise<EnrichedClinic[]> {
+}): Promise<EnrichedClinic[]> => {
+  const hasGeo = opts?.lat !== undefined || opts?.lng !== undefined;
+  const key = opts?.search || hasGeo ? null : `clinics:${JSON.stringify(opts || {})}`;
+  const run = async (): Promise<EnrichedClinic[]> => {
   await connectDB();
   const filter: Record<string, unknown> = { status: 1, deleted_at: null };
-  if (opts?.ids?.length) filter.id = { $in: opts.ids };
+  let allowedClinicIds: number[] | null = opts?.ids?.length ? [...opts.ids] : null;
   if (opts?.cityId) filter.city = opts.cityId;
   if (opts?.stateId) filter.state = opts.stateId;
   if (opts?.search) {
@@ -270,35 +329,109 @@ export async function getEnrichedClinics(opts?: {
       ...(matchedStateIds.length ? [{ state: { $in: matchedStateIds } }] : []),
     ];
   }
+  if (opts?.categoryId) {
+    const catServices = await ClinicsService.find({
+      category_id: opts.categoryId,
+      status: 1,
+      deleted_at: null,
+    })
+      .select("id")
+      .lean<Array<{ id: number }>>();
+    const catSvcIds = catServices.map((s) => Number(s.id));
+    if (catSvcIds.length === 0) return [];
+    const catMaps = await ClinicServiceMapping.find({ service_id: { $in: catSvcIds } })
+      .select("clinic_id")
+      .lean<Array<{ clinic_id: number }>>();
+    const catClinicSet = new Set(catMaps.map((m) => Number(m.clinic_id)));
+    allowedClinicIds = allowedClinicIds
+      ? allowedClinicIds.filter((id) => catClinicSet.has(id))
+      : Array.from(catClinicSet);
+  }
   if (opts?.serviceId) {
-    const maps = await ClinicServiceMapping.find({ service_id: opts.serviceId }).lean<Array<{ clinic_id: number }>>();
-    filter.id = { $in: maps.map((m) => Number(m.clinic_id)) };
+    const maps = await ClinicServiceMapping.find({ service_id: opts.serviceId })
+      .select("clinic_id")
+      .lean<Array<{ clinic_id: number }>>();
+    const svcClinicSet = new Set(maps.map((m) => Number(m.clinic_id)));
+    allowedClinicIds = allowedClinicIds
+      ? allowedClinicIds.filter((id) => svcClinicSet.has(id))
+      : Array.from(svcClinicSet);
+  }
+  if (allowedClinicIds !== null) {
+    if (allowedClinicIds.length === 0) return [];
+    filter.id = { $in: allowedClinicIds };
   }
 
   let q = Clinic.find(filter).sort({ id: 1 });
   if (opts?.limit && (opts?.lat === undefined || opts?.lng === undefined)) q = q.limit(opts.limit);
   const clinics = await q.lean<Array<Record<string, unknown>>>();
+  if (clinics.length === 0) return [];
   const ids = clinics.map((c) => Number(c.id));
 
   const cityIds = clinics.map((c) => Number(c.city)).filter(Boolean);
   const stateIds = clinics.map((c) => Number(c.state)).filter(Boolean);
   const countryIds = clinics.map((c) => Number(c.country)).filter(Boolean);
 
-  const [mediaMap, docMaps, svcMaps, cities, states, countries] = await Promise.all([
+  const [mediaMap, docMaps, svcMaps, cities, states, countries, sessionsAll, galleryAll] = await Promise.all([
     getMediaMap(/Clinics?$/i, ids, "file_url"),
-    DoctorClinicMapping.find({ clinic_id: { $in: ids } }).lean<Array<{ clinic_id: number }>>(),
-    ClinicServiceMapping.find({ clinic_id: { $in: ids } }).lean<Array<{ clinic_id: number }>>(),
-    City.find({ id: { $in: cityIds } }).lean<Array<{ id: number; name: string }>>(),
-    State.find({ id: { $in: stateIds } }).lean<Array<{ id: number; name: string }>>(),
-    Country.find({ id: { $in: countryIds } }).lean<Array<{ id: number; name: string }>>(),
+    DoctorClinicMapping.find({ clinic_id: { $in: ids } }).select("clinic_id").lean<Array<{ clinic_id: number }>>(),
+    ClinicServiceMapping.find({ clinic_id: { $in: ids } }).select("clinic_id service_id").lean<Array<{ clinic_id: number; service_id: number }>>(),
+    cityIds.length ? City.find({ id: { $in: cityIds } }).select("id name").lean<Array<{ id: number; name: string }>>() : [],
+    stateIds.length ? State.find({ id: { $in: stateIds } }).select("id name").lean<Array<{ id: number; name: string }>>() : [],
+    countryIds.length ? Country.find({ id: { $in: countryIds } }).select("id name").lean<Array<{ id: number; name: string }>>() : [],
+    opts?.includeDetails ? ClinicSession.find({ clinic_id: { $in: ids } }).sort({ id: 1 }).lean<Array<Record<string, unknown>>>() : [],
+    opts?.includeDetails ? ClinicGallery.find({ clinic_id: { $in: ids }, deleted_at: null }).select("clinic_id full_url").lean<Array<{ clinic_id: number; full_url?: string }>>() : [],
   ]);
+
+  const mappedSvcIds = Array.from(new Set(svcMaps.map((m) => Number(m.service_id)).filter(Boolean)));
+  const mappedSvcs = mappedSvcIds.length
+    ? await ClinicsService.find({ id: { $in: mappedSvcIds }, status: 1, deleted_at: null })
+        .select("id category_id")
+        .lean<Array<{ id: number; category_id?: number }>>()
+    : [];
+  const svcCategoryMap = new Map(mappedSvcs.map((s) => [Number(s.id), Number(s.category_id || 0)]));
 
   const cityMap = new Map(cities.map((x) => [Number(x.id), x.name]));
   const stateMap = new Map(states.map((x) => [Number(x.id), x.name]));
   const countryMap = new Map(countries.map((x) => [Number(x.id), x.name]));
 
-  const results: EnrichedClinic[] = [];
-  for (const c of clinics) {
+  const docCountMap = new Map<number, number>();
+  for (const m of docMaps) {
+    const cid = Number(m.clinic_id);
+    docCountMap.set(cid, (docCountMap.get(cid) || 0) + 1);
+  }
+  const svcCountMap = new Map<number, number>();
+  const clinicCategoriesMap = new Map<number, Set<number>>();
+  for (const m of svcMaps) {
+    const cid = Number(m.clinic_id);
+    const sid = Number(m.service_id);
+    svcCountMap.set(cid, (svcCountMap.get(cid) || 0) + 1);
+    const catId = svcCategoryMap.get(sid);
+    if (catId) {
+      let set = clinicCategoriesMap.get(cid);
+      if (!set) {
+        set = new Set<number>();
+        clinicCategoriesMap.set(cid, set);
+      }
+      set.add(catId);
+    }
+  }
+  const sessionMap = new Map<number, Array<Record<string, unknown>>>();
+  for (const s of sessionsAll) {
+    const cid = Number(s.clinic_id);
+    const arr = sessionMap.get(cid) || [];
+    arr.push(s);
+    sessionMap.set(cid, arr);
+  }
+  const galleryMap = new Map<number, string[]>();
+  for (const g of galleryAll) {
+    const cid = Number(g.clinic_id);
+    if (!g.full_url) continue;
+    const arr = galleryMap.get(cid) || [];
+    arr.push(g.full_url);
+    galleryMap.set(cid, arr);
+  }
+
+  const results: EnrichedClinic[] = clinics.map((c) => {
     const id = Number(c.id);
     const item: EnrichedClinic = {
       id,
@@ -318,20 +451,16 @@ export async function getEnrichedClinics(opts?: {
       longitude: String(c.longitude || ""),
       vendor_id: Number(c.vendor_id || 1),
       file_url: mediaMap.get(id) || (typeof c.file_url === "string" && c.file_url ? c.file_url : "/img/frontend/top-service.png"),
-      total_doctors: docMaps.filter((m) => Number(m.clinic_id) === id).length,
-      total_services: svcMaps.filter((m) => Number(m.clinic_id) === id).length,
+      total_doctors: docCountMap.get(id) || 0,
+      total_services: svcCountMap.get(id) || 0,
+      category_ids: Array.from(clinicCategoriesMap.get(id) || []),
     };
-
     if (opts?.includeDetails) {
-      const [sessions, gallery] = await Promise.all([
-        ClinicSession.find({ clinic_id: id }).sort({ id: 1 }).lean<Array<Record<string, unknown>>>(),
-        ClinicGallery.find({ clinic_id: id, deleted_at: null }).lean<Array<{ id: number; full_url?: string }>>(),
-      ]);
-      item.sessions = sessions;
-      item.gallery = gallery.map((g) => g.full_url || "").filter(Boolean);
+      item.sessions = sessionMap.get(id) || [];
+      item.gallery = galleryMap.get(id) || [];
     }
-    results.push(item);
-  }
+    return item;
+  });
 
   if (opts?.lat !== undefined && opts?.lng !== undefined && Number.isFinite(opts.lat) && Number.isFinite(opts.lng)) {
     const sorted = sortClinicsByDistance(results, opts.lat, opts.lng, opts.radiusKm);
@@ -339,15 +468,19 @@ export async function getEnrichedClinics(opts?: {
   }
 
   return results;
-}
+  };
+  return key ? cachedCatalog(key, 20_000, run) : run();
+});
 
-export async function getEnrichedDoctors(opts?: {
+export const getEnrichedDoctors = cache(async (opts?: {
   ids?: number[];
   clinicId?: number;
   serviceId?: number;
   search?: string;
   limit?: number;
-}): Promise<EnrichedDoctor[]> {
+}): Promise<EnrichedDoctor[]> => {
+  const key = opts?.search ? null : `doctors:${JSON.stringify(opts || {})}`;
+  const run = async (): Promise<EnrichedDoctor[]> => {
   await connectDB();
   const filter: Record<string, unknown> = { status: 1, deleted_at: null };
   if (opts?.ids?.length) filter.id = { $in: opts.ids };
@@ -372,34 +505,66 @@ export async function getEnrichedDoctors(opts?: {
   }
 
   let q = Doctor.find(filter).sort({ id: 1 });
-  if (opts?.limit) q = q.limit(opts.limit);
+  if (opts?.limit && !opts?.search) q = q.limit(opts.limit);
   const docs = await q.lean<Array<Record<string, unknown>>>();
+  if (docs.length === 0) return [];
   const userIds = docs.map((d) => Number(d.doctor_id)).filter(Boolean);
 
   const [users, profiles, mediaMap, ratings, apptCounts, clinicMaps, serviceMaps] = await Promise.all([
-    User.find({ id: { $in: userIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
-    UserProfile.find({ user_id: { $in: userIds } }).lean<Array<Record<string, unknown>>>(),
+    User.find({ id: { $in: userIds }, deleted_at: null })
+      .select("id first_name last_name email mobile gender")
+      .lean<Array<Record<string, unknown>>>(),
+    UserProfile.find({ user_id: { $in: userIds } })
+      .select("user_id expert about_self")
+      .lean<Array<Record<string, unknown>>>(),
     getMediaMap("User", userIds, "profile_image"),
-    DoctorRating.find({ doctor_id: { $in: userIds } }).lean<Array<{ doctor_id: number; rating: number }>>(),
+    DoctorRating.find({ doctor_id: { $in: userIds } })
+      .select("doctor_id rating")
+      .lean<Array<{ doctor_id: number; rating: number }>>(),
     Appointment.aggregate([
       { $match: { doctor_id: { $in: userIds }, status: "checkout", deleted_at: null } },
       { $group: { _id: "$doctor_id", count: { $sum: 1 } } },
     ]),
-    DoctorClinicMapping.find({ doctor_id: { $in: userIds } }).lean<Array<{ doctor_id: number; clinic_id: number }>>(),
-    DoctorServiceMapping.find({ doctor_id: { $in: userIds } }).lean<Array<{ doctor_id: number; service_id: number }>>(),
+    DoctorClinicMapping.find({ doctor_id: { $in: userIds } })
+      .select("doctor_id clinic_id")
+      .lean<Array<{ doctor_id: number; clinic_id: number }>>(),
+    DoctorServiceMapping.find({ doctor_id: { $in: userIds } })
+      .select("doctor_id service_id")
+      .lean<Array<{ doctor_id: number; service_id: number }>>(),
   ]);
 
   const userMap = new Map(users.map((u) => [Number(u.id), u]));
   const profileMap = new Map(profiles.map((p) => [Number(p.user_id), p]));
   const apptMap = new Map<number, number>(apptCounts.map((a) => [Number(a._id), Number(a.count)]));
+  const ratingMap = new Map<number, number[]>();
+  for (const r of ratings) {
+    const did = Number(r.doctor_id);
+    const list = ratingMap.get(did) || [];
+    list.push(Number(r.rating || 0));
+    ratingMap.set(did, list);
+  }
+  const docClinicListMap = new Map<number, number[]>();
+  for (const m of clinicMaps) {
+    const did = Number(m.doctor_id);
+    const list = docClinicListMap.get(did) || [];
+    list.push(Number(m.clinic_id));
+    docClinicListMap.set(did, list);
+  }
+  const docServiceListMap = new Map<number, number[]>();
+  for (const m of serviceMaps) {
+    const did = Number(m.doctor_id);
+    const list = docServiceListMap.get(did) || [];
+    list.push(Number(m.service_id));
+    docServiceListMap.set(did, list);
+  }
 
   let enriched: EnrichedDoctor[] = docs.map((d) => {
     const uid = Number(d.doctor_id);
     const u = userMap.get(uid) || {};
     const p = profileMap.get(uid) || {};
-    const docRatings = ratings.filter((r) => Number(r.doctor_id) === uid);
+    const docRatings = ratingMap.get(uid) || [];
     const avg = docRatings.length
-      ? Math.round((docRatings.reduce((sum, r) => sum + Number(r.rating || 0), 0) / docRatings.length) * 10) / 10
+      ? Math.round((docRatings.reduce((sum, r) => sum + r, 0) / docRatings.length) * 10) / 10
       : 5;
     const first = String(u.first_name || "");
     const last = String(u.last_name || "");
@@ -421,8 +586,8 @@ export async function getEnrichedDoctors(opts?: {
       average_rating: avg,
       total_reviews: docRatings.length,
       total_appointment: apptMap.get(uid) || 0,
-      clinic_ids: clinicMaps.filter((m) => Number(m.doctor_id) === uid).map((m) => Number(m.clinic_id)),
-      service_ids: serviceMaps.filter((m) => Number(m.doctor_id) === uid).map((m) => Number(m.service_id)),
+      clinic_ids: docClinicListMap.get(uid) || [],
+      service_ids: docServiceListMap.get(uid) || [],
     };
   });
 
@@ -434,11 +599,15 @@ export async function getEnrichedDoctors(opts?: {
         d.expert.toLowerCase().includes(qLower) ||
         d.description.toLowerCase().includes(qLower)
     );
+    if (opts.limit) enriched = enriched.slice(0, opts.limit);
   }
   return enriched;
-}
+  };
+  return key ? cachedCatalog(key, 20_000, run) : run();
+});
 
-export async function getHomeLandingData() {
+export const getHomeLandingData = cache(async () => {
+  return cachedCatalog("home_landing_data", 20_000, async () => {
   await connectDB();
   const [sectionData, settings, currency, paymentMethods, categories, services, clinics, doctors, slidersRaw, faqs, blogsRaw, ratingsRaw] =
     await Promise.all([
@@ -447,8 +616,8 @@ export async function getHomeLandingData() {
       getPrimaryCurrency(),
       getEnabledPaymentMethods(true),
       getEnrichedCategories(12),
-      getEnrichedServices({ limit: 20 }),
-      getEnrichedClinics({ limit: 12 }),
+      getEnrichedServices({ limit: 120 }),
+      getEnrichedClinics({ limit: 80 }),
       getEnrichedDoctors({ limit: 12 }),
       Slider.find({ status: 1, deleted_at: null }).sort({ id: 1 }).lean<Array<Record<string, unknown>>>(),
       Faq.find({ status: 1, deleted_at: null }).sort({ id: 1 }).limit(6).lean<Array<Record<string, unknown>>>(),
@@ -526,9 +695,11 @@ export async function getHomeLandingData() {
     blogs,
     ratings,
   };
-}
+  });
+});
 
-export async function getHeaderFooterLayoutData() {
+export const getHeaderFooterLayoutData = cache(async () => {
+  return cachedCatalog("header_footer_layout", 30_000, async () => {
   await connectDB();
   const [feSettings, settings, pages] = await Promise.all([
     getFrontendSettingsMap(),
@@ -590,4 +761,5 @@ export async function getHeaderFooterLayoutData() {
     topServices: orderedFooterServices.length ? orderedFooterServices.slice(0, 6) : allTopServices.slice(0, 3),
     topCategories: orderedFooterCategories.length ? orderedFooterCategories.slice(0, 6) : allTopCategories.slice(0, 5),
   };
-}
+  });
+});

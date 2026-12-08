@@ -21,6 +21,7 @@ export async function GET(request: NextRequest) {
   const clinicId = request.nextUrl.searchParams.get("clinic_id") ? Number(request.nextUrl.searchParams.get("clinic_id")) : undefined;
   const doctorId = request.nextUrl.searchParams.get("doctor_id") ? Number(request.nextUrl.searchParams.get("doctor_id")) : undefined;
   const date = request.nextUrl.searchParams.get("date") || new Date().toISOString().slice(0, 10);
+  const categoryId = request.nextUrl.searchParams.get("category_id") ? Number(request.nextUrl.searchParams.get("category_id")) : undefined;
   const latParam = request.nextUrl.searchParams.get("lat");
   const lngParam = request.nextUrl.searchParams.get("lng");
   const radiusParam = request.nextUrl.searchParams.get("radius");
@@ -29,12 +30,12 @@ export async function GET(request: NextRequest) {
   const radiusKm = radiusParam !== null && radiusParam !== "" ? Number(radiusParam) : undefined;
 
   if (step === "services") {
-    const services = await getEnrichedServices({ limit: 50 });
+    const services = await getEnrichedServices({ clinicId, categoryId, limit: 100 });
     return NextResponse.json({ status: true, data: services });
   }
   if (step === "clinics") {
-    let clinics = await getEnrichedClinics({ serviceId, lat, lng, radiusKm });
-    if (clinics.length === 0) clinics = await getEnrichedClinics({ limit: 20, lat, lng, radiusKm });
+    let clinics = await getEnrichedClinics({ serviceId, categoryId, lat, lng, radiusKm });
+    if (clinics.length === 0 && !serviceId && !categoryId) clinics = await getEnrichedClinics({ limit: 50, lat, lng, radiusKm });
     return NextResponse.json({ status: true, data: clinics });
   }
   if (step === "doctors") {

@@ -1,25 +1,27 @@
 /* MedicsOnline (KiviCare v1.9.1 Exact Parity) — Light & Dark Theme Text Color & Surface System */
 
-:root,
-[data-bs-theme="light"] {
+html:root,
+html[data-bs-theme="light"],
+:root[data-bs-theme="light"] {
   --kivi-primary: #5670cc;
   --kivi-secondary: #f67e7d;
   --kivi-surface: #ffffff;
   --kivi-surface-subtle: #f5f6fa;
   --kivi-surface-hover: #eef1f7;
-  --kivi-text-primary: #1e2433;
-  --kivi-text-body: #3f4552;
-  --kivi-text-muted: #646d7a;
+  --kivi-text-primary: #212636;
+  --kivi-text-body: #495057;
+  --kivi-text-muted: #6c757d;
   --kivi-border: #e5e7eb;
 
-  --bs-body-color: #3f4552;
-  --bs-body-color-rgb: 63, 69, 82;
-  --bs-emphasis-color: #1e2433;
-  --bs-emphasis-color-rgb: 30, 36, 51;
-  --bs-heading-color: #1e2433;
-  --bs-secondary-color: #646d7a;
-  --bs-secondary-color-rgb: 100, 109, 122;
-  --bs-tertiary-color: #7d8590;
+  --bs-body-color: #495057;
+  --bs-body-color-rgb: 73, 80, 87;
+  --bs-emphasis-color: #212636;
+  --bs-emphasis-color-rgb: 33, 38, 54;
+  --bs-heading-color: #212636;
+  --bs-secondary-color: #6c757d;
+  --bs-secondary-color-rgb: 108, 117, 125;
+  --bs-tertiary-color: #7c8591;
+  --bs-gray-400: #6c757d;
   --bs-body-bg: #f5f6fa;
   --bs-body-bg-rgb: 245, 246, 250;
   --bs-border-color: #e5e7eb;
@@ -27,7 +29,9 @@
   --bs-link-hover-color: #3f57b0;
 }
 
-[data-bs-theme="dark"] {
+html.dark,
+html[data-bs-theme="dark"],
+:root[data-bs-theme="dark"] {
   color-scheme: dark;
   --kivi-primary: #7c95f0;
   --kivi-secondary: #f67e7d;
@@ -35,18 +39,19 @@
   --kivi-surface-subtle: #26262f;
   --kivi-surface-hover: #2d2e3a;
   --kivi-text-primary: #ffffff;
-  --kivi-text-body: #e4e7ee;
-  --kivi-text-muted: #a3aab5;
+  --kivi-text-body: #d7dbdf;
+  --kivi-text-muted: #a5aeb8;
   --kivi-border: #323442;
 
-  --bs-body-color: #e4e7ee;
-  --bs-body-color-rgb: 228, 231, 238;
+  --bs-body-color: #d7dbdf;
+  --bs-body-color-rgb: 215, 219, 223;
   --bs-emphasis-color: #ffffff;
   --bs-emphasis-color-rgb: 255, 255, 255;
   --bs-heading-color: #ffffff;
-  --bs-secondary-color: #a3aab5;
-  --bs-secondary-color-rgb: 163, 170, 181;
-  --bs-tertiary-color: #878f9c;
+  --bs-secondary-color: #a5aeb8;
+  --bs-secondary-color-rgb: 165, 174, 184;
+  --bs-tertiary-color: #8f98a6;
+  --bs-gray-400: #a5aeb8;
   --bs-body-bg: #141417;
   --bs-body-bg-rgb: 20, 20, 23;
   --bs-secondary-bg: #1e1e24;
@@ -69,44 +74,90 @@ body {
 }
 
 /* Crisp Headings & Typography Contrast in Both Modes */
-h1, h2, h3, h4, h5, h6,
-.h1, .h2, .h3, .h4, .h5, .h6 {
+html h1, html h2, html h3, html h4, html h5, html h6,
+html .h1, html .h2, html .h3, html .h4, html .h5, html .h6 {
   color: var(--kivi-text-primary);
 }
 
-p, li, td, th, label, summary {
+html p, html li, html td, html th, html label, html summary {
   color: var(--kivi-text-body);
 }
 
-.text-muted,
-small.text-muted {
+/* Override late-loaded custom.css (.text-muted { color: var(--bs-gray-400) !important; }) & style.css (0.75 alpha) */
+html[data-bs-theme="light"] .text-muted,
+html[data-bs-theme="light"] small.text-muted,
+html[data-bs-theme="light"] .text-body-secondary,
+html[data-bs-theme="light"] .form-text,
+html[data-bs-theme="dark"] .text-muted,
+html[data-bs-theme="dark"] small.text-muted,
+html[data-bs-theme="dark"] .text-body-secondary,
+html[data-bs-theme="dark"] .form-text {
   color: var(--kivi-text-muted) !important;
 }
 
-.text-body {
+html[data-bs-theme] .text-body-tertiary {
+  color: var(--bs-tertiary-color) !important;
+}
+
+html[data-bs-theme] .text-black-50 {
+  color: var(--kivi-text-muted) !important;
+}
+
+html[data-bs-theme] .text-body {
   color: var(--kivi-text-body) !important;
 }
 
-.form-label {
+html .form-label {
   color: var(--kivi-text-primary);
 }
 
 /* Keep explicit white text crisp on primary/secondary/dark banners */
-.text-white,
-.text-white h1, .text-white h2, .text-white h3, .text-white h4, .text-white h5, .text-white h6,
-.text-white p, .text-white span,
-.bg-primary, .bg-primary * {
+html .text-white,
+html .text-white h1, html .text-white h2, html .text-white h3, html .text-white h4, html .text-white h5, html .text-white h6,
+html .text-white p, html .text-white span,
+html .bg-primary, html .bg-primary * {
   color: #ffffff;
 }
 
-.text-white-50 {
-  color: rgba(255, 255, 255, 0.8) !important;
+html[data-bs-theme] .text-white-50 {
+  color: rgba(255, 255, 255, 0.78) !important;
+}
+
+/* Frontend Footer Top always sits on dark surface (#1E1E24), keep links & meta readable in Light AND Dark Mode */
+html .footer .footer-top,
+html .footer .footer-top p,
+html .footer .footer-top li,
+html .footer .footer-top .footer-title {
+  color: #e4e7ee;
+}
+html .footer .footer-top .footer-menu > li a {
+  color: #d7dbdf !important;
+}
+html .footer .footer-top .footer-menu > li a:hover {
+  color: #8ca2f5 !important;
 }
 
 /* Preserve readable dark ink on yellow warning badges in BOTH light & dark modes */
-.badge.bg-warning,
-.badge.bg-warning.text-dark {
+html .badge.bg-warning,
+html .badge.bg-warning.text-dark {
   color: #141417 !important;
+}
+
+html[data-bs-theme="dark"] .badge.bg-light,
+html[data-bs-theme="dark"] .badge.bg-light.text-dark,
+html[data-bs-theme="dark"] .badge.bg-white.text-dark {
+  background-color: #2a2c38 !important;
+  color: #e4e7ee !important;
+  border: 1px solid #3c3f50;
+}
+
+html[data-bs-theme="dark"] .table > :not(caption) > * > * {
+  color: var(--kivi-text-body);
+  border-bottom-color: var(--kivi-border);
+}
+
+html[data-bs-theme="dark"] .order-details .section .section-title {
+  color: var(--kivi-text-primary) !important;
 }
 
 /* Light Mode Surface & Control Refinements */

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { getSessionUser, verifyPassword, hashPassword, clearSessionCookie } from "@/lib/auth";
+import { getSessionUser, verifyPassword, hashPassword, clearSessionCookie, clearAuthCache } from "@/lib/auth";
 import { creditWallet, getOrCreateWallet } from "@/lib/payments";
 import { clearModelMedia, syncMediaFromUrl } from "@/lib/media";
 import { dispatchNotification } from "@/lib/notifications";
@@ -148,6 +148,7 @@ export async function POST(request: NextRequest) {
         },
       }
     );
+    clearAuthCache(user.id);
     return NextResponse.json({ status: true, message: "Profile updated successfully." });
   }
 

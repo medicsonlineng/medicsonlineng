@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { Model } from "mongoose";
 import { connectDB } from "@/lib/db";
-import { getSessionUser, hashPassword } from "@/lib/auth";
+import { getSessionUser, hashPassword, clearAuthCache } from "@/lib/auth";
 import {
   assertRecordTenantAccess,
   buildResourceTenantFilter,
@@ -18,7 +18,8 @@ import {
 import { getMediaMap } from "@/lib/media";
 import { resolvePublicAssetUrl } from "@/lib/r2";
 import { syncAllInclusiveTaxServices } from "@/lib/pricing";
-import { getPrimaryCurrency, getSetting } from "@/lib/settings";
+import { clearFrontendDataCache } from "@/lib/frontend-data";
+import { clearSettingsCache, getPrimaryCurrency, getSetting } from "@/lib/settings";
 import { logActivity } from "@/lib/notifications";
 import { buildExportBuffer } from "@/lib/excel";
 import {
@@ -1031,6 +1032,13 @@ export async function POST(
       subjectId: newId,
       causerId: user.id,
     });
+    if (["clinics", "categories", "services", "doctors", "blogs", "sliders", "faqs", "pages", "currencies", "taxes", "reviews", "plugins"].includes(resource)) {
+      clearFrontendDataCache();
+      clearSettingsCache();
+    }
+    if (cfg.isUserType || ["roles", "permissions"].includes(resource)) {
+      clearAuthCache();
+    }
 
     return NextResponse.json({ status: true, data: created, message: "Created successfully." }, { status: 201 });
   } catch (err) {
@@ -1139,6 +1147,13 @@ export async function PUT(
       subjectId: id,
       causerId: user.id,
     });
+    if (["clinics", "categories", "services", "doctors", "blogs", "sliders", "faqs", "pages", "currencies", "taxes", "reviews", "plugins"].includes(resource)) {
+      clearFrontendDataCache();
+      clearSettingsCache();
+    }
+    if (cfg.isUserType || ["roles", "permissions"].includes(resource)) {
+      clearAuthCache(cfg.isUserType ? id : undefined);
+    }
 
     return NextResponse.json({ status: true, message: "Updated successfully." });
   } catch (err) {
@@ -1190,6 +1205,13 @@ export async function DELETE(
     subjectId: id,
     causerId: user.id,
   });
+  if (["clinics", "categories", "services", "doctors", "blogs", "sliders", "faqs", "pages", "currencies", "taxes", "reviews", "plugins"].includes(resource)) {
+    clearFrontendDataCache();
+    clearSettingsCache();
+  }
+  if (cfg.isUserType || ["roles", "permissions"].includes(resource)) {
+    clearAuthCache(cfg.isUserType ? id : undefined);
+  }
 
   return NextResponse.json({ status: true, message: "Deleted successfully." });
 }

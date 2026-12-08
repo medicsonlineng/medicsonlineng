@@ -100,10 +100,6 @@ export function BackendShell({
     }
   }, []);
 
-  useEffect(() => {
-    fetchBackendNotifs();
-  }, [fetchBackendNotifs]);
-
   const openBackendNotifMenu = async () => {
     const next = !showNotifMenu;
     setShowNotifMenu(next);

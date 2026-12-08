@@ -2,6 +2,36 @@ import { connectDB } from "@/lib/db";
 import { Media, createWithAutoId } from "@/models";
 import { uploadToR2, resolvePublicAssetUrl } from "@/lib/r2";
 
+const KNOWN_MODEL_TYPE_VARIANTS: Record<string, string[]> = {
+  user: ["User", "App\\Models\\User", "App\\Models\\UserProfile"],
+  clinic: ["Clinic", "Clinics", "Modules\\Clinic\\Models\\Clinic", "Modules\\Clinic\\Models\\Clinics"],
+  clinics: ["Clinic", "Clinics", "Modules\\Clinic\\Models\\Clinic", "Modules\\Clinic\\Models\\Clinics"],
+  clinicsservice: ["ClinicsService", "Modules\\Clinic\\Models\\ClinicsService"],
+  clinicscategory: ["ClinicsCategory", "Modules\\Clinic\\Models\\ClinicsCategory"],
+  systemservice: ["SystemService", "Modules\\Clinic\\Models\\SystemService"],
+  slider: ["Slider", "Modules\\Slider\\Models\\Slider"],
+  supplier: ["Supplier", "Modules\\Pharma\\Models\\Supplier"],
+  blog: ["Blog", "Modules\\Blog\\Models\\Blog"],
+};
+
+function buildModelTypeFilter(modelTypePattern: RegExp | string): unknown {
+  if (typeof modelTypePattern === "string") {
+    const key = modelTypePattern.toLowerCase();
+    return KNOWN_MODEL_TYPE_VARIANTS[key]
+      ? { $in: KNOWN_MODEL_TYPE_VARIANTS[key] }
+      : new RegExp(`${modelTypePattern}$`, "i");
+  }
+  const src = modelTypePattern.source.toLowerCase();
+  if (src.includes("clinics?")) return { $in: KNOWN_MODEL_TYPE_VARIANTS.clinic };
+  if (src.includes("clinicscategory")) return { $in: KNOWN_MODEL_TYPE_VARIANTS.clinicscategory };
+  if (src.includes("systemservice")) return { $in: KNOWN_MODEL_TYPE_VARIANTS.systemservice };
+  if (src.includes("slider")) return { $in: KNOWN_MODEL_TYPE_VARIANTS.slider };
+  if (src.includes("supplier")) return { $in: KNOWN_MODEL_TYPE_VARIANTS.supplier };
+  if (src.includes("blog")) return { $in: KNOWN_MODEL_TYPE_VARIANTS.blog };
+  if (src.includes("user")) return { $in: KNOWN_MODEL_TYPE_VARIANTS.user };
+  return modelTypePattern;
+}
+
 export async function getMediaMap(
   modelTypePattern: RegExp | string,
   modelIds: number[],
@@ -13,16 +43,14 @@ export async function getMediaMap(
 
   const filter: Record<string, unknown> = {
     model_id: { $in: modelIds },
-    model_type:
-      typeof modelTypePattern === "string"
-        ? new RegExp(`${modelTypePattern}$`, "i")
-        : modelTypePattern,
+    model_type: buildModelTypeFilter(modelTypePattern),
   };
   if (collectionName) filter.collection_name = collectionName;
 
   const docs = await Media.find(filter)
+    .select("model_id url")
     .sort({ id: -1 })
-    .lean<Array<{ model_id: number; url?: string; file_name?: string }>>();
+    .lean<Array<{ model_id: number; url?: string }>>();
 
   for (const d of docs) {
     const mid = Number(d.model_id);

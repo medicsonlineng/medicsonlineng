@@ -94,7 +94,7 @@ export default function ServicesAdminPage() {
             </span>
           ),
         },
-        { key: "is_video_consultancy", label: "Mode", render: (r) => (Number(r.is_video_consultancy) === 1 ? <span className="badge bg-success">Telemed</span> : <span className="badge bg-light text-dark">In-Clinic</span>) },
+        { key: "is_video_consultancy", label: "Mode", render: (r) => (Number(r.is_video_consultancy) === 1 ? <span className="badge bg-success">Telemed</span> : <span className="badge bg-body-secondary text-body">In-Clinic</span>) },
         { key: "status", label: "Status", type: "status" },
       ]}
       fields={[

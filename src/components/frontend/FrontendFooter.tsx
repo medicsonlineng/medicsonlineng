@@ -89,7 +89,7 @@ export function FrontendFooter({
                             <h6 className="service-title line-count-1 mt-0 mb-2">
                               <Link href={`/service-details/${svc.id}`}>{svc.name}</Link>
                             </h6>
-                            <p className="font-size-12">{svc.duration_min} Minutes</p>
+                            <p className="font-size-12 text-white-50 mb-0">{svc.duration_min} Minutes</p>
                           </div>
                         </div>
                       </li>

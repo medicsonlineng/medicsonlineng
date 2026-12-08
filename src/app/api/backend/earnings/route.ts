@@ -163,7 +163,7 @@ export async function GET(request: NextRequest) {
   const staff = await User.find(userQuery).sort({ id: 1 }).lean<Array<Record<string, unknown>>>();
   const staffIds = staff.map((u) => Number(u.id)).filter(Boolean);
 
-  const [mediaMap, empComms, allComms, comms, payouts, payoutRequestsRaw] = await Promise.all([
+  const [mediaMap, empComms, allComms, comms, payouts, payoutRequestsRaw, docClinicMappings] = await Promise.all([
     staffIds.length ? getMediaMap("User", staffIds) : new Map<number, string>(),
     staffIds.length
       ? EmployeeCommission.find({ employee_id: { $in: staffIds }, deleted_at: null }).lean<
@@ -197,7 +197,40 @@ export async function GET(request: NextRequest) {
           .limit(80)
           .lean<Array<Record<string, unknown>>>()
       : [],
+    roleType === "doctor" && staffIds.length
+      ? DoctorClinicMapping.find({ doctor_id: { $in: staffIds }, deleted_at: null }).lean<
+          Array<{ doctor_id: number; clinic_id: number }>
+        >()
+      : [],
   ]);
+
+  const docClinicIds = Array.from(
+    new Set([
+      ...docClinicMappings.map((m) => Number(m.clinic_id)),
+      ...staff.map((u) => Number(u.clinic_id || 0)),
+    ].filter(Boolean))
+  );
+  const docClinics =
+    roleType === "doctor" && docClinicIds.length
+      ? await Clinic.find({ id: { $in: docClinicIds }, deleted_at: null })
+          .select("id name doctor_commission_mode override_commission_id doctor_payout_responsibility")
+          .lean<
+            Array<{
+              id: number;
+              name?: string;
+              doctor_commission_mode?: string;
+              override_commission_id?: number | null;
+              doctor_payout_responsibility?: string;
+            }>
+          >()
+      : [];
+  const docClinicObjMap = new Map(docClinics.map((c) => [Number(c.id), c]));
+  const doctorPrimaryClinicMap = new Map<number, number>();
+  for (const m of docClinicMappings) {
+    if (!doctorPrimaryClinicMap.has(Number(m.doctor_id))) {
+      doctorPrimaryClinicMap.set(Number(m.doctor_id), Number(m.clinic_id));
+    }
+  }
 
   const commDefMap = new Map(allComms.map((c) => [Number(c.id), c]));
 
@@ -419,6 +452,66 @@ export async function GET(request: NextRequest) {
     );
     const availableToRequest = Math.max(0, round2(unpaidCommission - pendingRequestedAmount));
 
+    const primaryCid = doctorPrimaryClinicMap.get(uid) || Number(u.clinic_id || 0);
+    const docClinic = primaryCid ? docClinicObjMap.get(primaryCid) : undefined;
+    const overrideMode =
+      roleType === "doctor" ? String(docClinic?.doctor_commission_mode || "per_doctor") : "per_doctor";
+    const overrideCommDef =
+      roleType === "doctor" && overrideMode === "hospital_override" && docClinic?.override_commission_id
+        ? commDefMap.get(Number(docClinic.override_commission_id))
+        : undefined;
+    const effectiveCommissions =
+      roleType === "doctor" && overrideMode === "salaried_zero"
+        ? []
+        : overrideCommDef
+        ? [
+            {
+              id: Number(overrideCommDef.id),
+              title: `${String(overrideCommDef.title || "Hospital Override")} (Hospital Override)`,
+              commission_type: String(overrideCommDef.commission_type || "percentage"),
+              commission_value: Number(overrideCommDef.commission_value || 0),
+              type: String(overrideCommDef.type || "doctor_commission"),
+            },
+          ]
+        : assignedCommissions;
+
+    let ledgerPayerRole: "admin" | "vendor" | null = null;
+    for (const cm of unpaidMine) {
+      try {
+        const parsed = typeof cm.commissions === "string" ? JSON.parse(cm.commissions) : cm.commissions;
+        if (parsed && !Array.isArray(parsed) && parsed.payer_role === "vendor") {
+          ledgerPayerRole = "vendor";
+          break;
+        }
+      } catch {
+        // ignore JSON parse warnings
+      }
+    }
+
+    const payerRole: "admin" | "vendor" =
+      roleType === "doctor"
+        ? ledgerPayerRole ||
+          (docClinic?.doctor_payout_responsibility === "hospital_pays_doctor" ? "vendor" : "admin")
+        : "admin";
+    const payerLabel =
+      roleType === "doctor" && payerRole === "vendor"
+        ? "Hospital / Clinic Admin"
+        : "Super Admin (MedicsOnline)";
+    const commissionSourceLabel =
+      roleType !== "doctor"
+        ? "Assigned Plan"
+        : overrideMode === "hospital_override"
+        ? "Hospital Override Plan"
+        : overrideMode === "salaried_zero"
+        ? "Salaried Staff (0%)"
+        : "Doctor Individual Plan";
+    const rowCanPayOut =
+      scope.isSuperAdmin
+        ? roleType !== "doctor" || payerRole === "admin"
+        : scope.isVendor
+        ? roleType === "pharma" || (roleType === "doctor" && payerRole === "vendor")
+        : false;
+
     return {
       employee_id: uid,
       full_name: roleType === "doctor" ? `Dr. ${fullName}` : fullName,
@@ -438,6 +531,11 @@ export async function GET(request: NextRequest) {
       payout_count: myPayouts.length,
       pending_requested_amount: pendingRequestedAmount,
       available_to_request: availableToRequest,
+      payer_role: payerRole,
+      payer_label: payerLabel,
+      commission_source_label: commissionSourceLabel,
+      clinic_name: docClinic?.name || "",
+      can_pay_out: rowCanPayOut,
       bank_details: {
         payout_method: String(u.payout_method || "bank_transfer"),
         bank_name: String(u.bank_name || ""),
@@ -446,7 +544,7 @@ export async function GET(request: NextRequest) {
         bank_code: String(u.bank_code || ""),
         payout_notes: String(u.payout_notes || ""),
       },
-      assigned_commissions: assignedCommissions,
+      assigned_commissions: effectiveCommissions,
     };
   });
 
@@ -488,7 +586,10 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  const canPayout = scope.isSuperAdmin || (scope.isVendor && roleType !== "vendor");
+  const rowPayableExists = rows.some((r) => r.can_pay_out);
+  const canPayout = scope.isSuperAdmin
+    ? rowPayableExists || roleType !== "doctor"
+    : scope.isVendor && roleType !== "vendor" && rowPayableExists;
   const canRequestPayout =
     !scope.isSuperAdmin &&
     !(scope.isVendor && roleType !== "vendor") &&
@@ -639,12 +740,22 @@ export async function POST(request: NextRequest) {
       .select({ id: 1 })
       .limit(10)
       .lean<Array<{ id: number }>>();
-    const clinicDoc = clinicId ? await Clinic.findOne({ id: clinicId }).lean<{ vendor_id?: number }>() : null;
+    const clinicDoc = clinicId
+      ? await Clinic.findOne({ id: clinicId }).lean<{ vendor_id?: number; doctor_payout_responsibility?: string }>()
+      : null;
+    const doctorPayoutResponsibility =
+      String(clinicDoc?.doctor_payout_responsibility || "") === "hospital_pays_doctor"
+        ? "hospital_pays_doctor"
+        : "platform_escrow";
     const notifyIds = Array.from(
-      new Set([
-        ...admins.map((a) => Number(a.id)),
-        ...(userType !== "vendor" && clinicDoc?.vendor_id ? [Number(clinicDoc.vendor_id)] : []),
-      ])
+      new Set(
+        userType === "doctor" && doctorPayoutResponsibility === "hospital_pays_doctor" && clinicDoc?.vendor_id
+          ? [Number(clinicDoc.vendor_id)]
+          : [
+              ...admins.map((a) => Number(a.id)),
+              ...(userType !== "vendor" && clinicDoc?.vendor_id ? [Number(clinicDoc.vendor_id)] : []),
+            ]
+      )
     ).filter(Boolean);
 
     const createdReq = await createWithAutoId(PayoutRequest, "payout_requests", {
@@ -703,14 +814,34 @@ export async function POST(request: NextRequest) {
     const employeeId = Number(reqDoc.employee_id || 0);
     const userType = String(reqDoc.user_type || "doctor");
 
+    let docPayerRole: "admin" | "vendor" = "admin";
+    if (userType === "doctor") {
+      const reqCid = Number(reqDoc.clinic_id || 0);
+      const mapRow = !reqCid
+        ? await DoctorClinicMapping.findOne({ doctor_id: employeeId, deleted_at: null }).lean<{ clinic_id?: number }>()
+        : null;
+      const cid = reqCid || Number(mapRow?.clinic_id || 0);
+      if (cid) {
+        const cl = await Clinic.findOne({ id: cid }).lean<{ doctor_payout_responsibility?: string }>();
+        if (cl?.doctor_payout_responsibility === "hospital_pays_doctor") docPayerRole = "vendor";
+      }
+    }
+
     const canSettle =
-      scope.isSuperAdmin ||
-      (scope.isVendor &&
-        ((userType === "doctor" && scope.doctorIds.includes(employeeId)) ||
-          (userType === "pharma" && scope.pharmaIds.includes(employeeId))));
+      userType === "doctor"
+        ? docPayerRole === "vendor"
+          ? scope.isVendor && scope.doctorIds.includes(employeeId)
+          : scope.isSuperAdmin
+        : scope.isSuperAdmin || (scope.isVendor && userType === "pharma" && scope.pharmaIds.includes(employeeId));
 
     if (!canSettle) {
-      return NextResponse.json({ status: false, message: "Forbidden: insufficient privileges." }, { status: 403 });
+      const reasonMsg =
+        userType === "doctor" && docPayerRole === "vendor"
+          ? "Forbidden: This clinic uses 'Hospital Pays Doctor Directly' mode, so only that Hospital's Clinic Admin settles its doctors."
+          : userType === "doctor" && scope.isVendor
+          ? "Forbidden: This clinic uses Platform Escrow (Super Admin settles doctors directly). Switch Clinic Settings -> Doctor Payout Responsibility if Hospital settles directly."
+          : "Forbidden: insufficient privileges.";
+      return NextResponse.json({ status: false, message: reasonMsg }, { status: 403 });
     }
 
     if (action === "reject_request") {
@@ -818,17 +949,30 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ status: false, message: "Payout description is required." }, { status: 422 });
   }
 
+  let docPayerRole: "admin" | "vendor" = "admin";
+  if (userType === "doctor") {
+    const mapRow = await DoctorClinicMapping.findOne({ doctor_id: employeeId, deleted_at: null }).lean<{ clinic_id?: number }>();
+    if (mapRow?.clinic_id) {
+      const cl = await Clinic.findOne({ id: Number(mapRow.clinic_id) }).lean<{ doctor_payout_responsibility?: string }>();
+      if (cl?.doctor_payout_responsibility === "hospital_pays_doctor") docPayerRole = "vendor";
+    }
+  }
+
   const canSettle =
-    scope.isSuperAdmin ||
-    (scope.isVendor &&
-      ((userType === "doctor" && scope.doctorIds.includes(employeeId)) ||
-        (userType === "pharma" && scope.pharmaIds.includes(employeeId))));
+    userType === "doctor"
+      ? docPayerRole === "vendor"
+        ? scope.isVendor && scope.doctorIds.includes(employeeId)
+        : scope.isSuperAdmin
+      : scope.isSuperAdmin || (scope.isVendor && userType === "pharma" && scope.pharmaIds.includes(employeeId));
 
   if (!canSettle) {
-    return NextResponse.json(
-      { status: false, message: "Forbidden: insufficient privileges to settle payout." },
-      { status: 403 }
-    );
+    const reasonMsg =
+      userType === "doctor" && docPayerRole === "vendor"
+        ? "This doctor is settled directly by their Hospital/Clinic Admin (Hospital receives gross pool)."
+        : userType === "doctor" && scope.isVendor
+        ? "This doctor is paid by MedicsOnline Super Admin from platform escrow. Switch Clinic payout mode in Clinics to manage payouts locally."
+        : "Forbidden: insufficient privileges to settle payout.";
+    return NextResponse.json({ status: false, message: reasonMsg }, { status: 403 });
   }
 
   const [unpaidDocs, recipientDoc] = await Promise.all([

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, clearAuthCache } from "@/lib/auth";
 import { isStrictAdminRole } from "@/lib/rbac";
 import { Role, Permission, RoleHasPermission, createWithAutoId } from "@/models";
 
@@ -77,6 +77,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ status: false, message: "Super Admin permissions cannot be cleared." }, { status: 422 });
     }
     await RoleHasPermission.deleteMany({ role_id: targetRoleId });
+    clearAuthCache();
     return NextResponse.json({ status: true, message: "Role permissions reset successfully." });
   }
 
@@ -91,6 +92,7 @@ export async function POST(request: NextRequest) {
       permissionIds.map((pid) => ({ role_id: roleId, permission_id: pid }))
     );
   }
+  clearAuthCache();
 
   return NextResponse.json({ status: true, message: "Role permissions updated successfully." });
 }

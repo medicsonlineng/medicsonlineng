@@ -42,6 +42,11 @@ interface EarningRow {
   payout_count: number;
   pending_requested_amount?: number;
   available_to_request?: number;
+  payer_role?: "admin" | "vendor";
+  payer_label?: string;
+  commission_source_label?: string;
+  clinic_name?: string;
+  can_pay_out?: boolean;
   bank_details?: BankDetails;
   assigned_commissions?: CommissionDef[];
 }
@@ -799,25 +804,26 @@ export function EarningsView({
                 <th>{countLabel}</th>
                 <th>{revenueLabel}</th>
                 <th>{roleType === "vendor" ? "Staff Commission" : "Commission Earned"}</th>
+                {roleType === "doctor" && <th>Payer &amp; Rule</th>}
                 <th>Admin Earning</th>
                 {roleType === "vendor" && <th>Bed Charges</th>}
                 {roleType === "vendor" && <th>Clinic Admin Share</th>}
                 <th>Payout Account</th>
                 <th>Paid Out</th>
                 <th>Total Pay (Unpaid)</th>
-                {canPayout && <th className="text-end">Action</th>}
+                <th className="text-end">Action</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={11} className="text-center py-4">
+                  <td colSpan={12} className="text-center py-4">
                     <div className="spinner-border spinner-border-sm text-primary" />
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="text-center py-5 text-muted">
+                  <td colSpan={12} className="text-center py-5 text-muted">
                     No earnings records found.
                   </td>
                 </tr>
@@ -850,6 +856,24 @@ export function EarningsView({
                         </div>
                       )}
                     </td>
+                    {roleType === "doctor" && (
+                      <td>
+                        <div className="d-flex flex-column gap-1">
+                          <span
+                            className={`badge ${
+                              r.payer_role === "vendor"
+                                ? "bg-warning-subtle text-warning"
+                                : "bg-primary-subtle text-primary"
+                            }`}
+                          >
+                            {r.payer_label || "Super Admin (MedicsOnline)"}
+                          </span>
+                          <small className="text-muted">
+                            {r.commission_source_label || "Doctor Plan"}
+                          </small>
+                        </div>
+                      </td>
+                    )}
                     <td>{currency}{r.admin_earnings.toFixed(2)}</td>
                     {roleType === "vendor" && (
                       <td>{currency}{Number(r.bed_charges || 0).toFixed(2)}</td>
@@ -883,8 +907,8 @@ export function EarningsView({
                         </div>
                       )}
                     </td>
-                    {canPayout && (
-                      <td className="text-end">
+                    <td className="text-end">
+                      {(r.can_pay_out ?? canPayout) ? (
                         <button
                           type="button"
                           disabled={r.unpaid_amount <= 0}
@@ -893,8 +917,12 @@ export function EarningsView({
                         >
                           <i className="ph ph-hand-coins me-1" /> Pay Out
                         </button>
-                      </td>
-                    )}
+                      ) : (
+                        <span className="badge bg-info-subtle text-info">
+                          {r.payer_role === "vendor" ? "Hospital Settles" : "Platform Settles"}
+                        </span>
+                      )}
+                    </td>
                   </tr>
                 ))
               )}

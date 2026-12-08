@@ -22,6 +22,9 @@ export const Clinic = createKiviModel(
     "status": { type: Number, default: null },
     "time_slot": { type: Number, default: null },
     "vendor_id": { type: Number, default: null },
+    "doctor_commission_mode": { type: String, default: "per_doctor" },
+    "override_commission_id": { type: Number, default: null },
+    "doctor_payout_responsibility": { type: String, default: "platform_escrow" },
     "created_by": { type: Number, default: null },
     "updated_by": { type: Number, default: null },
     "deleted_by": { type: Number, default: null },
@@ -29,7 +32,13 @@ export const Clinic = createKiviModel(
     "updated_at": { type: Date, default: null },
     "deleted_at": { type: Date, default: null },
   },
-  [{"fields":{"vendor_id":1,"status":1}},{"fields":{"slug":1}}]
+  [
+    {"fields":{"vendor_id":1,"status":1}},
+    {"fields":{"slug":1}},
+    {"fields":{"status":1,"deleted_at":1}},
+    {"fields":{"city":1}},
+    {"fields":{"state":1}}
+  ]
 );
 
 export const ClinicGallery = createKiviModel(
@@ -47,7 +56,7 @@ export const ClinicGallery = createKiviModel(
     "updated_at": { type: Date, default: null },
     "deleted_at": { type: Date, default: null },
   },
-  []
+  [{"fields":{"clinic_id":1,"deleted_at":1}}]
 );
 
 export const ClinicSession = createKiviModel(
@@ -68,7 +77,7 @@ export const ClinicSession = createKiviModel(
     "updated_at": { type: Date, default: null },
     "deleted_at": { type: Date, default: null },
   },
-  []
+  [{"fields":{"clinic_id":1,"deleted_at":1}}]
 );
 
 export const ClinicHour = createKiviModel(

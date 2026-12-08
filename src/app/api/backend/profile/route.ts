@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { getSessionUser, hashPassword, verifyPassword } from "@/lib/auth";
+import { getSessionUser, hashPassword, verifyPassword, clearAuthCache } from "@/lib/auth";
 import { isBackendStaff } from "@/lib/rbac";
 import { clearModelMedia, syncMediaFromUrl } from "@/lib/media";
 import { resolvePublicAssetUrl } from "@/lib/r2";
@@ -158,6 +158,7 @@ export async function POST(request: NextRequest) {
         ),
         clearModelMedia({ modelType: "User", modelId: session.id, collectionName: "profile_image" }),
       ]);
+      clearAuthCache(session.id);
       return NextResponse.json({
         status: true,
         profile_image: "/img/avatar/avatar.webp",
@@ -178,6 +179,7 @@ export async function POST(request: NextRequest) {
         collectionName: "profile_image",
       }),
     ]);
+    clearAuthCache(session.id);
     return NextResponse.json({
       status: true,
       profile_image: resolvePublicAssetUrl(cleanUrl, "/img/avatar/avatar.webp"),
@@ -407,6 +409,7 @@ export async function POST(request: NextRequest) {
     description: `Updated personal profile for ${firstName} ${lastName}`,
     causerId: session.id,
   });
+  clearAuthCache(session.id);
 
   return NextResponse.json({
     status: true,

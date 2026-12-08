@@ -133,15 +133,19 @@ export function AppProvider({
     const saved = (localStorage.getItem("data-bs-theme") as "light" | "dark") || "light";
     setTheme(saved);
     document.documentElement.setAttribute("data-bs-theme", saved);
+    document.documentElement.classList.toggle("dark", saved === "dark");
     document.body.setAttribute("data-bs-theme", saved);
-    refreshAuth();
-  }, [refreshAuth]);
+    if (!initialState) {
+      refreshAuth();
+    }
+  }, [refreshAuth, initialState]);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
       const next = prev === "dark" ? "light" : "dark";
       localStorage.setItem("data-bs-theme", next);
       document.documentElement.setAttribute("data-bs-theme", next);
+      document.documentElement.classList.toggle("dark", next === "dark");
       document.body.setAttribute("data-bs-theme", next);
       return next;
     });

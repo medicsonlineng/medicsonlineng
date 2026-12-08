@@ -82,11 +82,7 @@ export function GlobalBookingOffcanvas({
     }
   }, []);
 
-  // Pre-load options as soon as staff portal mounts AND refresh if empty when opened
-  useEffect(() => {
-    fetchFormOptions();
-  }, [fetchFormOptions]);
-
+  // Lazy-load booking dropdown options only when drawer opens (avoids 4 heavy queries on every page load)
   useEffect(() => {
     if (open && patients.length === 0 && !loadingOpts) {
       fetchFormOptions();
