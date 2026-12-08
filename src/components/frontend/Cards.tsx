@@ -139,11 +139,12 @@ export function ServiceCard({
   );
 }
 
-export function ClinicCard({ clinic }: { clinic: EnrichedClinic }) {
+export function ClinicCard({ clinic, detailHref }: { clinic: EnrichedClinic; detailHref?: string }) {
+  const href = detailHref || `/clinic-details/${clinic.id}`;
   return (
     <div className="clinics-card p-3 rounded h-100 d-flex flex-column">
       <div className="position-relative">
-        <Link href={`/clinic-details/${clinic.id}`} className="d-block">
+        <Link href={href} className="d-block">
           <div className="clinics-img d-block w-100">
             <img
               src={clinic.file_url}
@@ -167,7 +168,7 @@ export function ClinicCard({ clinic }: { clinic: EnrichedClinic }) {
       </div>
 
       <h6 className="clinics-title line-count-1 mt-3 mb-2 pb-1">
-        <Link href={`/clinic-details/${clinic.id}`}>{clinic.name}</Link>
+        <Link href={href}>{clinic.name}</Link>
       </h6>
 
       <div className="clinics-content mb-3 flex-grow-1">
@@ -196,7 +197,7 @@ export function ClinicCard({ clinic }: { clinic: EnrichedClinic }) {
         )}
       </div>
 
-      <Link href={`/clinic-details/${clinic.id}`} className="text-secondary fw-bold">
+      <Link href={href} className="text-secondary fw-bold">
         View Detail
       </Link>
     </div>

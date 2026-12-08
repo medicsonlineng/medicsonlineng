@@ -3,17 +3,21 @@ import { notFound } from "next/navigation";
 import { getEnrichedClinics, getEnrichedDoctors, getEnrichedServices } from "@/lib/frontend-data";
 import { getPrimaryCurrency } from "@/lib/settings";
 import { Breadcrumb, DoctorCard, ServiceCard } from "@/components/frontend/Cards";
-import { LocationPickerMap } from "@/components/common/LocationPickerMap";
+import { ClinicDetailsMapSection } from "@/components/frontend/ClinicDetailsMapSection";
 
 export const dynamic = "force-dynamic";
 
 export default async function ClinicDetailsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ lat?: string; lng?: string; loc?: string }>;
 }) {
-  const { id } = await params;
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
   const clinicId = Number(id);
+  const userLat = sp.lat !== undefined && sp.lat !== "" ? Number(sp.lat) : undefined;
+  const userLng = sp.lng !== undefined && sp.lng !== "" ? Number(sp.lng) : undefined;
   const [clinics, services, doctors, currency] = await Promise.all([
     getEnrichedClinics({ ids: [clinicId], includeDetails: true }),
     getEnrichedServices({ clinicId }),
@@ -94,22 +98,6 @@ export default async function ClinicDetailsPage({
             </div>
           </div>
 
-          {(clinic.address || clinic.city_name || clinic.state_name || (clinic.latitude && clinic.longitude)) && (
-            <div className="mt-4">
-              <LocationPickerMap
-                readOnly
-                height={300}
-                titleLabel={clinic.name}
-                address={clinic.address || ""}
-                cityName={clinic.city_name || ""}
-                stateName={clinic.state_name || ""}
-                countryName={clinic.country_name || "Nigeria"}
-                latitude={clinic.latitude}
-                longitude={clinic.longitude}
-              />
-            </div>
-          )}
-
           {services.length > 0 && (
             <div className="mt-5">
               <h4 className="fw-semibold mb-4">Services at {clinic.name}</h4>
@@ -135,6 +123,14 @@ export default async function ClinicDetailsPage({
               </div>
             </div>
           )}
+
+          {/* Exact Map Section at Bottom Just Above Footer */}
+          <ClinicDetailsMapSection
+            clinic={clinic}
+            initialUserLat={userLat}
+            initialUserLng={userLng}
+            initialUserAddress={sp.loc || ""}
+          />
         </div>
       </section>
     </div>
