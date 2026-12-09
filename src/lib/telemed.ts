@@ -460,26 +460,45 @@ export async function resolveGoogleCalendarTokenWithFallback(opts: {
   return { token: null, organizerUserId: null };
 }
 
+export interface ZoomMeetingAttempt {
+  meeting: TelemedMeetingResult | null;
+  errorReason?: string;
+}
+
+function stripHtmlTags(html?: string): string {
+  return String(html || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * Generates a Zoom Server-to-Server OAuth video meeting matching KiviCare getzoomVideoUrl().
  */
-export async function createZoomMeeting(opts: {
+export async function createZoomMeetingDetailed(opts: {
   topic: string;
   startTimeIso: string;
   durationMinutes: number;
   agenda?: string;
   timeZone?: string;
-}): Promise<TelemedMeetingResult | null> {
+}): Promise<ZoomMeetingAttempt> {
   try {
     const settings = await getSettingsMap();
-    if (settings.is_zoom !== "1") return null;
+    if (settings.is_zoom !== "1") {
+      return { meeting: null, errorReason: "Zoom is disabled under Telemed Service Settings." };
+    }
     const check = await verifyZoomCredentials(
       settings.account_id || "",
       settings.client_id || "",
       settings.client_secret || ""
     );
-    if (!check.ok || !check.token) return null;
+    if (!check.ok || !check.token) {
+      return { meeting: null, errorReason: check.message };
+    }
 
+    const tz = sanitizeTimeZone(opts.timeZone || settings.default_time_zone || "Africa/Lagos");
+    const cleanAgenda = stripHtmlTags(opts.agenda) || "Online medical consultation via MedicsOnline";
     const meetingRes = await fetch("https://api.zoom.us/v2/users/me/meetings", {
       method: "POST",
       headers: {
@@ -487,35 +506,56 @@ export async function createZoomMeeting(opts: {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        topic: opts.topic || "MedicsOnline Video Consultation",
+        topic: String(opts.topic || "MedicsOnline Video Consultation").slice(0, 190),
         type: 2,
         start_time: opts.startTimeIso,
-        timezone: opts.timeZone || settings.default_time_zone || "UTC",
-        duration: opts.durationMinutes || 30,
-        agenda: opts.agenda || "Online medical consultation via MedicsOnline",
+        timezone: tz,
+        duration: Math.max(5, Number(opts.durationMinutes || 30)),
+        agenda: cleanAgenda.slice(0, 1900),
         settings: {
           host_video: true,
           participant_video: true,
           join_before_host: true,
           mute_upon_entry: false,
+          audio: "voip",
+          auto_recording: "cloud",
         },
       }),
     });
 
-    if (!meetingRes.ok) return null;
+    if (!meetingRes.ok) {
+      const errBody = (await meetingRes.json().catch(() => ({}))) as { message?: string; code?: number };
+      return {
+        meeting: null,
+        errorReason: errBody.message || `Zoom API returned HTTP ${meetingRes.status}.`,
+      };
+    }
     const meeting = (await meetingRes.json()) as { start_url?: string; join_url?: string };
     if (meeting.start_url && meeting.join_url) {
       return {
-        provider: "zoom",
-        start_video_link: meeting.start_url,
-        join_video_link: meeting.join_url,
+        meeting: {
+          provider: "zoom",
+          start_video_link: meeting.start_url,
+          join_video_link: meeting.join_url,
+        },
       };
     }
-    return null;
+    return { meeting: null, errorReason: "Zoom API did not return start_url and join_url." };
   } catch (err) {
     console.warn("[Telemed] Zoom creation fallback:", err);
-    return null;
+    return { meeting: null, errorReason: (err as Error)?.message || "Zoom meeting creation error." };
   }
+}
+
+export async function createZoomMeeting(opts: {
+  topic: string;
+  startTimeIso: string;
+  durationMinutes: number;
+  agenda?: string;
+  timeZone?: string;
+}): Promise<TelemedMeetingResult | null> {
+  const res = await createZoomMeetingDetailed(opts);
+  return res.meeting;
 }
 
 /**
@@ -906,13 +946,17 @@ export async function provisionTelemedLinkDetailed(
   }
 
   if (!result && settings.is_zoom === "1") {
-    result = await createZoomMeeting({
+    const zoomAttempt = await createZoomMeetingDetailed({
       topic: summary,
       agenda,
-      startTimeIso: window.startIso,
+      startTimeIso: window.startLocal,
       durationMinutes: opts.durationMinutes,
       timeZone: tz,
     });
+    result = zoomAttempt.meeting;
+    if (!result && zoomAttempt.errorReason && !errorReason) {
+      errorReason = zoomAttempt.errorReason;
+    }
   }
 
   // Match PHP Mail::to([$doctorEmail, $patientEmail])->send(new AppointmentConfirmation)
