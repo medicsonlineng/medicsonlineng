@@ -11,12 +11,6 @@ import { SortableTh } from "@/components/backend/SortableTh";
 import { useApp } from "@/components/providers/AppProvider";
 import { getGatewayDisplayLabel } from "@/lib/payment-gateways";
 import type { SortDirection } from "@/lib/table-sort";
-import {
-  clearSwrClientCache,
-  fetchCachedSelectResources,
-  getSwrClientCache,
-  setSwrClientCache,
-} from "@/lib/client-select-cache";
 
 interface ApptRow {
   id: number;
@@ -175,28 +169,22 @@ export default function AppointmentsListPage() {
 
   useEffect(() => {
     setMounted(true);
-    const loadFilterOpts = () => {
-      fetchCachedSelectResources(
-        ["clinics", "doctors", "customers", "services"],
-        user?.id || "anon"
-      )
-        .then((dataByRes) => {
+    fetch("/api/backend/select-options?resources=clinics,doctors,customers,services", {
+      credentials: "include",
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.status && d.data) {
           setFilterOpts({
-            clinics: (dataByRes.clinics || []) as FilterOptions["clinics"],
-            doctors: (dataByRes.doctors || []) as FilterOptions["doctors"],
-            customers: (dataByRes.customers || []) as FilterOptions["customers"],
-            services: (dataByRes.services || []) as FilterOptions["services"],
+            clinics: d.data.clinics || [],
+            doctors: d.data.doctors || [],
+            customers: d.data.customers || [],
+            services: d.data.services || [],
           });
-        })
-        .catch(() => undefined);
-    };
-    if (filterDrawerOpen) {
-      loadFilterOpts();
-      return;
-    }
-    const timer = window.setTimeout(loadFilterOpts, 350);
-    return () => window.clearTimeout(timer);
-  }, [filterDrawerOpen, user?.id]);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (!advDraft.user_id) {
@@ -214,63 +202,43 @@ export default function AppointmentsListPage() {
 
   const activeAdvCount = Object.values(advApplied).filter(Boolean).length;
 
-  const loadData = useCallback(async (forceFresh = false) => {
-    const sp = new URLSearchParams({ page: String(page), limit: "15" });
-    if (search.trim()) sp.set("search", search.trim());
-    if (statusFilter) sp.set("status", statusFilter);
-    if (paymentFilter !== "") sp.set("payment_status", paymentFilter);
-    if (advApplied.clinic_id) sp.set("clinic_id", advApplied.clinic_id);
-    if (advApplied.doctor_id && showDoctorColumn) sp.set("doctor_id", advApplied.doctor_id);
-    if (advApplied.user_id) sp.set("user_id", advApplied.user_id);
-    if (advApplied.service_id) sp.set("service_id", advApplied.service_id);
-    if (advApplied.consultation_type) sp.set("consultation_type", advApplied.consultation_type);
-    if (advApplied.date_from) sp.set("date_from", advApplied.date_from);
-    if (advApplied.date_to) sp.set("date_to", advApplied.date_to);
-    if (sortBy && sortDir) {
-      sp.set("sortBy", sortBy);
-      sp.set("sortDir", sortDir);
-    }
-
-    const swrKey = `appts:${user?.id || 0}:${sp.toString()}`;
-    const cached = !forceFresh
-      ? getSwrClientCache<{ rows: ApptRow[]; currency: string; total: number; pages: number }>(swrKey)
-      : null;
-    if (cached) {
-      setRows(cached.rows);
-      setCurrency(cached.currency);
-      setTotal(cached.total);
-      setPages(cached.pages);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
+  const loadData = useCallback(async () => {
+    setLoading(true);
     try {
+      const sp = new URLSearchParams({ page: String(page), limit: "15" });
+      if (search.trim()) sp.set("search", search.trim());
+      if (statusFilter) sp.set("status", statusFilter);
+      if (paymentFilter !== "") sp.set("payment_status", paymentFilter);
+      if (advApplied.clinic_id) sp.set("clinic_id", advApplied.clinic_id);
+      if (advApplied.doctor_id && showDoctorColumn) sp.set("doctor_id", advApplied.doctor_id);
+      if (advApplied.user_id) sp.set("user_id", advApplied.user_id);
+      if (advApplied.service_id) sp.set("service_id", advApplied.service_id);
+      if (advApplied.consultation_type) sp.set("consultation_type", advApplied.consultation_type);
+      if (advApplied.date_from) sp.set("date_from", advApplied.date_from);
+      if (advApplied.date_to) sp.set("date_to", advApplied.date_to);
+      if (sortBy && sortDir) {
+        sp.set("sortBy", sortBy);
+        sp.set("sortDir", sortDir);
+      }
+
       const res = await fetch(`/api/backend/appointments?${sp.toString()}`, {
         credentials: "include",
         cache: "no-store",
       });
       const d = await res.json();
       if (d.status) {
-        const nextCurr = d.currency?.currency_symbol || "₦";
-        const nextTotal = d.pagination?.total || 0;
-        const nextPages = d.pagination?.pages || 1;
         setRows(d.data || []);
-        setCurrency(nextCurr);
-        setTotal(nextTotal);
-        setPages(nextPages);
+        setCurrency(d.currency?.currency_symbol || "₦");
+        setTotal(d.pagination?.total || 0);
+        setPages(d.pagination?.pages || 1);
         setSelectedIds([]);
-        setSwrClientCache(
-          swrKey,
-          { rows: d.data || [], currency: nextCurr, total: nextTotal, pages: nextPages },
-          15_000
-        );
       } else {
         toast.error(d.message || "Failed to load appointments.");
       }
     } finally {
       setLoading(false);
     }
-  }, [page, search, statusFilter, paymentFilter, advApplied, showDoctorColumn, sortBy, sortDir, user?.id]);
+  }, [page, search, statusFilter, paymentFilter, advApplied, showDoctorColumn, sortBy, sortDir]);
 
   const handleSort = (key: string) => {
     setPage(1);
@@ -321,8 +289,7 @@ export default function AppointmentsListPage() {
         ? `Cancelled — ${currency}${d.refund_amount.toFixed(2)} refunded to wallet!`
         : `Status updated to ${STATUS_BADGE_MAP[newStatus]?.label || newStatus}.`
     );
-    clearSwrClientCache();
-    loadData(true);
+    loadData();
   };
 
   const handlePaymentStatusChange = async (id: number, payStatus: number) => {
@@ -335,8 +302,7 @@ export default function AppointmentsListPage() {
     const d = await res.json();
     if (!d.status) return toast.error(d.message);
     toast.success(payStatus === 1 ? "Payment marked as Paid." : "Payment set to Pending.");
-    clearSwrClientCache();
-    loadData(true);
+    loadData();
   };
 
   const handleDelete = async (id: number) => {
@@ -356,8 +322,7 @@ export default function AppointmentsListPage() {
     const d = await res.json();
     if (d.status) {
       toast.success("Appointment deleted.");
-      clearSwrClientCache();
-      loadData(true);
+      loadData();
     } else {
       toast.error(d.message || "Delete failed.");
     }
@@ -383,8 +348,7 @@ export default function AppointmentsListPage() {
       toast.success(d.message || "Selected appointments deleted.");
       setBulkAction("");
       setSelectedIds([]);
-      clearSwrClientCache();
-      loadData(true);
+      loadData();
     } else {
       toast.error(d.message || "Bulk delete failed.");
     }
@@ -595,7 +559,6 @@ export default function AppointmentsListPage() {
                       <td className={!showBulkActions ? "ps-3 text-nowrap" : "text-nowrap"}>
                         <Link
                           href={`/app/appointments/clinicAppointmentDetail/${r.id}`}
-                          prefetch={false}
                           className="fw-bold text-primary text-decoration-none"
                         >
                           #{r.id}
@@ -803,7 +766,6 @@ export default function AppointmentsListPage() {
                           {r.encounter_id && (
                             <Link
                               href={`/app/encounter/encounter-detail-page/${r.encounter_id}`}
-                              prefetch={false}
                               className="btn btn-sm btn-outline-primary"
                               title="Encounter Detail"
                             >
@@ -814,7 +776,6 @@ export default function AppointmentsListPage() {
                           {!isDoctorOnly && r.has_prescriptions && r.encounter_id && (
                             <Link
                               href={`/app/encounter/encounter-detail-page/${r.encounter_id}`}
-                              prefetch={false}
                               className="btn btn-sm btn-outline-secondary"
                               title="View Prescriptions"
                             >
@@ -836,7 +797,6 @@ export default function AppointmentsListPage() {
 
                           <Link
                             href={`/app/appointments/clinicAppointmentDetail/${r.id}`}
-                            prefetch={false}
                             className="btn btn-sm btn-outline-info"
                             title="View Details"
                           >

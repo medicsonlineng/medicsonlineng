@@ -141,25 +141,20 @@ export async function createSanctumApiToken(userId: number, name = "MedicsOnline
   return `${tokenId}|${plain}`;
 }
 
-const HYDRATED_USER_TTL_MS = 45_000;
-const ROLE_PERM_TTL_MS = 120_000;
+const HYDRATED_USER_TTL_MS = 15_000;
+const ROLE_PERM_TTL_MS = 60_000;
 
 const hydratedUserCache = new Map<number, { user: AuthSessionUser; expiresAt: number }>();
-const hydratedUserInFlight = new Map<number, Promise<AuthSessionUser | null>>();
 let rolesCache: { list: Array<{ id: number; name: string }>; expiresAt: number } | null = null;
 let permissionsCache: { idToName: Map<number, string>; allNames: string[]; expiresAt: number } | null = null;
-let rolePermsMapCache: { byRole: Map<number, number[]>; expiresAt: number } | null = null;
 
 export function clearAuthCache(userId?: number): void {
   if (userId) {
     hydratedUserCache.delete(Number(userId));
-    hydratedUserInFlight.delete(Number(userId));
   } else {
     hydratedUserCache.clear();
-    hydratedUserInFlight.clear();
     rolesCache = null;
     permissionsCache = null;
-    rolePermsMapCache = null;
   }
 }
 
@@ -181,27 +176,6 @@ async function getPermissionsCached(): Promise<{ idToName: Map<number, string>; 
   return permissionsCache;
 }
 
-async function getRolePermsMapCached(): Promise<Map<number, number[]>> {
-  const now = Date.now();
-  if (rolePermsMapCache && rolePermsMapCache.expiresAt > now) return rolePermsMapCache.byRole;
-  const rows = await RoleHasPermission.find({})
-    .select("role_id permission_id")
-    .lean<Array<{ role_id: number; permission_id: number }>>();
-  const byRole = new Map<number, number[]>();
-  for (const r of rows) {
-    const rid = Number(r.role_id);
-    const pid = Number(r.permission_id);
-    let arr = byRole.get(rid);
-    if (!arr) {
-      arr = [];
-      byRole.set(rid, arr);
-    }
-    arr.push(pid);
-  }
-  rolePermsMapCache = { byRole, expiresAt: now + ROLE_PERM_TTL_MS };
-  return byRole;
-}
-
 export async function hydrateAuthUser(userId: number, forceRefresh = false): Promise<AuthSessionUser | null> {
   const now = Date.now();
   if (!forceRefresh) {
@@ -209,13 +183,10 @@ export async function hydrateAuthUser(userId: number, forceRefresh = false): Pro
     if (hit && hit.expiresAt > now) {
       return hit.user;
     }
-    const existing = hydratedUserInFlight.get(userId);
-    if (existing) return existing;
   }
 
-  const run = (async (): Promise<AuthSessionUser | null> => {
   await connectDB();
-  const [user, modelRoles, directPerms, media, allRoles, permsDirectory, rolePermsMap] = await Promise.all([
+  const [user, modelRoles, directPerms, media, allRoles, permsDirectory] = await Promise.all([
     User.findOne({ id: userId, deleted_at: null })
       .select("id first_name last_name email mobile gender date_of_birth address pincode latitude longitude user_type status is_banned profile_image avatar email_verified_at")
       .lean<Record<string, unknown>>(),
@@ -231,7 +202,6 @@ export async function hydrateAuthUser(userId: number, forceRefresh = false): Pro
       .lean<{ url?: string }>(),
     getRolesCached(),
     getPermissionsCached(),
-    getRolePermsMapCached(),
   ]);
   if (!user) return null;
 
@@ -258,9 +228,13 @@ export async function hydrateAuthUser(userId: number, forceRefresh = false): Pro
   } else {
     const permIdSet = new Set<number>();
     const resolvedRoleIds = roleDocs.map((r) => Number(r.id));
-    for (const rid of resolvedRoleIds) {
-      const pIds = rolePermsMap.get(rid) || [];
-      for (const pid of pIds) permIdSet.add(pid);
+    if (resolvedRoleIds.length > 0) {
+      const rps = await RoleHasPermission.find({
+        role_id: { $in: resolvedRoleIds },
+      })
+        .select("permission_id")
+        .lean<Array<{ permission_id: number }>>();
+      for (const rp of rps) permIdSet.add(Number(rp.permission_id));
     }
     for (const dp of directPerms) permIdSet.add(Number(dp.permission_id));
     permissions = Array.from(permIdSet)
@@ -305,16 +279,8 @@ export async function hydrateAuthUser(userId: number, forceRefresh = false): Pro
     permissions,
     email_verified_at: user.email_verified_at ? String(user.email_verified_at) : null,
   };
-  hydratedUserCache.set(userId, { user: hydrated, expiresAt: Date.now() + HYDRATED_USER_TTL_MS });
+  hydratedUserCache.set(userId, { user: hydrated, expiresAt: now + HYDRATED_USER_TTL_MS });
   return hydrated;
-  })().finally(() => {
-    hydratedUserInFlight.delete(userId);
-  });
-
-  if (!forceRefresh) {
-    hydratedUserInFlight.set(userId, run);
-  }
-  return run;
 }
 
 export const getSessionUser = cache(async (): Promise<AuthSessionUser | null> => {

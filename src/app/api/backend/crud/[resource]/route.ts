@@ -5,7 +5,6 @@ import { getSessionUser, hashPassword, clearAuthCache } from "@/lib/auth";
 import {
   assertRecordTenantAccess,
   buildResourceTenantFilter,
-  clearTenantScopeCache,
   hasResourcePermission,
   resolveTenantScope,
 } from "@/lib/rbac";
@@ -21,8 +20,6 @@ import { resolvePublicAssetUrl } from "@/lib/r2";
 import { syncAllInclusiveTaxServices } from "@/lib/pricing";
 import { clearFrontendDataCache } from "@/lib/frontend-data";
 import { clearSettingsCache, getPrimaryCurrency, getSetting } from "@/lib/settings";
-import { clearUserExtrasCache } from "@/lib/bootstrap";
-import { cachedCrudList, clearBackendCaches } from "@/lib/backend-cache";
 import { isGoogleCalendarTokenConnected } from "@/lib/telemed";
 import { logActivity } from "@/lib/notifications";
 import { buildExportBuffer } from "@/lib/excel";
@@ -178,36 +175,6 @@ function normalizeUserAvatar(raw: unknown): string {
     return "/img/avatar/avatar.webp";
   }
   return resolveAssetOrNull(s) || "/img/avatar/avatar.webp";
-}
-
-function invalidateResourceCaches(resource: string, isUserType?: string, targetUserId?: number): void {
-  clearBackendCaches();
-  clearTenantScopeCache(isUserType ? targetUserId : undefined);
-  if (
-    [
-      "clinics",
-      "categories",
-      "specializations",
-      "services",
-      "system-services",
-      "doctors",
-      "blogs",
-      "sliders",
-      "faqs",
-      "pages",
-      "currencies",
-      "taxes",
-      "reviews",
-      "plugins",
-    ].includes(resource)
-  ) {
-    clearFrontendDataCache();
-    clearSettingsCache();
-  }
-  if (isUserType || ["roles", "permissions"].includes(resource)) {
-    clearAuthCache(isUserType ? targetUserId : undefined);
-    clearUserExtrasCache(isUserType ? targetUserId : undefined);
-  }
 }
 
 export async function GET(
@@ -496,8 +463,6 @@ export async function GET(
 
   const sortBy = (sp.get("sortBy") || "").trim();
   const sortDir = (sp.get("sortDir") || "") as SortDirection;
-
-  const computeCrudPayload = async () => {
   const computedSortFields = new Set([
     "parent_name",
     "category_name",
@@ -560,7 +525,7 @@ export async function GET(
     return r;
   });
 
-  // Hydrate foreign key display names & media URLs for all relevant modules in two parallel waves
+  // Hydrate foreign key display names & media URLs for all relevant modules
   if (
     sanitized.length > 0 &&
     [
@@ -590,103 +555,129 @@ export async function GET(
     ].includes(resource)
   ) {
     const rowIds = sanitized.map((r) => Number(r.id)).filter(Boolean);
+    const initialDoctorUsers =
+      resource === "services" && rowIds.length
+        ? await DoctorServiceMapping.find({ service_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+        : [];
+    const initialServiceClinics =
+      resource === "services" && rowIds.length
+        ? await ClinicServiceMapping.find({ service_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+        : [];
+    const vendorAssignedClinics =
+      resource === "multivendors" && rowIds.length
+        ? await Clinic.find({ vendor_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+        : [];
+
+    const docUserIdsFromProfiles =
+      resource === "doctors" && rowIds.length
+        ? await Doctor.find({ doctor_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+        : [];
+
+    const uIds = Array.from(
+      new Set(
+        [
+          ...sanitized.flatMap((r) => [
+            Number(r.user_id || 0),
+            Number(r.patient_id || 0),
+            Number(r.doctor_id || 0),
+            Number(r.vendor_id || 0),
+            Number(r.pharma_id || 0),
+            Number(r.author_id || 0),
+          ]),
+          ...initialDoctorUsers.map((m) => Number(m.doctor_id || 0)),
+          ...docUserIdsFromProfiles.map((d) => Number(d.vendor_id || 0)),
+        ].filter(Boolean)
+      )
+    );
+    const clIds = Array.from(
+      new Set(
+        [
+          ...sanitized.map((r) => Number(r.clinic_id || 0)),
+          ...initialServiceClinics.map((m) => Number(m.clinic_id || 0)),
+        ].filter(Boolean)
+      )
+    );
+    const btIds = Array.from(new Set(sanitized.map((r) => Number(r.bed_type_id || 0)).filter(Boolean)));
+    const bmIds = Array.from(new Set(sanitized.map((r) => Number(r.bed_master_id || 0)).filter(Boolean)));
+    const medIds = Array.from(new Set(sanitized.map((r) => Number(r.medicine_id || 0)).filter(Boolean)));
+    const supIds = Array.from(new Set(sanitized.map((r) => Number(r.supplier_id || 0)).filter(Boolean)));
+    const catIds = Array.from(new Set(sanitized.map((r) => Number(r.category_id || 0)).filter(Boolean)));
+    const svcIdsForReviews = ["reviews", "billing-records"].includes(resource)
+      ? Array.from(new Set(sanitized.map((r) => Number(r.service_id || 0)).filter(Boolean)))
+      : [];
     const billingEncIds =
       resource === "billing-records"
         ? Array.from(new Set(sanitized.map((r) => Number(r.encounter_id || 0)).filter(Boolean)))
         : [];
-    const parentIdsNeeded =
-      resource === "specializations" || resource === "categories"
-        ? Array.from(new Set(sanitized.map((r) => Number(r.parent_id || 0)).filter(Boolean)))
+    const [primaryCurr, invPrefixVal] =
+      resource === "billing-records"
+        ? await Promise.all([getPrimaryCurrency(), getSetting("inv_prefix", "INV-")])
+        : [null, "INV-"];
+    const billingEncDocs =
+      billingEncIds.length
+        ? await PatientEncounter.find({ id: { $in: billingEncIds } })
+            .select({ id: 1, appointment_id: 1 })
+            .lean<Array<{ id: number; appointment_id?: number }>>()
         : [];
-    const sliderCatIds =
-      resource === "sliders"
-        ? Array.from(new Set(sanitized.filter((r) => String(r.type) === "category").map((r) => Number(r.link_id || 0)).filter(Boolean)))
-        : [];
-    const sliderSvcIds =
-      resource === "sliders"
-        ? Array.from(new Set(sanitized.filter((r) => String(r.type) === "service").map((r) => Number(r.link_id || 0)).filter(Boolean)))
-        : [];
-    const sliderClinicIds =
-      resource === "sliders"
-        ? Array.from(new Set(sanitized.filter((r) => String(r.type) === "clinic").map((r) => Number(r.link_id || 0)).filter(Boolean)))
-        : [];
+    const encApptMap = new Map(billingEncDocs.map((e) => [Number(e.id), Number(e.appointment_id || 0)]));
+    const billingClinicMediaMap =
+      resource === "billing-records" && clIds.length
+        ? await getMediaMap(/Clinics?$/i, clIds, "file_url")
+        : new Map<number, string>();
+    const formIds = Array.from(new Set(sanitized.map((r) => Number(r.form_id || 0)).filter(Boolean)));
+    const mfgIds = Array.from(new Set(sanitized.map((r) => Number(r.manufacturer_id || 0)).filter(Boolean)));
+    const ciIds = Array.from(new Set(sanitized.flatMap((r) => [Number(r.city_id || 0), Number(r.city || 0)]).filter(Boolean)));
+    const stIds = Array.from(new Set(sanitized.flatMap((r) => [Number(r.state_id || 0), Number(r.state || 0)]).filter(Boolean)));
+    const coIds = Array.from(new Set(sanitized.flatMap((r) => [Number(r.country_id || 0), Number(r.country || 0)]).filter(Boolean)));
 
-    // Wave 2: All row-ID-derived mapping, media, hierarchy, and currency queries in ONE parallel batch
+    const isMedTable = resource === "medicines" || resource === "expired-medicines";
+    const isSysCatTable = resource === "system-services";
     const [
-      initialDoctorUsers,
-      initialServiceClinics,
-      vendorAssignedClinics,
+      usersDocs,
+      clinicsDocs,
+      bedTypesDocs,
+      bedMastersDocs,
+      medsDocs,
+      supDocs,
+      catDocs,
+      sysCatDocs,
+      medCatDocs,
+      medFormDocs,
+      mfgDocs,
+      cityDocs,
+      stateDocs,
+      countryDocs,
+      specDocs,
+      reviewSvcDocs,
       docProfiles,
-      primaryCurr,
-      invPrefixVal,
-      billingEncDocs,
       docMappings,
       recMappings,
       empComms,
-      specDocs,
-      specParents,
-      specChildren,
-      catParents,
-      catChildren,
-      sliderCats,
-      sliderClinSvcs,
-      sliderSysSvcs,
-      sliderClinics,
       mediaMap,
+      relatedUserMediaMap,
     ] = await Promise.all([
-      resource === "services" && rowIds.length
-        ? DoctorServiceMapping.find({ service_id: { $in: rowIds }, deleted_at: null }).select("service_id doctor_id").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      resource === "services" && rowIds.length
-        ? ClinicServiceMapping.find({ service_id: { $in: rowIds }, deleted_at: null }).select("service_id clinic_id").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      resource === "multivendors" && rowIds.length
-        ? Clinic.find({ vendor_id: { $in: rowIds }, deleted_at: null }).select("id name vendor_id").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      resource === "doctors" && rowIds.length
-        ? Doctor.find({ doctor_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      resource === "billing-records" ? getPrimaryCurrency() : Promise.resolve(null),
-      resource === "billing-records" ? getSetting("inv_prefix", "INV-") : Promise.resolve("INV-"),
-      billingEncIds.length
-        ? PatientEncounter.find({ id: { $in: billingEncIds } }).select({ id: 1, appointment_id: 1 }).lean<Array<{ id: number; appointment_id?: number }>>()
-        : Promise.resolve([]),
-      resource === "doctors"
-        ? DoctorClinicMapping.find({ doctor_id: { $in: rowIds }, deleted_at: null }).select("doctor_id clinic_id").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      resource === "receptionists"
-        ? Receptionist.find({ receptionist_id: { $in: rowIds }, deleted_at: null }).select("receptionist_id clinic_id").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
+      uIds.length ? User.find({ id: { $in: uIds } }).lean<Array<Record<string, unknown>>>() : [],
+      clIds.length ? Clinic.find({ id: { $in: clIds } }).lean<Array<Record<string, unknown>>>() : [],
+      btIds.length ? BedType.find({ id: { $in: btIds } }).lean<Array<Record<string, unknown>>>() : [],
+      bmIds.length ? BedMaster.find({ id: { $in: bmIds } }).lean<Array<Record<string, unknown>>>() : [],
+      medIds.length ? Medicine.find({ id: { $in: medIds } }).lean<Array<Record<string, unknown>>>() : [],
+      supIds.length ? Supplier.find({ id: { $in: supIds } }).lean<Array<Record<string, unknown>>>() : [],
+      !isMedTable && !isSysCatTable && catIds.length ? ClinicsCategory.find({ id: { $in: catIds } }).lean<Array<Record<string, unknown>>>() : [],
+      isSysCatTable && catIds.length ? SystemServiceCategory.find({ id: { $in: catIds } }).lean<Array<Record<string, unknown>>>() : [],
+      isMedTable && catIds.length ? MedicineCategory.find({ id: { $in: catIds } }).lean<Array<Record<string, unknown>>>() : [],
+      formIds.length ? MedicineForm.find({ id: { $in: formIds } }).lean<Array<Record<string, unknown>>>() : [],
+      mfgIds.length ? Manufacturer.find({ id: { $in: mfgIds } }).lean<Array<Record<string, unknown>>>() : [],
+      ciIds.length ? City.find({ id: { $in: ciIds } }).lean<Array<Record<string, unknown>>>() : [],
+      stIds.length ? State.find({ id: { $in: stIds } }).lean<Array<Record<string, unknown>>>() : [],
+      coIds.length ? Country.find({ id: { $in: coIds } }).lean<Array<Record<string, unknown>>>() : [],
+      resource === "clinics" ? SystemServiceCategory.find({ deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
+      svcIdsForReviews.length ? ClinicsService.find({ id: { $in: svcIdsForReviews } }).lean<Array<Record<string, unknown>>>() : [],
+      docUserIdsFromProfiles,
+      resource === "doctors" ? DoctorClinicMapping.find({ doctor_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
+      resource === "receptionists" ? Receptionist.find({ receptionist_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>() : [],
       ["doctors", "pharma"].includes(resource)
-        ? EmployeeCommission.find({ employee_id: { $in: rowIds }, deleted_at: null }).select("employee_id commission_id").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      resource === "clinics"
-        ? SystemServiceCategory.find({ deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      resource === "specializations" && parentIdsNeeded.length
-        ? SystemServiceCategory.find({ id: { $in: parentIdsNeeded }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      resource === "specializations" && rowIds.length
-        ? SystemServiceCategory.find({ parent_id: { $in: rowIds }, deleted_at: null }).select("id name parent_id status slug file_url").sort({ id: 1 }).lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      resource === "categories" && parentIdsNeeded.length
-        ? ClinicsCategory.find({ id: { $in: parentIdsNeeded }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      resource === "categories" && rowIds.length
-        ? ClinicsCategory.find({ parent_id: { $in: rowIds }, deleted_at: null }).select("id name parent_id status slug file_url").sort({ id: 1 }).lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      sliderCatIds.length
-        ? ClinicsCategory.find({ id: { $in: sliderCatIds }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      sliderSvcIds.length
-        ? ClinicsService.find({ id: { $in: sliderSvcIds }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      sliderSvcIds.length
-        ? SystemService.find({ id: { $in: sliderSvcIds }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      sliderClinicIds.length
-        ? Clinic.find({ id: { $in: sliderClinicIds }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
+        ? EmployeeCommission.find({ employee_id: { $in: rowIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+        : [],
       resource === "clinics"
         ? getMediaMap(/Clinics?$/i, rowIds, "file_url")
         : resource === "services"
@@ -705,56 +696,12 @@ export async function GET(
         ? getMediaMap(/Blog$/i, rowIds, "blog_attachment")
         : ["customers", "doctors", "receptionists", "pharma", "multivendors"].includes(resource)
         ? getMediaMap("User", rowIds)
-        : Promise.resolve(new Map<number, string>()),
+        : new Map<number, string>(),
+      ["billing-records", "reviews", "encounters"].includes(resource) && uIds.length
+        ? getMediaMap("User", uIds)
+        : new Map<number, string>(),
     ]);
 
-    const encApptMap = new Map(billingEncDocs.map((e) => [Number(e.id), Number(e.appointment_id || 0)]));
-
-    const uIds = Array.from(
-      new Set(
-        [
-          ...sanitized.flatMap((r) => [
-            Number(r.user_id || 0),
-            Number(r.patient_id || 0),
-            Number(r.doctor_id || 0),
-            Number(r.vendor_id || 0),
-            Number(r.pharma_id || 0),
-            Number(r.author_id || 0),
-          ]),
-          ...initialDoctorUsers.map((m) => Number(m.doctor_id || 0)),
-          ...docProfiles.map((d) => Number(d.vendor_id || 0)),
-        ].filter(Boolean)
-      )
-    );
-    const clIds = Array.from(
-      new Set(
-        [
-          ...sanitized.map((r) => Number(r.clinic_id || 0)),
-          ...initialServiceClinics.map((m) => Number(m.clinic_id || 0)),
-        ].filter(Boolean)
-      )
-    );
-    const mappedClinicIds = Array.from(
-      new Set([
-        ...docMappings.map((m) => Number(m.clinic_id || 0)),
-        ...recMappings.map((m) => Number(m.clinic_id || 0)),
-        ...vendorAssignedClinics.map((c) => Number(c.id || 0)),
-      ].filter((cid) => cid > 0 && !clIds.includes(cid)))
-    );
-    const allClinicLookupIds = Array.from(new Set([...clIds, ...mappedClinicIds]));
-    const btIds = Array.from(new Set(sanitized.map((r) => Number(r.bed_type_id || 0)).filter(Boolean)));
-    const bmIds = Array.from(new Set(sanitized.map((r) => Number(r.bed_master_id || 0)).filter(Boolean)));
-    const medIds = Array.from(new Set(sanitized.map((r) => Number(r.medicine_id || 0)).filter(Boolean)));
-    const supIds = Array.from(new Set(sanitized.map((r) => Number(r.supplier_id || 0)).filter(Boolean)));
-    const catIds = Array.from(new Set(sanitized.map((r) => Number(r.category_id || 0)).filter(Boolean)));
-    const svcIdsForReviews = ["reviews", "billing-records"].includes(resource)
-      ? Array.from(new Set(sanitized.map((r) => Number(r.service_id || 0)).filter(Boolean)))
-      : [];
-    const formIds = Array.from(new Set(sanitized.map((r) => Number(r.form_id || 0)).filter(Boolean)));
-    const mfgIds = Array.from(new Set(sanitized.map((r) => Number(r.manufacturer_id || 0)).filter(Boolean)));
-    const ciIds = Array.from(new Set(sanitized.flatMap((r) => [Number(r.city_id || 0), Number(r.city || 0)]).filter(Boolean)));
-    const stIds = Array.from(new Set(sanitized.flatMap((r) => [Number(r.state_id || 0), Number(r.state || 0)]).filter(Boolean)));
-    const coIds = Array.from(new Set(sanitized.flatMap((r) => [Number(r.country_id || 0), Number(r.country || 0)]).filter(Boolean)));
     const overrideCommIdsForClinics =
       resource === "clinics"
         ? Array.from(new Set(rows.map((r) => Number(r.override_commission_id || 0)).filter(Boolean)))
@@ -765,76 +712,9 @@ export async function GET(
         ...overrideCommIdsForClinics,
       ])
     );
-    const childIdsAll = [...specChildren, ...catChildren].map((c) => Number(c.id)).filter(Boolean);
-
-    const isMedTable = resource === "medicines" || resource === "expired-medicines";
-    const isSysCatTable = resource === "system-services";
-
-    // Wave 3: All derived foreign entity & media lookups in ONE parallel Promise.all
-    const [
-      usersDocs,
-      allClinicsDocs,
-      bedTypesDocs,
-      bedMastersDocs,
-      medsDocs,
-      supDocs,
-      catDocs,
-      sysCatDocs,
-      medCatDocs,
-      medFormDocs,
-      mfgDocs,
-      cityDocs,
-      stateDocs,
-      countryDocs,
-      reviewSvcDocs,
-      commDocsForEmp,
-      relatedUserMediaMap,
-      billingClinicMediaMap,
-      childMediaMap,
-    ] = await Promise.all([
-      uIds.length
-        ? User.find({ id: { $in: uIds } }).select("id first_name last_name email file_url avatar").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      allClinicLookupIds.length
-        ? Clinic.find({ id: { $in: allClinicLookupIds } }).select("id name file_url").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      btIds.length ? BedType.find({ id: { $in: btIds } }).select("id type").lean<Array<Record<string, unknown>>>() : Promise.resolve([]),
-      bmIds.length ? BedMaster.find({ id: { $in: bmIds } }).select("id bed").lean<Array<Record<string, unknown>>>() : Promise.resolve([]),
-      medIds.length ? Medicine.find({ id: { $in: medIds } }).select("id name").lean<Array<Record<string, unknown>>>() : Promise.resolve([]),
-      supIds.length ? Supplier.find({ id: { $in: supIds } }).select("id first_name last_name").lean<Array<Record<string, unknown>>>() : Promise.resolve([]),
-      !isMedTable && !isSysCatTable && catIds.length
-        ? ClinicsCategory.find({ id: { $in: catIds } }).select("id name").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      isSysCatTable && catIds.length
-        ? SystemServiceCategory.find({ id: { $in: catIds } }).select("id name").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      isMedTable && catIds.length
-        ? MedicineCategory.find({ id: { $in: catIds } }).select("id name").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      formIds.length ? MedicineForm.find({ id: { $in: formIds } }).select("id name").lean<Array<Record<string, unknown>>>() : Promise.resolve([]),
-      mfgIds.length ? Manufacturer.find({ id: { $in: mfgIds } }).select("id name").lean<Array<Record<string, unknown>>>() : Promise.resolve([]),
-      ciIds.length ? City.find({ id: { $in: ciIds } }).select("id name").lean<Array<Record<string, unknown>>>() : Promise.resolve([]),
-      stIds.length ? State.find({ id: { $in: stIds } }).select("id name").lean<Array<Record<string, unknown>>>() : Promise.resolve([]),
-      coIds.length ? Country.find({ id: { $in: coIds } }).select("id name").lean<Array<Record<string, unknown>>>() : Promise.resolve([]),
-      svcIdsForReviews.length ? ClinicsService.find({ id: { $in: svcIdsForReviews } }).select("id name").lean<Array<Record<string, unknown>>>() : Promise.resolve([]),
-      commIdsForEmp.length
-        ? Commission.find({ id: { $in: commIdsForEmp }, deleted_at: null }).select("id title commission_type commission_value").lean<Array<Record<string, unknown>>>()
-        : Promise.resolve([]),
-      ["billing-records", "reviews", "encounters"].includes(resource) && uIds.length
-        ? getMediaMap("User", uIds)
-        : Promise.resolve(new Map<number, string>()),
-      resource === "billing-records" && clIds.length
-        ? getMediaMap(/Clinics?$/i, clIds, "file_url")
-        : Promise.resolve(new Map<number, string>()),
-      childIdsAll.length > 0
-        ? resource === "specializations"
-          ? getMediaMap(/SystemServiceCategory$/i, childIdsAll, "file_url")
-          : resource === "categories"
-          ? getMediaMap(/ClinicsCategory$/i, childIdsAll, "file_url")
-          : Promise.resolve(new Map<number, string>())
-        : Promise.resolve(new Map<number, string>()),
-    ]);
-
+    const commDocsForEmp = commIdsForEmp.length
+      ? await Commission.find({ id: { $in: commIdsForEmp }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
+      : [];
     const commTitleMap = new Map(
       commDocsForEmp.map((c) => [
         Number(c.id),
@@ -842,11 +722,23 @@ export async function GET(
       ])
     );
 
+    // Fetch clinic names mapped via DoctorClinicMapping / Receptionist / vendorAssignedClinics
+    const mappedClinicIds = Array.from(
+      new Set([
+        ...docMappings.map((m) => Number(m.clinic_id || 0)),
+        ...recMappings.map((m) => Number(m.clinic_id || 0)),
+        ...vendorAssignedClinics.map((c) => Number(c.id || 0)),
+      ].filter((cid) => cid > 0 && !clIds.includes(cid)))
+    );
+    const extraClinics = mappedClinicIds.length
+      ? await Clinic.find({ id: { $in: mappedClinicIds } }).lean<Array<Record<string, unknown>>>()
+      : [];
+
     const uMap = new Map(usersDocs.map((u) => [Number(u.id), `${u.first_name || ""} ${u.last_name || ""}`.trim()]));
     const uEmailMap = new Map(usersDocs.map((u) => [Number(u.id), String(u.email || "")]));
     const uObjMap = new Map(usersDocs.map((u) => [Number(u.id), u]));
-    const clObjMap = new Map(allClinicsDocs.map((c) => [Number(c.id), c]));
-    const clMap = new Map(allClinicsDocs.map((c) => [Number(c.id), String(c.name || "")]));
+    const clObjMap = new Map([...clinicsDocs, ...extraClinics].map((c) => [Number(c.id), c]));
+    const clMap = new Map([...clinicsDocs, ...extraClinics].map((c) => [Number(c.id), String(c.name || "")]));
     const btMap = new Map(bedTypesDocs.map((b) => [Number(b.id), String(b.type || "")]));
     const bmMap = new Map(bedMastersDocs.map((b) => [Number(b.id), String(b.bed || "")]));
     const medMap = new Map(medsDocs.map((m) => [Number(m.id), String(m.name || "")]));
@@ -913,6 +805,80 @@ export async function GET(
         empCommMultiMap.set(eid, list);
       }
     }
+
+    // Hydrate Parent Categories & Child Subcategories for categories / specializations, plus App Banner link targets
+    const parentIdsNeeded =
+      resource === "specializations" || resource === "categories"
+        ? Array.from(new Set(sanitized.map((r) => Number(r.parent_id || 0)).filter(Boolean)))
+        : [];
+    const sliderCatIds =
+      resource === "sliders"
+        ? Array.from(new Set(sanitized.filter((r) => String(r.type) === "category").map((r) => Number(r.link_id || 0)).filter(Boolean)))
+        : [];
+    const sliderSvcIds =
+      resource === "sliders"
+        ? Array.from(new Set(sanitized.filter((r) => String(r.type) === "service").map((r) => Number(r.link_id || 0)).filter(Boolean)))
+        : [];
+    const sliderClinicIds =
+      resource === "sliders"
+        ? Array.from(new Set(sanitized.filter((r) => String(r.type) === "clinic").map((r) => Number(r.link_id || 0)).filter(Boolean)))
+        : [];
+
+    const [
+      specParents,
+      specChildren,
+      catParents,
+      catChildren,
+      sliderCats,
+      sliderClinSvcs,
+      sliderSysSvcs,
+      sliderClinics,
+    ] = await Promise.all([
+      resource === "specializations" && parentIdsNeeded.length
+        ? SystemServiceCategory.find({ id: { $in: parentIdsNeeded }, deleted_at: null })
+            .select("id name")
+            .lean<Array<Record<string, unknown>>>()
+        : [],
+      resource === "specializations" && rowIds.length
+        ? SystemServiceCategory.find({ parent_id: { $in: rowIds }, deleted_at: null })
+            .select("id name parent_id status slug")
+            .sort({ id: 1 })
+            .lean<Array<Record<string, unknown>>>()
+        : [],
+      resource === "categories" && parentIdsNeeded.length
+        ? ClinicsCategory.find({ id: { $in: parentIdsNeeded }, deleted_at: null })
+            .select("id name")
+            .lean<Array<Record<string, unknown>>>()
+        : [],
+      resource === "categories" && rowIds.length
+        ? ClinicsCategory.find({ parent_id: { $in: rowIds }, deleted_at: null })
+            .select("id name parent_id status slug")
+            .sort({ id: 1 })
+            .lean<Array<Record<string, unknown>>>()
+        : [],
+      sliderCatIds.length
+        ? ClinicsCategory.find({ id: { $in: sliderCatIds }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
+        : [],
+      sliderSvcIds.length
+        ? ClinicsService.find({ id: { $in: sliderSvcIds }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
+        : [],
+      sliderSvcIds.length
+        ? SystemService.find({ id: { $in: sliderSvcIds }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
+        : [],
+      sliderClinicIds.length
+        ? Clinic.find({ id: { $in: sliderClinicIds }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
+        : [],
+    ]);
+
+    const childIdsAll = [...specChildren, ...catChildren].map((c) => Number(c.id)).filter(Boolean);
+    const childMediaMap =
+      childIdsAll.length > 0
+        ? resource === "specializations"
+          ? await getMediaMap(/SystemServiceCategory$/i, childIdsAll, "file_url")
+          : resource === "categories"
+          ? await getMediaMap(/ClinicsCategory$/i, childIdsAll, "file_url")
+          : new Map<number, string>()
+        : new Map<number, string>();
 
     const hierarchyParentMap = new Map(
       [...specParents, ...catParents].map((p) => [Number(p.id), String(p.name || "")])
@@ -1116,21 +1082,8 @@ export async function GET(
     }
   }
 
-  return {
-    status: true,
-    data: sanitized,
-    pagination: {
-      total,
-      page,
-      limit,
-      pages: Math.ceil(total / limit),
-    },
-  };
-  };
-
-  // Export CSV / XLSX (uncached full download)
+  // Export CSV / XLSX
   if (exportFmt === "csv" || exportFmt === "xlsx") {
-    const { data: sanitized } = await computeCrudPayload();
     const sampleKeys = sanitized.length
       ? Object.keys(sanitized[0]).filter((k) => !k.startsWith("_") && k !== "password")
       : ["id"];
@@ -1148,17 +1101,16 @@ export async function GET(
     });
   }
 
-  const scopeKey = scope.isSuperAdmin
-    ? scope.multiVendorEnabled
-      ? "super:all"
-      : `super:${user.id}`
-    : `${user.id}:${user.roles.join(",")}`;
-  const cachedPayload = await cachedCrudList(
-    `${resource}:${scopeKey}:${sp.toString()}`,
-    computeCrudPayload,
-    10_000
-  );
-  return NextResponse.json(cachedPayload);
+  return NextResponse.json({
+    status: true,
+    data: sanitized,
+    pagination: {
+      total,
+      page,
+      limit,
+      pages: Math.ceil(total / limit),
+    },
+  });
 }
 
 export async function POST(
@@ -1202,7 +1154,6 @@ export async function POST(
     if (resource === "taxes") {
       await syncAllInclusiveTaxServices();
     }
-    invalidateResourceCaches(resource, cfg.isUserType);
     return NextResponse.json({ status: true, message: "Bulk action completed." });
   }
 
@@ -1224,7 +1175,6 @@ export async function POST(
   if (body._action === "toggle_ban" && cfg.isUserType) {
     const banned = Number(body.is_banned ?? 0) === 1 ? 1 : 0;
     await User.updateOne({ id: Number(body.id) }, { $set: { is_banned: banned, updated_at: new Date(), updated_by: user.id } });
-    invalidateResourceCaches(resource, cfg.isUserType, Number(body.id));
     return NextResponse.json({ status: true, message: banned === 1 ? "User blocked." : "User unblocked." });
   }
 
@@ -1236,7 +1186,6 @@ export async function POST(
     if (resource === "taxes") {
       await syncAllInclusiveTaxServices();
     }
-    invalidateResourceCaches(resource, cfg.isUserType, Number(body.id));
     return NextResponse.json({ status: true, message: "Status updated." });
   }
 
@@ -1245,7 +1194,6 @@ export async function POST(
       { id: Number(body.id) },
       { $set: { is_under_maintenance: Number(body.is_under_maintenance), updated_at: new Date() } }
     );
-    invalidateResourceCaches(resource);
     return NextResponse.json({ status: true, message: "Maintenance status updated." });
   }
 
@@ -1260,7 +1208,6 @@ export async function POST(
       note: String(body.note || "Stock added"),
       created_by: user.id,
     });
-    invalidateResourceCaches(resource);
     return NextResponse.json({ status: true, message: `Added ${qty} units to stock.` });
   }
 
@@ -1268,13 +1215,11 @@ export async function POST(
     const newPwd = String(body.password || "");
     if (newPwd.length < 8) return NextResponse.json({ status: false, message: "Min 8 characters." }, { status: 422 });
     await User.updateOne({ id: Number(body.id) }, { $set: { password: await hashPassword(newPwd), updated_at: new Date() } });
-    invalidateResourceCaches(resource, cfg.isUserType, Number(body.id));
     return NextResponse.json({ status: true, message: "Password updated." });
   }
 
   if (body._action === "verify_user" && cfg.isUserType) {
     await User.updateOne({ id: Number(body.id) }, { $set: { email_verified_at: new Date(), status: 1 } });
-    invalidateResourceCaches(resource, cfg.isUserType, Number(body.id));
     return NextResponse.json({ status: true, message: "User verified." });
   }
 
@@ -1292,7 +1237,6 @@ export async function POST(
         },
       }
     );
-    invalidateResourceCaches(resource);
     return NextResponse.json({ status: true, message: "Reply saved." });
   }
 
@@ -1311,7 +1255,6 @@ export async function POST(
         status: 1,
       });
     }
-    invalidateResourceCaches("system-services");
     return NextResponse.json({ status: true, message: "Service request approved & added to System Services." });
   }
 
@@ -1320,7 +1263,6 @@ export async function POST(
       return NextResponse.json({ status: false, message: "Only Super Admin can decline service requests." }, { status: 403 });
     }
     await RequestService.updateOne({ id: Number(body.id) }, { $set: { is_status: "decline", status: 0 } });
-    invalidateResourceCaches(resource);
     return NextResponse.json({ status: true, message: "Service request declined." });
   }
 
@@ -1494,7 +1436,13 @@ export async function POST(
       subjectId: newId,
       causerId: user.id,
     });
-    invalidateResourceCaches(resource, cfg.isUserType, newId);
+    if (["clinics", "categories", "specializations", "services", "system-services", "doctors", "blogs", "sliders", "faqs", "pages", "currencies", "taxes", "reviews", "plugins"].includes(resource)) {
+      clearFrontendDataCache();
+      clearSettingsCache();
+    }
+    if (cfg.isUserType || ["roles", "permissions"].includes(resource)) {
+      clearAuthCache();
+    }
 
     return NextResponse.json({ status: true, data: created, message: "Created successfully." }, { status: 201 });
   } catch (err) {
@@ -1634,7 +1582,13 @@ export async function PUT(
       subjectId: id,
       causerId: user.id,
     });
-    invalidateResourceCaches(resource, cfg.isUserType, id);
+    if (["clinics", "categories", "specializations", "services", "system-services", "doctors", "blogs", "sliders", "faqs", "pages", "currencies", "taxes", "reviews", "plugins"].includes(resource)) {
+      clearFrontendDataCache();
+      clearSettingsCache();
+    }
+    if (cfg.isUserType || ["roles", "permissions"].includes(resource)) {
+      clearAuthCache(cfg.isUserType ? id : undefined);
+    }
 
     return NextResponse.json({ status: true, message: "Updated successfully." });
   } catch (err) {
@@ -1686,7 +1640,13 @@ export async function DELETE(
     subjectId: id,
     causerId: user.id,
   });
-  invalidateResourceCaches(resource, cfg.isUserType, id);
+  if (["clinics", "categories", "specializations", "services", "system-services", "doctors", "blogs", "sliders", "faqs", "pages", "currencies", "taxes", "reviews", "plugins"].includes(resource)) {
+    clearFrontendDataCache();
+    clearSettingsCache();
+  }
+  if (cfg.isUserType || ["roles", "permissions"].includes(resource)) {
+    clearAuthCache(cfg.isUserType ? id : undefined);
+  }
 
   return NextResponse.json({ status: true, message: "Deleted successfully." });
 }

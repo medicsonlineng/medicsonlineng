@@ -23,13 +23,6 @@ import {
 import { dispatchNotification, logActivity } from "@/lib/notifications";
 import { getMediaMap, getModelMediaList } from "@/lib/media";
 import { getGatewayDisplayLabel } from "@/lib/payment-gateways";
-import { clearUserExtrasCache } from "@/lib/bootstrap";
-import {
-  cachedCrudList,
-  clearBackendCaches,
-  clearCrudListCache,
-  clearDashboardCache,
-} from "@/lib/backend-cache";
 import {
   getApprovedPaymentGateways,
   getPrimaryCurrency,
@@ -69,12 +62,10 @@ export async function GET(request: NextRequest) {
   }
 
   await connectDB();
-  const [scope, currency] = await Promise.all([
-    resolveTenantScope(session),
-    getPrimaryCurrency(),
-  ]);
+  const scope = await resolveTenantScope(session);
   const sp = request.nextUrl.searchParams;
   const singleId = Number(sp.get("id") || 0);
+  const currency = await getPrimaryCurrency();
 
   // Single detailed appointment view
   if (singleId > 0) {
@@ -255,228 +246,198 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ status: true, data: others });
   }
 
-  const tenantScopeKey = `${session.id}:${scope.isSuperAdmin ? (scope.multiVendorEnabled ? "all" : "single") : session.roles.join(",")}`;
-  const listCacheKey = `appointments:${tenantScopeKey}:${sp.toString()}`;
-  const listPayload = await cachedCrudList(
-    listCacheKey,
-    async () => {
-      const page = Math.max(1, Number(sp.get("page") || 1));
-      const limit = Math.min(100, Math.max(1, Number(sp.get("limit") || 15)));
-      const search = (sp.get("search") || "").trim();
-      const status = sp.get("status") || "";
-      const paymentStatus = sp.get("payment_status") || "";
-      const clinicId = Number(sp.get("clinic_id") || 0);
-      const doctorId = Number(sp.get("doctor_id") || 0);
-      const userIdFilter = Number(sp.get("user_id") || 0);
-      const serviceIdFilter = Number(sp.get("service_id") || 0);
-      const consultationType = (sp.get("consultation_type") || "").trim();
-      const dateFrom = sp.get("date_from") || "";
-      const dateTo = sp.get("date_to") || "";
-      const sortBy = (sp.get("sortBy") || "").trim();
-      const sortDir = (sp.get("sortDir") || "") as SortDirection;
+  // List appointments with filters & role scoping
+  const page = Math.max(1, Number(sp.get("page") || 1));
+  const limit = Math.min(100, Math.max(1, Number(sp.get("limit") || 15)));
+  const search = (sp.get("search") || "").trim();
+  const status = sp.get("status") || "";
+  const paymentStatus = sp.get("payment_status") || "";
+  const clinicId = Number(sp.get("clinic_id") || 0);
+  const doctorId = Number(sp.get("doctor_id") || 0);
+  const userIdFilter = Number(sp.get("user_id") || 0);
+  const serviceIdFilter = Number(sp.get("service_id") || 0);
+  const consultationType = (sp.get("consultation_type") || "").trim();
+  const dateFrom = sp.get("date_from") || "";
+  const dateTo = sp.get("date_to") || "";
+  const sortBy = (sp.get("sortBy") || "").trim();
+  const sortDir = (sp.get("sortDir") || "") as SortDirection;
 
-      const query: Record<string, unknown> = { deleted_at: null };
-      if (status) query.status = status;
-      if (clinicId) query.clinic_id = clinicId;
-      if (doctorId) query.doctor_id = doctorId;
-      if (userIdFilter) query.user_id = userIdFilter;
-      if (serviceIdFilter) query.service_id = serviceIdFilter;
-      if (!serviceIdFilter && (consultationType === "online" || consultationType === "video")) {
-        const teleSvcIds = (
-          await ClinicsService.find({ is_video_consultancy: 1, deleted_at: null })
-            .select({ id: 1 })
-            .lean<Array<{ id: number }>>()
-        ).map((s) => Number(s.id));
-        query.service_id = { $in: teleSvcIds.length ? teleSvcIds : [-1] };
-      } else if (!serviceIdFilter && consultationType === "in_clinic") {
-        const inclSvcIds = (
-          await ClinicsService.find({ is_video_consultancy: { $ne: 1 }, deleted_at: null })
-            .select({ id: 1 })
-            .lean<Array<{ id: number }>>()
-        ).map((s) => Number(s.id));
-        query.service_id = { $in: inclSvcIds.length ? inclSvcIds : [-1] };
-      }
-      if (dateFrom || dateTo) {
-        const rng: Record<string, string> = {};
-        if (dateFrom) rng.$gte = dateFrom;
-        if (dateTo) rng.$lte = dateTo;
-        query.appointment_date = rng;
-      }
+  const query: Record<string, unknown> = { deleted_at: null };
+  if (status) query.status = status;
+  if (clinicId) query.clinic_id = clinicId;
+  if (doctorId) query.doctor_id = doctorId;
+  if (userIdFilter) query.user_id = userIdFilter;
+  if (serviceIdFilter) query.service_id = serviceIdFilter;
+  if (consultationType === "online" || consultationType === "video") {
+    const teleSvcIds = (
+      await ClinicsService.find({ is_video_consultancy: 1, deleted_at: null })
+        .select({ id: 1 })
+        .lean<Array<{ id: number }>>()
+    ).map((s) => Number(s.id));
+    query.service_id = serviceIdFilter ? serviceIdFilter : { $in: teleSvcIds.length ? teleSvcIds : [-1] };
+  } else if (consultationType === "in_clinic") {
+    const inclSvcIds = (
+      await ClinicsService.find({ is_video_consultancy: { $ne: 1 }, deleted_at: null })
+        .select({ id: 1 })
+        .lean<Array<{ id: number }>>()
+    ).map((s) => Number(s.id));
+    query.service_id = serviceIdFilter ? serviceIdFilter : { $in: inclSvcIds.length ? inclSvcIds : [-1] };
+  }
+  if (dateFrom || dateTo) {
+    const rng: Record<string, string> = {};
+    if (dateFrom) rng.$gte = dateFrom;
+    if (dateTo) rng.$lte = dateTo;
+    query.appointment_date = rng;
+  }
 
-      const tenantFilter = await buildResourceTenantFilter("appointments", scope, session);
-      const andFilters: Record<string, unknown>[] = [];
-      if (tenantFilter) andFilters.push(tenantFilter);
+  // Role scoping via unified tenant filter
+  const tenantFilter = await buildResourceTenantFilter("appointments", scope, session);
+  const andFilters: Record<string, unknown>[] = [];
+  if (tenantFilter) andFilters.push(tenantFilter);
 
-      if (search) {
-        const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-        const matchedUsers = await User.find({
-          $or: [{ first_name: rx }, { last_name: rx }, { email: rx }, { mobile: rx }],
-        })
-          .select("id")
-          .lean<Array<{ id: number }>>();
-        const uids = matchedUsers.map((u) => Number(u.id));
-        const numSearch = Number(search);
-        andFilters.push({
-          $or: [
-            { status: rx },
-            { appointment_date: rx },
-            ...(uids.length ? [{ user_id: { $in: uids } }, { doctor_id: { $in: uids } }] : []),
-            ...(Number.isFinite(numSearch) && numSearch > 0 ? [{ id: numSearch }] : []),
-          ],
-        });
-      }
-      if (andFilters.length === 1) Object.assign(query, andFilters[0]);
-      else if (andFilters.length > 1) query.$and = andFilters;
+  if (search) {
+    const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    const matchedUsers = await User.find({
+      $or: [{ first_name: rx }, { last_name: rx }, { email: rx }, { mobile: rx }],
+    }).lean<Array<{ id: number }>>();
+    const uids = matchedUsers.map((u) => Number(u.id));
+    const numSearch = Number(search);
+    andFilters.push({
+      $or: [
+        { status: rx },
+        { appointment_date: rx },
+        ...(uids.length ? [{ user_id: { $in: uids } }, { doctor_id: { $in: uids } }] : []),
+        ...(Number.isFinite(numSearch) && numSearch > 0 ? [{ id: numSearch }] : []),
+      ],
+    });
+  }
+  if (andFilters.length === 1) Object.assign(query, andFilters[0]);
+  else if (andFilters.length > 1) query.$and = andFilters;
 
-      const isComputedSort = Boolean(sortBy && !["id", "appointment_date", "total_amount", "status"].includes(sortBy));
-      const nativeSortField =
-        sortBy && sortDir && !isComputedSort ? { [sortBy]: sortDir === "asc" ? 1 : -1, id: -1 } : { id: -1 };
-      const apptFields = "id appointment_date appointment_time status total_amount service_amount service_price advance_paid_amount cancellation_charge_amount user_id doctor_id clinic_id service_id duration updated_at created_at start_date_time start_video_link join_video_link meet_link meeting_type";
-      const [totalRaw, appts] = await Promise.all([
-        Appointment.countDocuments(query),
-        isComputedSort
-          ? Appointment.find(query).select(apptFields).sort({ id: -1 }).limit(1500).lean<Array<Record<string, unknown>>>()
-          : paymentStatus !== ""
-          ? Appointment.find(query).select(apptFields).sort(nativeSortField as Record<string, 1 | -1>).limit(1500).lean<Array<Record<string, unknown>>>()
-          : Appointment.find(query)
-              .select(apptFields)
-              .sort(nativeSortField as Record<string, 1 | -1>)
-              .skip((page - 1) * limit)
-              .limit(limit)
-              .lean<Array<Record<string, unknown>>>(),
-      ]);
+  const isComputedSort = Boolean(sortBy && !["id", "appointment_date", "total_amount", "status"].includes(sortBy));
+  const nativeSortField =
+    sortBy && sortDir && !isComputedSort ? { [sortBy]: sortDir === "asc" ? 1 : -1, id: -1 } : { id: -1 };
+  const [totalRaw, appts] = await Promise.all([
+    Appointment.countDocuments(query),
+    isComputedSort
+      ? Appointment.find(query).sort({ id: -1 }).limit(1500).lean<Array<Record<string, unknown>>>()
+      : paymentStatus !== ""
+      ? Appointment.find(query).sort(nativeSortField as Record<string, 1 | -1>).limit(1500).lean<Array<Record<string, unknown>>>()
+      : Appointment.find(query)
+          .sort(nativeSortField as Record<string, 1 | -1>)
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .lean<Array<Record<string, unknown>>>(),
+  ]);
 
-      const apptIds = appts.map((a) => Number(a.id));
-      const userIds = Array.from(
-        new Set(appts.flatMap((a) => [Number(a.user_id || 0), Number(a.doctor_id || 0)]).filter(Boolean))
-      );
-      const clinicIds = Array.from(new Set(appts.map((a) => Number(a.clinic_id || 0)).filter(Boolean)));
-      const serviceIds = Array.from(new Set(appts.map((a) => Number(a.service_id || 0)).filter(Boolean)));
-
-      const [users, clinics, services, txs, encounters, userMedia, clinicMedia, globalOrganizerSummary] = await Promise.all([
-        userIds.length
-          ? User.find({ id: { $in: userIds } })
-              .select("id first_name last_name email mobile is_telmet google_access_token")
-              .lean<Array<Record<string, unknown>>>()
-          : Promise.resolve([]),
-        clinicIds.length
-          ? Clinic.find({ id: { $in: clinicIds } }).select("id name").lean<Array<Record<string, unknown>>>()
-          : Promise.resolve([]),
-        serviceIds.length
-          ? ClinicsService.find({ id: { $in: serviceIds } })
-              .select("id name charges duration_min is_video_consultancy is_video_consult")
-              .lean<Array<Record<string, unknown>>>()
-          : Promise.resolve([]),
-        apptIds.length
-          ? AppointmentTransaction.find({ appointment_id: { $in: apptIds } })
-              .select("appointment_id payment_status advance_payment_status transaction_type total_amount")
-              .lean<Array<Record<string, unknown>>>()
-          : Promise.resolve([]),
-        apptIds.length
-          ? PatientEncounter.find({ appointment_id: { $in: apptIds }, deleted_at: null })
-              .select("id appointment_id status")
-              .lean<Array<Record<string, unknown>>>()
-          : Promise.resolve([]),
-        userIds.length ? getMediaMap("User", userIds) : Promise.resolve(new Map<number, string>()),
-        clinicIds.length ? getMediaMap("Clinic", clinicIds) : Promise.resolve(new Map<number, string>()),
-        getOrganizerFallbackSummary(),
-      ]);
-
-      const encIds = encounters.map((e) => Number(e.id)).filter(Boolean);
-      const rxDocs = encIds.length
-        ? await EncounterPrescription.find({ encounter_id: { $in: encIds }, deleted_at: null })
-            .select("encounter_id")
-            .lean<Array<{ encounter_id?: number }>>()
-        : [];
-      const rxEncSet = new Set(rxDocs.map((r) => Number(r.encounter_id)));
-
-      const userMap = new Map(users.map((u) => [Number(u.id), u]));
-      const clinicMap = new Map(clinics.map((c) => [Number(c.id), c]));
-      const serviceMap = new Map(services.map((s) => [Number(s.id), s]));
-      const txMap = new Map(txs.map((t) => [Number(t.appointment_id), t]));
-      const encMap = new Map(encounters.map((e) => [Number(e.appointment_id), e]));
-
-      let enriched = appts.map((a) => {
-        const id = Number(a.id);
-        const pat = userMap.get(Number(a.user_id));
-        const doc = userMap.get(Number(a.doctor_id));
-        const cl = clinicMap.get(Number(a.clinic_id));
-        const svc = serviceMap.get(Number(a.service_id));
-        const tx = txMap.get(id);
-        const enc = encMap.get(id);
-        return {
-          id,
-          appointment_date: a.appointment_date,
-          appointment_time: a.appointment_time,
-          status: a.status,
-          total_amount: Number(a.total_amount || 0),
-          service_amount: Number(a.service_amount || 0),
-          advance_paid_amount: Number(a.advance_paid_amount || 0),
-          cancellation_charge_amount: Number(a.cancellation_charge_amount || 0),
-          user_id: Number(a.user_id || 0),
-          patient_name: pat ? `${pat.first_name || ""} ${pat.last_name || ""}`.trim() : `Patient #${a.user_id}`,
-          patient_email: pat?.email || "",
-          patient_mobile: pat?.mobile || "",
-          patient_image: userMedia.get(Number(a.user_id)) || "/img/avatar/avatar.webp",
-          doctor_id: Number(a.doctor_id || 0),
-          doctor_name: doc ? `${doc.first_name || ""} ${doc.last_name || ""}`.trim() : `Doctor #${a.doctor_id}`,
-          doctor_email: doc?.email || "",
-          doctor_image: userMedia.get(Number(a.doctor_id)) || "/img/avatar/avatar.webp",
-          clinic_id: Number(a.clinic_id || 0),
-          clinic_name: cl?.name || `Clinic #${a.clinic_id}`,
-          clinic_image: clinicMedia.get(Number(a.clinic_id)) || "/img/clinic.png",
-          service_id: Number(a.service_id || 0),
-          service_name: svc?.name || `Service #${a.service_id}`,
-          service_price: Number(a.service_price ?? svc?.charges ?? 0),
-          duration: Number(a.duration || svc?.duration_min || 30),
-          is_video_consult: Number(svc?.is_video_consultancy ?? svc?.is_video_consult ?? 0),
-          payment_status: Number(tx?.payment_status ?? 0),
-          advance_payment_status: Number(tx?.advance_payment_status ?? 0),
-          transaction_type: String(tx?.transaction_type || ""),
-          payment_method_label: tx?.transaction_type ? getGatewayDisplayLabel(String(tx.transaction_type)) : "",
-          encounter_id: enc ? Number(enc.id) : null,
-          encounter_status: enc ? Number(enc.status) : null,
-          has_prescriptions: enc ? rxEncSet.has(Number(enc.id)) : false,
-          updated_at: a.updated_at || a.created_at || null,
-          start_video_link: a.start_video_link || null,
-          join_video_link: a.join_video_link || null,
-          meet_link: a.meet_link || null,
-          meeting_type:
-            a.meeting_type ||
-            (String(a.meet_link || a.join_video_link || "").includes("meet.google.com")
-              ? "google_meet"
-              : a.join_video_link
-              ? "zoom"
-              : null),
-          doctor_google_connected: isGoogleCalendarTokenConnected(doc),
-          organizer_fallback_ready: globalOrganizerSummary.fallback_enabled && globalOrganizerSummary.scope_ok,
-          organizer_scope_missing: globalOrganizerSummary.connected && globalOrganizerSummary.scope_missing,
-        };
-      });
-
-      if (paymentStatus !== "") {
-        enriched = enriched.filter((r) => String(r.payment_status) === paymentStatus);
-      }
-      if (isComputedSort && sortBy && sortDir) {
-        enriched = sortRecords(enriched, sortBy, sortDir);
-      }
-      const finalTotal = paymentStatus !== "" ? enriched.length : isComputedSort ? enriched.length : totalRaw;
-      const pagedData =
-        isComputedSort || paymentStatus !== ""
-          ? enriched.slice((page - 1) * limit, page * limit)
-          : enriched;
-
-      return {
-        status: true,
-        currency,
-        data: pagedData,
-        pagination: { total: finalTotal, page, limit, pages: Math.max(1, Math.ceil(finalTotal / limit)) },
-      };
-    },
-    10_000
+  const apptIds = appts.map((a) => Number(a.id));
+  const userIds = Array.from(
+    new Set(appts.flatMap((a) => [Number(a.user_id || 0), Number(a.doctor_id || 0)]).filter(Boolean))
   );
+  const clinicIds = Array.from(new Set(appts.map((a) => Number(a.clinic_id || 0)).filter(Boolean)));
+  const serviceIds = Array.from(new Set(appts.map((a) => Number(a.service_id || 0)).filter(Boolean)));
 
-  return NextResponse.json(listPayload);
+  const [users, clinics, services, txs, encounters, userMedia, clinicMedia, globalOrganizerSummary] = await Promise.all([
+    User.find({ id: { $in: userIds } }).lean<Array<Record<string, unknown>>>(),
+    Clinic.find({ id: { $in: clinicIds } }).lean<Array<Record<string, unknown>>>(),
+    ClinicsService.find({ id: { $in: serviceIds } }).lean<Array<Record<string, unknown>>>(),
+    AppointmentTransaction.find({ appointment_id: { $in: apptIds } }).lean<Array<Record<string, unknown>>>(),
+    PatientEncounter.find({ appointment_id: { $in: apptIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
+    getMediaMap("User", userIds),
+    getMediaMap("Clinic", clinicIds),
+    getOrganizerFallbackSummary(),
+  ]);
+
+  const encIds = encounters.map((e) => Number(e.id)).filter(Boolean);
+  const rxDocs = encIds.length
+    ? await EncounterPrescription.find({ encounter_id: { $in: encIds }, deleted_at: null })
+        .select("encounter_id")
+        .lean<Array<{ encounter_id?: number }>>()
+    : [];
+  const rxEncSet = new Set(rxDocs.map((r) => Number(r.encounter_id)));
+
+  const userMap = new Map(users.map((u) => [Number(u.id), u]));
+  const clinicMap = new Map(clinics.map((c) => [Number(c.id), c]));
+  const serviceMap = new Map(services.map((s) => [Number(s.id), s]));
+  const txMap = new Map(txs.map((t) => [Number(t.appointment_id), t]));
+  const encMap = new Map(encounters.map((e) => [Number(e.appointment_id), e]));
+
+  let enriched = appts.map((a) => {
+    const id = Number(a.id);
+    const pat = userMap.get(Number(a.user_id));
+    const doc = userMap.get(Number(a.doctor_id));
+    const cl = clinicMap.get(Number(a.clinic_id));
+    const svc = serviceMap.get(Number(a.service_id));
+    const tx = txMap.get(id);
+    const enc = encMap.get(id);
+    return {
+      id,
+      appointment_date: a.appointment_date,
+      appointment_time: a.appointment_time,
+      status: a.status,
+      total_amount: Number(a.total_amount || 0),
+      service_amount: Number(a.service_amount || 0),
+      advance_paid_amount: Number(a.advance_paid_amount || 0),
+      cancellation_charge_amount: Number(a.cancellation_charge_amount || 0),
+      user_id: Number(a.user_id || 0),
+      patient_name: pat ? `${pat.first_name || ""} ${pat.last_name || ""}`.trim() : `Patient #${a.user_id}`,
+      patient_email: pat?.email || "",
+      patient_mobile: pat?.mobile || "",
+      patient_image: userMedia.get(Number(a.user_id)) || "/img/avatar/avatar.webp",
+      doctor_id: Number(a.doctor_id || 0),
+      doctor_name: doc ? `${doc.first_name || ""} ${doc.last_name || ""}`.trim() : `Doctor #${a.doctor_id}`,
+      doctor_email: doc?.email || "",
+      doctor_image: userMedia.get(Number(a.doctor_id)) || "/img/avatar/avatar.webp",
+      clinic_id: Number(a.clinic_id || 0),
+      clinic_name: cl?.name || `Clinic #${a.clinic_id}`,
+      clinic_image: clinicMedia.get(Number(a.clinic_id)) || "/img/clinic.png",
+      service_id: Number(a.service_id || 0),
+      service_name: svc?.name || `Service #${a.service_id}`,
+      service_price: Number(a.service_price ?? svc?.charges ?? 0),
+      duration: Number(a.duration || svc?.duration_min || 30),
+      is_video_consult: Number(svc?.is_video_consultancy ?? svc?.is_video_consult ?? 0),
+      payment_status: Number(tx?.payment_status ?? 0),
+      advance_payment_status: Number(tx?.advance_payment_status ?? 0),
+      transaction_type: String(tx?.transaction_type || ""),
+      payment_method_label: tx?.transaction_type ? getGatewayDisplayLabel(String(tx.transaction_type)) : "",
+      encounter_id: enc ? Number(enc.id) : null,
+      encounter_status: enc ? Number(enc.status) : null,
+      has_prescriptions: enc ? rxEncSet.has(Number(enc.id)) : false,
+      updated_at: a.updated_at || a.created_at || null,
+      start_video_link: a.start_video_link || null,
+      join_video_link: a.join_video_link || null,
+      meet_link: a.meet_link || null,
+      meeting_type:
+        a.meeting_type ||
+        (String(a.meet_link || a.join_video_link || "").includes("meet.google.com")
+          ? "google_meet"
+          : a.join_video_link
+          ? "zoom"
+          : null),
+      doctor_google_connected: isGoogleCalendarTokenConnected(doc),
+      organizer_fallback_ready: globalOrganizerSummary.fallback_enabled && globalOrganizerSummary.scope_ok,
+      organizer_scope_missing: globalOrganizerSummary.connected && globalOrganizerSummary.scope_missing,
+    };
+  });
+
+  if (paymentStatus !== "") {
+    enriched = enriched.filter((r) => String(r.payment_status) === paymentStatus);
+  }
+  if (isComputedSort && sortBy && sortDir) {
+    enriched = sortRecords(enriched, sortBy, sortDir);
+  }
+  const finalTotal = paymentStatus !== "" ? enriched.length : isComputedSort ? enriched.length : totalRaw;
+  const pagedData =
+    isComputedSort || paymentStatus !== ""
+      ? enriched.slice((page - 1) * limit, page * limit)
+      : enriched;
+
+  return NextResponse.json({
+    status: true,
+    currency,
+    data: pagedData,
+    pagination: { total: finalTotal, page, limit, pages: Math.max(1, Math.ceil(finalTotal / limit)) },
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -689,8 +650,6 @@ export async function POST(request: NextRequest) {
     causerId: session.id,
   });
 
-  clearBackendCaches();
-  clearUserExtrasCache(userId);
   return NextResponse.json({ status: true, data: appt, message: "Appointment created." }, { status: 201 });
 }
 
@@ -881,8 +840,6 @@ export async function PATCH(request: NextRequest) {
     causerId: session.id,
   });
 
-  clearBackendCaches();
-  clearUserExtrasCache(Number(appt.user_id));
   return NextResponse.json({
     status: true,
     encounter_id: encounterId,
@@ -935,8 +892,6 @@ export async function DELETE(request: NextRequest) {
       await Appointment.updateOne({ id: aid }, { $set: { deleted_at: new Date(), deleted_by: session.id } });
     })
   );
-  clearBackendCaches();
-  clearUserExtrasCache();
   return NextResponse.json({
     status: true,
     message: ids.length > 1 ? `${appts.length} appointment(s) deleted.` : "Appointment deleted.",

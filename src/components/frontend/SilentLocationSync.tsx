@@ -94,7 +94,7 @@ export function SilentLocationSync() {
           ? calculateDistanceKm(cur.lat, cur.lng, loc.latitude, loc.longitude)
           : 999;
 
-        if (!cur || cur.source !== loc.source || movedKm > 1.0) {
+        if (!cur || cur.source !== loc.source || movedKm > 0.5 || !cur.label) {
           refreshIfNeeded();
         }
       } catch {

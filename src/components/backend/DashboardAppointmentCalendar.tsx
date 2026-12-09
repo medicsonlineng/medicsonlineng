@@ -210,7 +210,6 @@ export function DashboardAppointmentCalendar({
                               <Link
                                 key={String(ev.id)}
                                 href={`/app/appointments/clinicAppointmentDetail/${ev.id}`}
-                                prefetch={false}
                                 onClick={(e) => e.stopPropagation()}
                                 title={`${ev.patient_name || "Patient"} - ${ev.service_name || "Service"} (${ev.appointment_time || ""})`}
                                 className="d-block text-white text-truncate rounded px-1 text-decoration-none"
@@ -246,7 +245,7 @@ export function DashboardAppointmentCalendar({
             <h6 className="mb-0 fw-semibold small text-uppercase text-muted">
               Schedule for {selectedDate} ({selectedDayEvents.length})
             </h6>
-            <Link href="/app/appointments" prefetch={false} className="small text-secondary text-decoration-none">
+            <Link href="/app/appointments" className="small text-secondary text-decoration-none">
               Manage All
             </Link>
           </div>
@@ -258,7 +257,6 @@ export function DashboardAppointmentCalendar({
                 <Link
                   key={String(ev.id)}
                   href={`/app/appointments/clinicAppointmentDetail/${ev.id}`}
-                  prefetch={false}
                   className="btn btn-sm btn-outline-primary d-flex align-items-center gap-2"
                 >
                   <i className="ph ph-clock" />

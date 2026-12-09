@@ -3,7 +3,6 @@ import { connectDB } from "@/lib/db";
 import { sendMail } from "@/lib/mail";
 import { triggerRealtimeNotification } from "@/lib/pusher";
 import { getSettingsMap, BRAND_NAME } from "@/lib/settings";
-import { clearUserExtrasCache } from "@/lib/bootstrap";
 import {
   Notification,
   NotificationTemplate,
@@ -122,7 +121,6 @@ export async function dispatchNotification(opts: {
         created_at: now,
         updated_at: now,
       });
-      clearUserExtrasCache(uid);
 
       // 2. Realtime Pusher / Beams push
       await triggerRealtimeNotification(uid, {

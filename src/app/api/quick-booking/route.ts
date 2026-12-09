@@ -5,8 +5,6 @@ import { calculateServicePricing, generateAvailableTimeSlots } from "@/lib/prici
 import { initiatePaymentGateway } from "@/lib/payments";
 import { getApprovedPaymentGateways, resolveActiveBookingPaymentGateway, resolveRequestOrigin } from "@/lib/settings";
 import { getSessionUser, hashPassword } from "@/lib/auth";
-import { clearBackendCaches } from "@/lib/backend-cache";
-import { clearUserExtrasCache } from "@/lib/bootstrap";
 import {
   User,
   Role,
@@ -174,8 +172,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    clearBackendCaches();
-    clearUserExtrasCache(Number(patient.id));
     return NextResponse.json({
       status: true,
       appointment_id: apptId,

@@ -5,8 +5,6 @@ import { calculateServicePricing } from "@/lib/pricing";
 import { initiatePaymentGateway } from "@/lib/payments";
 import { provisionTelemedLink } from "@/lib/telemed";
 import { resolveActiveBookingPaymentGateway, resolveRequestOrigin } from "@/lib/settings";
-import { clearUserExtrasCache } from "@/lib/bootstrap";
-import { clearBackendCaches } from "@/lib/backend-cache";
 import {
   Appointment,
   AppointmentTransaction,
@@ -171,8 +169,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    clearBackendCaches();
-    clearUserExtrasCache(user.id);
     return NextResponse.json({
       status: true,
       appointment_id: apptId,

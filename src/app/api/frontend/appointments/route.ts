@@ -34,9 +34,6 @@ import {
   resolveActiveBookingPaymentGateway,
   resolveRequestOrigin,
 } from "@/lib/settings";
-import { clearUserExtrasCache } from "@/lib/bootstrap";
-import { clearBackendCaches, clearDoctorExtrasCache } from "@/lib/backend-cache";
-import { clearFrontendDataCache } from "@/lib/frontend-data";
 
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();
@@ -252,8 +249,6 @@ export async function POST(request: NextRequest) {
     if (!resCancel.ok) {
       return NextResponse.json({ status: false, message: resCancel.message }, { status: resCancel.statusCode || 422 });
     }
-    clearBackendCaches();
-    clearUserExtrasCache(user.id);
     return NextResponse.json({
       status: true,
       refund_amount: resCancel.refundAmount,
@@ -318,8 +313,6 @@ export async function POST(request: NextRequest) {
         { $set: { rating, title, review_msg: reviewMsg, service_id: serviceId, updated_at: new Date() } }
       );
       saved = await DoctorRating.findOne({ _id: existing._id }).lean<Record<string, unknown>>();
-      clearDoctorExtrasCache();
-      clearFrontendDataCache();
       return NextResponse.json({
         status: true,
         review: saved,
@@ -334,8 +327,6 @@ export async function POST(request: NextRequest) {
         title,
         review_msg: reviewMsg,
       });
-      clearDoctorExtrasCache();
-      clearFrontendDataCache();
       return NextResponse.json({
         status: true,
         review: saved,
@@ -350,8 +341,6 @@ export async function POST(request: NextRequest) {
     if (!deleted.deletedCount) {
       return NextResponse.json({ status: false, message: "Review not found." }, { status: 404 });
     }
-    clearDoctorExtrasCache();
-    clearFrontendDataCache();
     return NextResponse.json({ status: true, message: "Your review has been removed." });
   }
 

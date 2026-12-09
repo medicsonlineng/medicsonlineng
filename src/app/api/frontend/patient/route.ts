@@ -3,8 +3,6 @@ import { connectDB } from "@/lib/db";
 import { getSessionUser, verifyPassword, hashPassword, clearSessionCookie, clearAuthCache } from "@/lib/auth";
 import { getOrCreateWallet, initiateWalletTopupGateway } from "@/lib/payments";
 import { getApprovedPaymentGateways, resolveRequestOrigin } from "@/lib/settings";
-import { clearUserExtrasCache } from "@/lib/bootstrap";
-import { cachedStaticLookup, clearStaticLookupCache } from "@/lib/backend-cache";
 import { clearModelMedia, syncMediaFromUrl } from "@/lib/media";
 import { dispatchNotification } from "@/lib/notifications";
 import {
@@ -31,114 +29,102 @@ export async function GET(request: NextRequest) {
   const section = request.nextUrl.searchParams.get("section") || "profile";
 
   if (section === "dashboard") {
-    const data = await cachedStaticLookup(
-      `patient:dashboard:${user.id}`,
-      async () => {
-        const [
-          wallet,
-          appts,
-          encounters,
-          otherPatientsCount,
-          unreadNotifs,
-          recentNotifs,
-          recentWallet,
-        ] = await Promise.all([
-          getOrCreateWallet(user.id),
-          Appointment.find({ user_id: user.id, deleted_at: null })
-            .select("id clinic_id doctor_id service_id appointment_date appointment_time status is_video_consultancy meet_link join_video_link meeting_type total_amount")
-            .sort({ id: -1 })
-            .limit(50)
-            .lean<Array<Record<string, unknown>>>(),
-          PatientEncounter.find({ user_id: user.id, deleted_at: null })
-            .select("id clinic_id doctor_id encounter_date status")
-            .sort({ id: -1 })
-            .limit(20)
-            .lean<Array<Record<string, unknown>>>(),
-          OtherPatient.countDocuments({ user_id: user.id, deleted_at: null }),
-          Notification.countDocuments({ notifiable_id: user.id, read_at: null }),
-          Notification.find({ notifiable_id: user.id })
-            .select("id data read_at created_at")
-            .sort({ created_at: -1 })
-            .limit(5)
-            .lean<Array<Record<string, unknown>>>(),
-          WalletHistory.find({ user_id: user.id })
-            .select("id amount transaction_type activity_message created_at")
-            .sort({ id: -1 })
-            .limit(5)
-            .lean<Array<Record<string, unknown>>>(),
-        ]);
+    const [
+      wallet,
+      appts,
+      encounters,
+      otherPatientsCount,
+      unreadNotifs,
+      recentNotifs,
+      recentWallet,
+    ] = await Promise.all([
+      getOrCreateWallet(user.id),
+      Appointment.find({ user_id: user.id, deleted_at: null })
+        .sort({ id: -1 })
+        .limit(50)
+        .lean<Array<Record<string, unknown>>>(),
+      PatientEncounter.find({ user_id: user.id, deleted_at: null })
+        .sort({ id: -1 })
+        .limit(20)
+        .lean<Array<Record<string, unknown>>>(),
+      OtherPatient.countDocuments({ user_id: user.id, deleted_at: null }),
+      Notification.countDocuments({ notifiable_id: user.id, read_at: null }),
+      Notification.find({ notifiable_id: user.id })
+        .sort({ created_at: -1 })
+        .limit(5)
+        .lean<Array<Record<string, unknown>>>(),
+      WalletHistory.find({ user_id: user.id })
+        .sort({ id: -1 })
+        .limit(5)
+        .lean<Array<Record<string, unknown>>>(),
+    ]);
 
-        const cIds = Array.from(
-          new Set([
-            ...appts.map((a) => Number(a.clinic_id)),
-            ...encounters.map((e) => Number(e.clinic_id)),
-          ].filter(Boolean))
-        );
-        const dIds = Array.from(
-          new Set([
-            ...appts.map((a) => Number(a.doctor_id)),
-            ...encounters.map((e) => Number(e.doctor_id)),
-          ].filter(Boolean))
-        );
-        const sIds = Array.from(new Set(appts.map((a) => Number(a.service_id)).filter(Boolean)));
-        const eIds = encounters.map((e) => Number(e.id)).filter(Boolean);
-
-        const [clinics, doctors, services, rxCount] = await Promise.all([
-          cIds.length ? Clinic.find({ id: { $in: cIds } }).select("id name").lean<Array<Record<string, unknown>>>() : [],
-          dIds.length ? User.find({ id: { $in: dIds } }).select("id first_name last_name").lean<Array<Record<string, unknown>>>() : [],
-          sIds.length ? ClinicsService.find({ id: { $in: sIds } }).select("id name").lean<Array<Record<string, unknown>>>() : [],
-          eIds.length ? EncounterPrescription.countDocuments({ encounter_id: { $in: eIds }, deleted_at: null }) : 0,
-        ]);
-
-        const cMap = new Map(clinics.map((c) => [Number(c.id), String(c.name || "")]));
-        const dMap = new Map(doctors.map((d) => [Number(d.id), `Dr. ${d.first_name || ""} ${d.last_name || ""}`.trim()]));
-        const sMap = new Map(services.map((s) => [Number(s.id), String(s.name || "")]));
-
-        const upcoming = appts.filter((a) => !["checkout", "cancelled"].includes(String(a.status || "")));
-        const completed = appts.filter((a) => String(a.status || "") === "checkout");
-
-        return {
-          stats: {
-            total_appointments: appts.length,
-            upcoming_appointments: upcoming.length,
-            completed_appointments: completed.length,
-            encounters_count: encounters.length,
-            prescriptions_count: rxCount,
-            other_patients_count: otherPatientsCount,
-            unread_notifications: unreadNotifs,
-            wallet_balance: Number(wallet.amount || 0),
-          },
-          upcoming_appointments: upcoming.slice(0, 5).map((a) => ({
-            id: a.id,
-            clinic_name: cMap.get(Number(a.clinic_id)) || "Clinic",
-            doctor_name: dMap.get(Number(a.doctor_id)) || "Doctor",
-            service_name: sMap.get(Number(a.service_id)) || "Consultation",
-            appointment_date: a.appointment_date,
-            appointment_time: a.appointment_time,
-            status: a.status,
-            is_video_consultancy: Number(a.is_video_consultancy || 0),
-            meet_link: a.meet_link || null,
-            join_video_link: a.join_video_link || null,
-            meeting_type: a.meeting_type || null,
-            total_amount: Number(a.total_amount || 0),
-          })),
-          recent_encounters: encounters.slice(0, 4).map((e) => ({
-            id: e.id,
-            encounter_date: e.encounter_date,
-            clinic_name: cMap.get(Number(e.clinic_id)) || "Clinic",
-            doctor_name: dMap.get(Number(e.doctor_id)) || "Doctor",
-            status: e.status,
-          })),
-          wallet_history: recentWallet,
-          notifications: recentNotifs,
-        };
-      },
-      15_000
+    const cIds = Array.from(
+      new Set([
+        ...appts.map((a) => Number(a.clinic_id)),
+        ...encounters.map((e) => Number(e.clinic_id)),
+      ].filter(Boolean))
     );
+    const dIds = Array.from(
+      new Set([
+        ...appts.map((a) => Number(a.doctor_id)),
+        ...encounters.map((e) => Number(e.doctor_id)),
+      ].filter(Boolean))
+    );
+    const sIds = Array.from(new Set(appts.map((a) => Number(a.service_id)).filter(Boolean)));
+    const eIds = encounters.map((e) => Number(e.id)).filter(Boolean);
+
+    const [clinics, doctors, services, rxCount] = await Promise.all([
+      cIds.length ? Clinic.find({ id: { $in: cIds } }).select("id name").lean<Array<Record<string, unknown>>>() : [],
+      dIds.length ? User.find({ id: { $in: dIds } }).select("id first_name last_name").lean<Array<Record<string, unknown>>>() : [],
+      sIds.length ? ClinicsService.find({ id: { $in: sIds } }).select("id name").lean<Array<Record<string, unknown>>>() : [],
+      eIds.length ? EncounterPrescription.countDocuments({ encounter_id: { $in: eIds }, deleted_at: null }) : 0,
+    ]);
+
+    const cMap = new Map(clinics.map((c) => [Number(c.id), String(c.name || "")]));
+    const dMap = new Map(doctors.map((d) => [Number(d.id), `Dr. ${d.first_name || ""} ${d.last_name || ""}`.trim()]));
+    const sMap = new Map(services.map((s) => [Number(s.id), String(s.name || "")]));
+
+    const upcoming = appts.filter((a) => !["checkout", "cancelled"].includes(String(a.status || "")));
+    const completed = appts.filter((a) => String(a.status || "") === "checkout");
 
     return NextResponse.json({
       status: true,
-      data,
+      data: {
+        stats: {
+          total_appointments: appts.length,
+          upcoming_appointments: upcoming.length,
+          completed_appointments: completed.length,
+          encounters_count: encounters.length,
+          prescriptions_count: rxCount,
+          other_patients_count: otherPatientsCount,
+          unread_notifications: unreadNotifs,
+          wallet_balance: Number(wallet.amount || 0),
+        },
+        upcoming_appointments: upcoming.slice(0, 5).map((a) => ({
+          id: a.id,
+          clinic_name: cMap.get(Number(a.clinic_id)) || "Clinic",
+          doctor_name: dMap.get(Number(a.doctor_id)) || "Doctor",
+          service_name: sMap.get(Number(a.service_id)) || "Consultation",
+          appointment_date: a.appointment_date,
+          appointment_time: a.appointment_time,
+          status: a.status,
+          is_video_consultancy: Number(a.is_video_consultancy || 0),
+          meet_link: a.meet_link || null,
+          join_video_link: a.join_video_link || null,
+          meeting_type: a.meeting_type || null,
+          total_amount: Number(a.total_amount || 0),
+        })),
+        recent_encounters: encounters.slice(0, 4).map((e) => ({
+          id: e.id,
+          encounter_date: e.encounter_date,
+          clinic_name: cMap.get(Number(e.clinic_id)) || "Clinic",
+          doctor_name: dMap.get(Number(e.doctor_id)) || "Doctor",
+          status: e.status,
+        })),
+        wallet_history: recentWallet,
+        notifications: recentNotifs,
+      },
     });
   }
 
@@ -318,7 +304,6 @@ export async function POST(request: NextRequest) {
       relation: String(body.relation || "Other"),
       profile_image: body.profile_image ? String(body.profile_image) : "/img/avatar/avatar.webp",
     });
-    clearStaticLookupCache(`patient:dashboard:${user.id}`);
     return NextResponse.json({ status: true, data: created, message: "Family member added." });
   }
 
@@ -345,7 +330,6 @@ export async function POST(request: NextRequest) {
       { id: Number(body.id), user_id: user.id },
       { $set: { deleted_at: new Date() } }
     );
-    clearStaticLookupCache(`patient:dashboard:${user.id}`);
     return NextResponse.json({ status: true, message: "Member removed." });
   }
 
@@ -395,15 +379,11 @@ export async function POST(request: NextRequest) {
 
   if (action === "mark_notification_read" && body.id) {
     await Notification.updateOne({ id: String(body.id), notifiable_id: user.id }, { $set: { read_at: new Date() } });
-    clearUserExtrasCache(user.id);
-    clearStaticLookupCache(`patient:dashboard:${user.id}`);
     return NextResponse.json({ status: true, message: "Notification marked as read." });
   }
 
   if (action === "mark_notifications_read") {
     await Notification.updateMany({ notifiable_id: user.id, read_at: null }, { $set: { read_at: new Date() } });
-    clearUserExtrasCache(user.id);
-    clearStaticLookupCache(`patient:dashboard:${user.id}`);
     return NextResponse.json({ status: true, message: "All notifications marked as read." });
   }
 

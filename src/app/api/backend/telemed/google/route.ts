@@ -12,14 +12,12 @@ import {
   verifyOAuthState,
 } from "@/lib/settings";
 import {
-  clearOrganizerFallbackCache,
   getOrganizerFallbackSummary,
   hasCalendarEventsScope,
   inspectGoogleAccessTokenScope,
   provisionAppointmentTelemed,
   verifyZoomCredentials,
 } from "@/lib/telemed";
-import { clearBackendCaches } from "@/lib/backend-cache";
 import { Appointment, User } from "@/models";
 
 async function inspectAndSyncStoredTokenMeta(
@@ -287,8 +285,6 @@ export async function POST(request: NextRequest) {
       { id: session.id },
       { $set: { google_access_token: null, is_telmet: 0, updated_at: new Date() } }
     );
-    clearOrganizerFallbackCache();
-    clearBackendCaches();
     return NextResponse.json({ status: true, message: "Google account disconnected." });
   }
 
@@ -305,8 +301,6 @@ export async function POST(request: NextRequest) {
       { id: doctorId },
       { $set: { google_access_token: null, is_telmet: 0, updated_at: new Date() } }
     );
-    clearOrganizerFallbackCache();
-    clearBackendCaches();
     return NextResponse.json({ status: true, message: "Doctor Google Calendar disconnected." });
   }
 
@@ -352,7 +346,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    clearBackendCaches();
     return NextResponse.json({
       status: true,
       data: res.meeting,

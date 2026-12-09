@@ -68,7 +68,7 @@ export function TestimonialCarouselClient({
             <p className="fw-medium fst-italic font-size-18 mb-0 testimonial-desc text-center lh-lg">
               {current.review_msg ? `"${current.review_msg}" ` : ""}
               {current.doctor_name && current.doctor_id ? (
-                <Link href={`/doctor-details/${current.doctor_id}`} prefetch={false} className="text-primary fw-semibold text-decoration-none">
+                <Link href={`/doctor-details/${current.doctor_id}`} className="text-primary fw-semibold text-decoration-none">
                   @{current.doctor_name.replace(/^Dr\.\s*/i, "")}
                 </Link>
               ) : null}

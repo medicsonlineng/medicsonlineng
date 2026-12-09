@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
 import { SortableTh, useClientTableSort } from "@/components/backend/SortableTh";
 import { useApp } from "@/components/providers/AppProvider";
-import { clearAllClientDataCaches, clearSwrClientCache, getSwrClientCache, setSwrClientCache } from "@/lib/client-select-cache";
 import { CustomizationTab } from "@/components/backend/settings/CustomizationTab";
 import { TelemedTab } from "@/components/backend/settings/TelemedTab";
 import {
@@ -58,7 +57,7 @@ const SETTING_MENUS: MenuItem[] = [
 ];
 
 export function SettingsWorkspace({ section = "general" }: { section?: string }) {
-  const { user, refreshAuth } = useApp();
+  const { refreshAuth } = useApp();
   const [activeTab, setActiveTab] = useState(
     SETTING_MENUS.some((m) => m.key === section) ? section : "general"
   );
@@ -106,23 +105,8 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
   const docHolidaySort = useClientTableSort(doctorHolidays);
   const langSort = useClientTableSort(languages);
 
-  const loadSettings = useCallback(async (forceFresh = false) => {
-    const swrKey = `settings:${user?.id || 0}`;
-    const cached = !forceFresh ? getSwrClientCache<Record<string, unknown>>(swrKey) : null;
-    if (cached) {
-      setValues((cached.settings as Record<string, string>) || {});
-      setHolidays((cached.holidays as Array<Record<string, unknown>>) || []);
-      setDoctorHolidays((cached.doctorHolidays as Array<Record<string, unknown>>) || []);
-      setClinics((cached.clinics as Array<{ id: number; name: string }>) || []);
-      setDoctors((cached.doctors as Array<{ id: number; name: string }>) || []);
-      setLanguages((cached.languages as Array<Record<string, unknown>>) || []);
-      if (cached.bodychart) {
-        setBodychart(cached.bodychart as typeof bodychart);
-      }
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
+  const loadSettings = useCallback(async () => {
+    setLoading(true);
     try {
       const res = await fetch("/api/backend/settings", {
         credentials: "include",
@@ -130,7 +114,6 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
       });
       const d = await res.json();
       if (d.status) {
-        setSwrClientCache(swrKey, d, 20_000);
         setValues(d.settings || {});
         setHolidays(d.holidays || []);
         setDoctorHolidays(d.doctorHolidays || []);
@@ -150,7 +133,7 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
     } finally {
       setLoading(false);
     }
-  }, [user?.id]);
+  }, []);
 
   useEffect(() => {
     loadSettings();
@@ -176,7 +159,6 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
       const d = await res.json();
       if (d.status) {
         toast.success(successMsg);
-        clearAllClientDataCaches();
         await refreshAuth();
       } else {
         toast.error(d.message || "Save failed.");
@@ -198,9 +180,8 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
       const d = await res.json();
       if (d.status) {
         toast.success(d.message || "Updated.");
-        clearSwrClientCache();
         resetFn?.();
-        loadSettings(true);
+        loadSettings();
       } else {
         toast.error(d.message || "Operation failed.");
       }

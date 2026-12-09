@@ -13,7 +13,6 @@ import {
 } from "@/lib/role-access";
 import { GlobalBookingOffcanvas } from "./GlobalBookingOffcanvas";
 import { PortalDropdown } from "@/components/common/PortalDropdown";
-import { clearAllClientDataCaches } from "@/lib/client-select-cache";
 
 interface NavChild {
   title: string;
@@ -181,7 +180,6 @@ export function BackendShell({
   };
 
   const handleLogout = async () => {
-    clearAllClientDataCaches();
     await fetch("/api/auth/logout", { method: "POST" });
     await refreshAuth();
     toast.success("Logged out.");
@@ -748,7 +746,6 @@ export function BackendShell({
                               <li key={ch.href} className="nav-item mb-1">
                                 <Link
                                   href={ch.href}
-                                  prefetch={false}
                                   onClick={() => setMobileSidebar(false)}
                                   className={`nav-link d-flex align-items-center gap-2 px-3 py-1 rounded ${
                                     active ? "active bg-primary text-white" : ""
@@ -775,7 +772,6 @@ export function BackendShell({
                   <li key={item.key} className={`nav-item mb-1 ${item.blurred ? "blurred-menu" : ""}`}>
                     <Link
                       href={item.href || "#"}
-                      prefetch={false}
                       onClick={() => setMobileSidebar(false)}
                       title={item.blurred ? "Pharma plugin deactivated" : item.title}
                       className={`nav-link d-flex align-items-center rounded ${
@@ -812,30 +808,30 @@ export function BackendShell({
 
               {/* Horizontal Quick Links (GenerateHorizontalMenus.php parity) */}
               <div className="d-none d-lg-flex align-items-center gap-2">
-                <Link href={dashboardHref} prefetch={false} className={`btn btn-sm ${pathname === dashboardHref ? "btn-primary" : "btn-light"}`}>
+                <Link href={dashboardHref} className={`btn btn-sm ${pathname === dashboardHref ? "btn-primary" : "btn-light"}`}>
                   <i className="ph ph-squares-four me-1" /> Dashboard
                 </Link>
                 {!isReceptionist && !isPharma && (
-                  <Link href="/app/clinics" prefetch={false} className={`btn btn-sm ${pathname.startsWith("/app/clinics") ? "btn-primary" : "btn-light"}`}>
+                  <Link href="/app/clinics" className={`btn btn-sm ${pathname.startsWith("/app/clinics") ? "btn-primary" : "btn-light"}`}>
                     <i className="ph ph-hospital me-1" /> Clinics
                   </Link>
                 )}
                 {!isPharma && hasPermission("view_clinic_appointment_list") && (
-                  <Link href="/app/appointments" prefetch={false} className={`btn btn-sm ${pathname.startsWith("/app/appointments") ? "btn-primary" : "btn-light"}`}>
+                  <Link href="/app/appointments" className={`btn btn-sm ${pathname.startsWith("/app/appointments") ? "btn-primary" : "btn-light"}`}>
                     <i className="ph ph-sliders-horizontal me-1" /> Appointments
                   </Link>
                 )}
                 {!isPharma && hasPermission("view_encounter") && (
-                  <Link href="/app/encounter" prefetch={false} className={`btn btn-sm ${pathname.startsWith("/app/encounter") ? "btn-primary" : "btn-light"}`}>
+                  <Link href="/app/encounter" className={`btn btn-sm ${pathname.startsWith("/app/encounter") ? "btn-primary" : "btn-light"}`}>
                     <i className="ph ph-clock-counter-clockwise me-1" /> Encounters
                   </Link>
                 )}
                 {isPharma && flags.pharmaActive && (
                   <>
-                    <Link href="/app/prescription" prefetch={false} className={`btn btn-sm ${pathname.startsWith("/app/prescription") ? "btn-primary" : "btn-light"}`}>
+                    <Link href="/app/prescription" className={`btn btn-sm ${pathname.startsWith("/app/prescription") ? "btn-primary" : "btn-light"}`}>
                       <i className="ph ph-notepad me-1" /> Prescriptions
                     </Link>
-                    <Link href="/app/medicine" prefetch={false} className={`btn btn-sm ${pathname.startsWith("/app/medicine") ? "btn-primary" : "btn-light"}`}>
+                    <Link href="/app/medicine" className={`btn btn-sm ${pathname.startsWith("/app/medicine") ? "btn-primary" : "btn-light"}`}>
                       <i className="ph ph-pill me-1" /> Medicines
                     </Link>
                   </>
@@ -855,7 +851,7 @@ export function BackendShell({
                 </button>
               )}
 
-              <Link href="/" target="_blank" prefetch={false} className="btn btn-sm btn-light" title="View Public Site">
+              <Link href="/" target="_blank" className="btn btn-sm btn-light" title="View Public Site">
                 <i className="ph ph-globe" />
               </Link>
 

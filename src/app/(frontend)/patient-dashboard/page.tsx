@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Breadcrumb } from "@/components/frontend/Cards";
 import { useApp } from "@/components/providers/AppProvider";
-import { getSwrClientCache, setSwrClientCache } from "@/lib/client-select-cache";
 
 interface PatientDashboardData {
   stats: {
@@ -30,18 +29,11 @@ export default function PatientDashboardPage() {
 
   useEffect(() => {
     let active = true;
-    const swrKey = `pat_dash:${user?.id || 0}`;
-    const cached = getSwrClientCache<PatientDashboardData>(swrKey);
-    if (cached) {
-      setData(cached);
-      setLoading(false);
-    }
     (async () => {
       try {
         const res = await fetch("/api/frontend/patient?section=dashboard", { cache: "no-store" });
         const json = await res.json();
         if (active && json.status) {
-          setSwrClientCache(swrKey, json.data, 20_000);
           setData(json.data);
         }
       } finally {
@@ -51,7 +43,7 @@ export default function PatientDashboardPage() {
     return () => {
       active = false;
     };
-  }, [user?.id]);
+  }, []);
 
   const stats = data?.stats;
 

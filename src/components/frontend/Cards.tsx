@@ -39,7 +39,7 @@ export function Breadcrumb({
 export function CategoryCard({ category }: { category: EnrichedCategory }) {
   return (
     <div className="category-card text-center rounded h-100 d-flex flex-column">
-      <Link href={`/services?category_id=${category.id}`} prefetch={false} className="d-block text-decoration-none flex-grow-1">
+      <Link href={`/services?category_id=${category.id}`} className="d-block text-decoration-none flex-grow-1">
         <div className="category-img d-inline-block">
           <img
             src={category.file_url}
@@ -81,7 +81,7 @@ export function ServiceCard({
   return (
     <div className="services-card p-3 rounded h-100 d-flex flex-column">
       <div className="position-relative">
-        <Link href={`/service-details/${service.id}`} prefetch={false} className="services-img d-block">
+        <Link href={`/service-details/${service.id}`} className="services-img d-block">
           <img
             src={service.file_url}
             alt={service.name}
@@ -105,7 +105,7 @@ export function ServiceCard({
       </div>
 
       <h6 className="service-title line-count-1 mt-3">
-        <Link href={`/service-details/${service.id}`} prefetch={false}>{service.name}</Link>
+        <Link href={`/service-details/${service.id}`}>{service.name}</Link>
       </h6>
 
       <div className="mb-2 pb-1">
@@ -139,7 +139,6 @@ export function ServiceCard({
       {primaryClinic && (
         <Link
           href={`/clinic-details/${primaryClinic.id}`}
-          prefetch={false}
           className="service-clinic-box rounded-2 px-2 py-2 mb-3 text-decoration-none"
           title={
             extraClinicsCount > 0
@@ -188,7 +187,7 @@ export function ServiceCard({
         <h6 className="m-0">{service.duration_min} Min</h6>
       </div>
 
-      <Link href={`/booking/${service.id}`} prefetch={false} className="btn btn-primary-subtle w-100 mt-auto">
+      <Link href={`/booking/${service.id}`} className="btn btn-primary-subtle w-100 mt-auto">
         Book Now
       </Link>
     </div>
@@ -200,7 +199,7 @@ export function ClinicCard({ clinic, detailHref }: { clinic: EnrichedClinic; det
   return (
     <div className="clinics-card p-3 rounded h-100 d-flex flex-column">
       <div className="position-relative">
-        <Link href={href} prefetch={false} className="d-block">
+        <Link href={href} className="d-block">
           <div className="clinics-img d-block w-100">
             <img
               src={clinic.file_url}
@@ -226,7 +225,7 @@ export function ClinicCard({ clinic, detailHref }: { clinic: EnrichedClinic; det
       </div>
 
       <h6 className="clinics-title line-count-1 mt-3 mb-2 pb-1">
-        <Link href={href} prefetch={false}>{clinic.name}</Link>
+        <Link href={href}>{clinic.name}</Link>
       </h6>
 
       <div className="clinics-content mb-3 flex-grow-1">
@@ -255,7 +254,7 @@ export function ClinicCard({ clinic, detailHref }: { clinic: EnrichedClinic; det
         )}
       </div>
 
-      <Link href={href} prefetch={false} className="text-secondary fw-bold">
+      <Link href={href} className="text-secondary fw-bold">
         View Detail
       </Link>
     </div>
@@ -267,7 +266,7 @@ export function DoctorCard({ doctor }: { doctor: EnrichedDoctor }) {
     <div className="doctor-card rounded text-center d-block h-100">
       <div className="doctor-inner-card d-block h-100">
         <div className="doctor-img d-inline-block">
-          <Link href={`/doctor-details/${doctor.id}`} prefetch={false}>
+          <Link href={`/doctor-details/${doctor.id}`}>
             <img
               src={doctor.profile_image}
               alt={doctor.full_name}
@@ -281,7 +280,7 @@ export function DoctorCard({ doctor }: { doctor: EnrichedDoctor }) {
         <div className="doctor-content mb-3 pb-1">
           <div className="d-flex align-items-center justify-content-center gap-2 mt-4 mb-1 doctor-name">
             <h5 className="text-capitalize m-0">
-              <Link href={`/doctor-details/${doctor.id}`} prefetch={false}>{doctor.full_name}</Link>
+              <Link href={`/doctor-details/${doctor.id}`}>{doctor.full_name}</Link>
             </h5>
             <span className="doctor-available" />
           </div>

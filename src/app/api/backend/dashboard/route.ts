@@ -9,7 +9,6 @@ import {
 import { getMediaMap } from "@/lib/media";
 import { getSettingsMap } from "@/lib/settings";
 import { isGoogleCalendarTokenConnected, isGoogleTokenMissingScope } from "@/lib/telemed";
-import { cachedDashboard } from "@/lib/backend-cache";
 import {
   Appointment,
   AppointmentTransaction,
@@ -68,8 +67,6 @@ export async function GET(request: NextRequest) {
   const statusPeriod = (sp.get("status_period") || "year").toLowerCase();
   const revenuePeriod = (sp.get("revenue_period") || "year").toLowerCase();
 
-  const cacheKey = `dash:${user.id}:${effectiveRole}:${scope.multiVendorEnabled ? 1 : 0}:${dateFrom}:${dateTo}:${statusPeriod}:${revenuePeriod}`;
-  const payload = await cachedDashboard(cacheKey, async () => {
   const today = new Date().toISOString().slice(0, 10);
   const in30Days = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
   const monthLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -92,6 +89,16 @@ export async function GET(request: NextRequest) {
   } else if (!isPlatformAdminView) {
     apptFilter.clinic_id = { $in: scopedClinics };
   }
+
+  const appointments = await Appointment.find(apptFilter)
+    .select("id user_id doctor_id clinic_id service_id status appointment_date appointment_time start_date_time total_amount cancellation_charge_amount created_at")
+    .sort({ id: -1 })
+    .lean<Array<Record<string, unknown>>>();
+
+  const apptIds = appointments.map((a) => Number(a.id)).filter(Boolean);
+  const distinctApptPatientIds = Array.from(
+    new Set(appointments.map((a) => Number(a.user_id || 0)).filter(Boolean))
+  );
 
   // Scoped encounter & pharma filters
   const encFilter: Record<string, unknown> = { deleted_at: null };
@@ -177,11 +184,9 @@ export async function GET(request: NextRequest) {
     commFilter.id = -1;
   }
 
-  // Wave 1: Fetch all independent primary collections & counts in parallel
   const [
-    appointments,
-    adminTotalUsers,
-    adminActiveUsers,
+    totalUsers,
+    activeUsers,
     totalVendors,
     totalDoctors,
     totalClinics,
@@ -195,17 +200,20 @@ export async function GET(request: NextRequest) {
     commissions,
     recentVendors,
     scopedClinicsDocs,
-    doctorTelemedData,
+    txs,
+    paidBillings,
   ] = await Promise.all([
-    Appointment.find(apptFilter)
-      .select("id user_id doctor_id clinic_id service_id status appointment_date appointment_time start_date_time total_amount cancellation_charge_amount created_at")
-      .sort({ id: -1 })
-      .lean<Array<Record<string, unknown>>>(),
     isPlatformAdminView
       ? User.countDocuments({ user_type: "user", deleted_at: null })
-      : Promise.resolve(0),
+      : effectiveRole === "pharma"
+      ? Promise.resolve(0)
+      : Promise.resolve(distinctApptPatientIds.length),
     isPlatformAdminView
       ? User.countDocuments({ user_type: "user", status: 1, deleted_at: null })
+      : effectiveRole === "pharma"
+      ? Promise.resolve(0)
+      : distinctApptPatientIds.length
+      ? User.countDocuments({ id: { $in: distinctApptPatientIds }, status: 1, deleted_at: null })
       : Promise.resolve(0),
     isPlatformAdminView
       ? User.countDocuments({ user_type: "vendor", status: 1, deleted_at: null })
@@ -253,23 +261,17 @@ export async function GET(request: NextRequest) {
           .lean<Array<Record<string, unknown>>>()
       : Promise.resolve([]),
     Clinic.find(clinicFilter).select("id name file_url").lean<Array<Record<string, unknown>>>(),
-    effectiveRole === "doctor"
-      ? Promise.all([
-          getSettingsMap(),
-          User.findOne({ id: user.id }).select("is_telmet google_access_token").lean<{ is_telmet?: number; google_access_token?: string }>(),
-        ])
-      : Promise.resolve(null),
+    apptIds.length
+      ? AppointmentTransaction.find({ appointment_id: { $in: apptIds } })
+          .select("appointment_id payment_status advance_payment_status transaction_type total_amount")
+          .lean<Array<Record<string, unknown>>>()
+      : Promise.resolve([]),
+    apptIds.length
+      ? BillingRecord.find({ appointment_id: { $in: apptIds } })
+          .select("appointment_id payment_status final_total_amount bed_charges")
+          .lean<Array<Record<string, unknown>>>()
+      : Promise.resolve([]),
   ]);
-
-  const apptIds = appointments.map((a) => Number(a.id)).filter(Boolean);
-  const distinctApptPatientIds = Array.from(
-    new Set(appointments.map((a) => Number(a.user_id || 0)).filter(Boolean))
-  );
-  const totalUsers = isPlatformAdminView
-    ? adminTotalUsers
-    : effectiveRole === "pharma"
-    ? 0
-    : distinctApptPatientIds.length;
 
   const expiredMedicines = medicinesList.filter(
     (m) => m.expiry_date && String(m.expiry_date).slice(0, 10) < today
@@ -283,67 +285,17 @@ export async function GET(request: NextRequest) {
   ).length;
 
   const scopedEncIds = scopedEncounters.map((e) => Number(e.id)).filter(Boolean);
-  const needsCalendar = effectiveRole === "doctor" || effectiveRole === "receptionist";
-  const calSlice = needsCalendar ? appointments.slice(0, 200) : appointments.slice(0, 12);
-  const docIds = Array.from(new Set(calSlice.map((a) => Number(a.doctor_id)).filter(Boolean)));
-  const svcIds = Array.from(new Set(calSlice.map((a) => Number(a.service_id)).filter(Boolean)));
-  const vendorIds = recentVendors.map((v) => Number(v.id)).filter(Boolean);
-
-  // Wave 2: Run all dependent hydrations & media lookups in ONE parallel Promise.all
-  const [
-    scopedActiveUsers,
-    txs,
-    paidBillings,
-    rxRows,
-    rxBills,
-    patients,
-    docs,
-    svcs,
-    vendorMedia,
-    clinicMediaMap,
-  ] = await Promise.all([
-    !isPlatformAdminView && effectiveRole !== "pharma" && distinctApptPatientIds.length
-      ? User.countDocuments({ id: { $in: distinctApptPatientIds }, status: 1, deleted_at: null })
-      : Promise.resolve(adminActiveUsers),
-    apptIds.length
-      ? AppointmentTransaction.find({ appointment_id: { $in: apptIds } })
-          .select("appointment_id payment_status advance_payment_status transaction_type total_amount")
-          .lean<Array<Record<string, unknown>>>()
-      : Promise.resolve([]),
-    apptIds.length
-      ? BillingRecord.find({ appointment_id: { $in: apptIds } })
-          .select("appointment_id payment_status final_total_amount bed_charges")
-          .lean<Array<Record<string, unknown>>>()
-      : Promise.resolve([]),
-    scopedEncIds.length
-      ? EncounterPrescription.find({ encounter_id: { $in: scopedEncIds }, deleted_at: null })
+  const [rxRows, rxBills] = scopedEncIds.length
+    ? await Promise.all([
+        EncounterPrescription.find({ encounter_id: { $in: scopedEncIds }, deleted_at: null })
           .select("encounter_id total_amount")
           .sort({ id: -1 })
-          .lean<Array<Record<string, unknown>>>()
-      : Promise.resolve([]),
-    scopedEncIds.length
-      ? EncounterPrescriptionBillingDetail.find({ encounter_id: { $in: scopedEncIds } })
+          .lean<Array<Record<string, unknown>>>(),
+        EncounterPrescriptionBillingDetail.find({ encounter_id: { $in: scopedEncIds } })
           .select("encounter_id total_amount payment_status")
-          .lean<Array<Record<string, unknown>>>()
-      : Promise.resolve([]),
-    distinctApptPatientIds.length
-      ? User.find({ id: { $in: distinctApptPatientIds } })
-          .select("id first_name last_name date_of_birth")
-          .lean<Array<Record<string, unknown>>>()
-      : Promise.resolve([]),
-    docIds.length ? User.find({ id: { $in: docIds } }).select("id first_name last_name").lean<Array<Record<string, unknown>>>() : Promise.resolve([]),
-    svcIds.length ? ClinicsService.find({ id: { $in: svcIds } }).select("id name").lean<Array<Record<string, unknown>>>() : Promise.resolve([]),
-    vendorIds.length ? getMediaMap("User", vendorIds, "profile_image") : Promise.resolve(new Map<number, string>()),
-    scopedClinicsDocs.length
-      ? getMediaMap(/Clinics?$/i, scopedClinicsDocs.map((c) => Number(c.id)), "file_url")
-      : Promise.resolve(new Map<number, string>()),
-  ]);
-
-  const activeUsers = isPlatformAdminView
-    ? adminActiveUsers
-    : effectiveRole === "pharma"
-    ? 0
-    : scopedActiveUsers;
+          .lean<Array<Record<string, unknown>>>(),
+      ])
+    : [[], []];
 
   const rxRowsByEncMap = new Map<number, Array<Record<string, unknown>>>();
   for (const r of rxRows) {
@@ -461,6 +413,12 @@ export async function GET(request: NextRequest) {
     .filter((c) => c.user_type === "pharma")
     .reduce((s, c) => s + Number(c.commission_amount || 0), 0);
 
+  // Scoped patient age groups
+  const patients = distinctApptPatientIds.length
+    ? await User.find({ id: { $in: distinctApptPatientIds } })
+        .select("id first_name last_name date_of_birth")
+        .lean<Array<Record<string, unknown>>>()
+    : [];
   const pMap = new Map(patients.map((p) => [Number(p.id), p]));
   let childCount = 0;
   let adultCount = 0;
@@ -478,9 +436,25 @@ export async function GET(request: NextRequest) {
     else adultCount++;
   }
 
+  // Hydrate upcoming & recent appointments (and full calendar events for Doctor/Receptionist)
+  const needsCalendar = effectiveRole === "doctor" || effectiveRole === "receptionist";
+  const calSlice = needsCalendar ? appointments.slice(0, 200) : appointments.slice(0, 12);
+  const docIds = Array.from(new Set(calSlice.map((a) => Number(a.doctor_id)).filter(Boolean)));
+  const svcIds = Array.from(new Set(calSlice.map((a) => Number(a.service_id)).filter(Boolean)));
+  const vendorIds = recentVendors.map((v) => Number(v.id)).filter(Boolean);
+
+  const [docs, svcs, vendorMedia] = await Promise.all([
+    docIds.length ? User.find({ id: { $in: docIds } }).select("id first_name last_name").lean<Array<Record<string, unknown>>>() : [],
+    svcIds.length ? ClinicsService.find({ id: { $in: svcIds } }).select("id name").lean<Array<Record<string, unknown>>>() : [],
+    vendorIds.length ? getMediaMap("User", vendorIds, "profile_image") : new Map<number, string>(),
+  ]);
   const dMap = new Map(docs.map((d) => [Number(d.id), `Dr. ${d.first_name || ""} ${d.last_name || ""}`.trim()]));
   const sMap = new Map(svcs.map((s) => [Number(s.id), String(s.name || "")]));
   const cMap = new Map(scopedClinicsDocs.map((c) => [Number(c.id), String(c.name || "")]));
+
+  const clinicMediaMap = scopedClinicsDocs.length
+    ? await getMediaMap(/Clinics?$/i, scopedClinicsDocs.map((c) => Number(c.id)), "file_url")
+    : new Map<number, string>();
 
   const topClinicAgg = new Map<number, { count: number; amount: number }>();
   for (const a of appointments) {
@@ -524,7 +498,7 @@ export async function GET(request: NextRequest) {
       new Set(rxEncs.flatMap((e) => [Number(e.user_id || 0), Number(e.doctor_id || 0)]).filter(Boolean))
     );
     const rxUsers = rxUids.length
-      ? await User.find({ id: { $in: rxUids } }).select("id first_name last_name").lean<Array<Record<string, unknown>>>()
+      ? await User.find({ id: { $in: rxUids } }).lean<Array<Record<string, unknown>>>()
       : [];
     const rxUMap = new Map(rxUsers.map((u) => [Number(u.id), `${u.first_name || ""} ${u.last_name || ""}`.trim()]));
     const rxBillMap = new Map(rxBills.map((b) => [Number(b.encounter_id), b]));
@@ -594,8 +568,11 @@ export async function GET(request: NextRequest) {
     doctor_google_connected: boolean;
     doctor_google_scope_missing?: boolean;
   } | undefined;
-  if (effectiveRole === "doctor" && doctorTelemedData) {
-    const [settings, docUser] = doctorTelemedData;
+  if (effectiveRole === "doctor") {
+    const [settings, docUser] = await Promise.all([
+      getSettingsMap(),
+      User.findOne({ id: user.id }).select("is_telmet google_access_token").lean<{ is_telmet?: number; google_access_token?: string }>(),
+    ]);
     telemedStatus = {
       google_meet_enabled: settings.google_meet_method === "1",
       doctor_google_connected: isGoogleCalendarTokenConnected(docUser),
@@ -603,7 +580,7 @@ export async function GET(request: NextRequest) {
     };
   }
 
-  return {
+  return NextResponse.json({
     status: true,
     role: effectiveRole,
     telemed_status: telemedStatus,
@@ -662,8 +639,5 @@ export async function GET(request: NextRequest) {
     latest_prescriptions: latestPrescriptions,
     top_suppliers: topSuppliers,
     low_stock_alerts: lowStockAlerts,
-  };
-  }, 20_000);
-
-  return NextResponse.json(payload);
+  });
 }

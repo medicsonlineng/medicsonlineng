@@ -4,7 +4,6 @@ import React, { useEffect, useState, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useApp } from "@/components/providers/AppProvider";
 import { SortableTh, useClientTableSort } from "@/components/backend/SortableTh";
-import { getSwrClientCache, setSwrClientCache } from "@/lib/client-select-cache";
 import {
   DashboardAppointmentCalendar,
   type CalendarAppointmentEvent,
@@ -85,39 +84,27 @@ export function DashboardView({
       sPeriod = statusPeriod,
       rPeriod = revenuePeriod
     ) => {
-      const qs = new URLSearchParams();
-      if (roleOverride) qs.set("role", roleOverride);
-      if (from && to) {
-        qs.set("from", from);
-        qs.set("to", to);
-      }
-      qs.set("status_period", sPeriod);
-      qs.set("revenue_period", rPeriod);
-      const swrKey = `dash:${user?.id || 0}:${qs.toString()}`;
-      const cached = getSwrClientCache<DashboardPayload>(swrKey);
-      if (cached) {
-        setData(cached);
-        setLoading(false);
-      } else {
-        setLoading(true);
-      }
+      setLoading(true);
       try {
+        const qs = new URLSearchParams();
+        if (roleOverride) qs.set("role", roleOverride);
+        if (from && to) {
+          qs.set("from", from);
+          qs.set("to", to);
+        }
+        qs.set("status_period", sPeriod);
+        qs.set("revenue_period", rPeriod);
         const res = await fetch(`/api/backend/dashboard?${qs.toString()}`, {
           credentials: "include",
           cache: "no-store",
         });
         const json = await res.json();
-        if (json.status) {
-          setSwrClientCache(swrKey, json, 20_000);
-          setData((prev) =>
-            prev && JSON.stringify(prev) === JSON.stringify(json) ? prev : json
-          );
-        }
+        if (json.status) setData(json);
       } finally {
         setLoading(false);
       }
     },
-    [dateFrom, dateTo, statusPeriod, revenuePeriod, roleOverride, user?.id]
+    [dateFrom, dateTo, statusPeriod, revenuePeriod, roleOverride]
   );
 
   useEffect(() => {
@@ -333,7 +320,7 @@ export function DashboardView({
                 </small>
               </div>
             </div>
-            <Link href="/app/my-profile?tab=google" prefetch={false} className="btn btn-sm btn-primary">
+            <Link href="/app/my-profile?tab=google" className="btn btn-sm btn-primary">
               <i className="ph ph-plugs-connected me-1" />{" "}
               {data.telemed_status.doctor_google_scope_missing ? "Reconnect & Grant Calendar" : "Connect Google Calendar"}
             </Link>
@@ -404,7 +391,7 @@ export function DashboardView({
                     className={isDoctor || isReceptionist ? "col" : "col-sm-6 col-lg-4"}
                   >
                     <div className="card dashboard-card border-0 shadow-sm position-relative h-100 mb-0">
-                      {card.href && <Link href={card.href} prefetch={false} className="stretched-link" aria-label={card.title} />}
+                      {card.href && <Link href={card.href} className="stretched-link" aria-label={card.title} />}
                       <div className="card-body p-4">
                         <div className="d-flex justify-content-between align-items-start gap-2">
                           <div className="min-w-0">
@@ -518,7 +505,7 @@ export function DashboardView({
                 <div className="card border-0 shadow-sm h-100">
                   <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
                     <h5 className="card-title mb-0 fw-semibold">Latest Prescriptions</h5>
-                    <Link href="/app/prescription" prefetch={false} className="text-secondary small fw-semibold text-decoration-none">
+                    <Link href="/app/prescription" className="text-secondary small fw-semibold text-decoration-none">
                       View All
                     </Link>
                   </div>
@@ -556,7 +543,7 @@ export function DashboardView({
                 <div className="card border-0 shadow-sm h-100">
                   <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
                     <h5 className="card-title mb-0 fw-semibold">Upcoming Appointments</h5>
-                    <Link href="/app/appointments" prefetch={false} className="text-secondary small fw-semibold text-decoration-none">
+                    <Link href="/app/appointments" className="text-secondary small fw-semibold text-decoration-none">
                       View All
                     </Link>
                   </div>
@@ -583,7 +570,6 @@ export function DashboardView({
                             <div className="col-1 text-end px-0">
                               <Link
                                 href={`/app/appointments/clinicAppointmentDetail/${a.id}`}
-                                prefetch={false}
                                 className="text-body"
                                 title="View Appointment"
                               >
@@ -637,7 +623,7 @@ export function DashboardView({
                   <div className="card border-0 shadow-sm h-100">
                     <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
                       <h5 className="card-title mb-0 fw-semibold">Top Suppliers</h5>
-                      <Link href="/app/suppliers" prefetch={false} className="text-secondary small fw-semibold text-decoration-none">
+                      <Link href="/app/suppliers" className="text-secondary small fw-semibold text-decoration-none">
                         View All
                       </Link>
                     </div>
@@ -680,7 +666,7 @@ export function DashboardView({
                   <div className="card border-0 shadow-sm h-100">
                     <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
                       <h5 className="card-title mb-0 fw-semibold">Low Stock &amp; Expiry Alerts</h5>
-                      <Link href="/app/medicine" prefetch={false} className="text-secondary small fw-semibold text-decoration-none">
+                      <Link href="/app/medicine" className="text-secondary small fw-semibold text-decoration-none">
                         Manage Inventory
                       </Link>
                     </div>
@@ -723,7 +709,7 @@ export function DashboardView({
                 <div className="card border-0 shadow-sm h-100">
                   <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
                     <h5 className="card-title mb-0 fw-semibold">Register Clinic Admins</h5>
-                    <Link href="/app/multivendors" prefetch={false} className="text-secondary small fw-semibold text-decoration-none">
+                    <Link href="/app/multivendors" className="text-secondary small fw-semibold text-decoration-none">
                       View All
                     </Link>
                   </div>
@@ -772,7 +758,7 @@ export function DashboardView({
                 <div className="card border-0 shadow-sm h-100">
                   <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
                     <h5 className="card-title mb-0 fw-semibold">Top Clinics</h5>
-                    <Link href="/app/clinics" prefetch={false} className="text-secondary small fw-semibold text-decoration-none">
+                    <Link href="/app/clinics" className="text-secondary small fw-semibold text-decoration-none">
                       View All
                     </Link>
                   </div>
@@ -821,7 +807,7 @@ export function DashboardView({
               <div className="card border-0 shadow-sm h-100">
                 <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
                   <h5 className="card-title mb-0 fw-semibold">Payment History</h5>
-                  <Link href="/app/appointments" prefetch={false} className="text-secondary small fw-semibold text-decoration-none">
+                  <Link href="/app/appointments" className="text-secondary small fw-semibold text-decoration-none">
                     View All
                   </Link>
                 </div>
@@ -887,7 +873,7 @@ export function DashboardView({
                   <div className="card border-0 shadow-sm h-100">
                     <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
                       <h5 className="card-title mb-0 fw-semibold">Visited Patients</h5>
-                      <Link href="/app/customers" prefetch={false} className="text-secondary small fw-semibold text-decoration-none">
+                      <Link href="/app/customers" className="text-secondary small fw-semibold text-decoration-none">
                         View All
                       </Link>
                     </div>
@@ -912,7 +898,7 @@ export function DashboardView({
                   <div className="card border-0 shadow-sm h-100">
                     <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
                       <h5 className="card-title mb-0 fw-semibold">Top Clinics Performance</h5>
-                      <Link href="/app/clinics" prefetch={false} className="text-secondary small fw-semibold text-decoration-none">
+                      <Link href="/app/clinics" className="text-secondary small fw-semibold text-decoration-none">
                         View All
                       </Link>
                     </div>

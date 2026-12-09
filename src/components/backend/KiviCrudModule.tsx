@@ -9,13 +9,6 @@ import { RESOURCE_PERMISSIONS } from "@/lib/rbac-shared";
 import { LocationPickerMap } from "@/components/common/LocationPickerMap";
 import { SortableTh } from "@/components/backend/SortableTh";
 import type { SortDirection } from "@/lib/table-sort";
-import {
-  clearClientSelectResourcesCache,
-  clearSwrClientCache,
-  fetchCachedSelectResources,
-  getSwrClientCache,
-  setSwrClientCache,
-} from "@/lib/client-select-cache";
 
 export interface CrudColumn {
   key: string;
@@ -211,7 +204,7 @@ export function KiviCrudModule({
   headerExtra?: React.ReactNode;
   drawerWidth?: number;
 }) {
-  const { user, hasPermission } = useApp();
+  const { hasPermission } = useApp();
   const permSpec = RESOURCE_PERMISSIONS[resource];
   const effectiveCanCreate = canCreate && (!permSpec?.add || hasPermission(permSpec.add));
   const effectiveCanEdit = canEdit && (!permSpec?.edit || hasPermission(permSpec.edit));
@@ -275,44 +268,28 @@ export function KiviCrudModule({
     [page, perPage, search, statusFilter, sortBy, sortDir, quickFilters, appliedFilters]
   );
 
-  const loadData = useCallback(async (forceFresh = false) => {
-    const qs = buildFilterQueryParams(true);
-    const swrKey = `crud:${user?.id || 0}:${resource}:${qs.toString()}`;
-    const cached = !forceFresh
-      ? getSwrClientCache<{ rows: Array<Record<string, unknown>>; total: number; pages: number }>(swrKey)
-      : null;
-    if (cached) {
-      setRows(cached.rows);
-      setTotal(cached.total);
-      setPages(cached.pages);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
+  const loadData = useCallback(async () => {
+    setLoading(true);
     try {
+      const qs = buildFilterQueryParams(true);
       const res = await fetch(`/api/backend/crud/${resource}?${qs.toString()}`, {
         credentials: "include",
         cache: "no-store",
       });
       const d = await res.json();
       if (d.status) {
-        const nextTotal = d.pagination?.total || 0;
-        const nextPages = Math.max(1, d.pagination?.pages || 1);
         setRows(d.data || []);
-        setTotal(nextTotal);
-        setPages(nextPages);
-        setSwrClientCache(swrKey, { rows: d.data || [], total: nextTotal, pages: nextPages }, 15_000);
+        setTotal(d.pagination?.total || 0);
+        setPages(Math.max(1, d.pagination?.pages || 1));
       } else {
         toast.error(d.message || `Failed to load ${title.toLowerCase()}.`);
       }
     } catch {
-      if (!cached) {
-        toast.error(`Network error loading ${title.toLowerCase()}.`);
-      }
+      toast.error(`Network error loading ${title.toLowerCase()}.`);
     } finally {
       setLoading(false);
     }
-  }, [resource, title, buildFilterQueryParams, user?.id]);
+  }, [resource, title, buildFilterQueryParams]);
 
   useEffect(() => {
     loadData();
@@ -372,11 +349,19 @@ export function KiviCrudModule({
     setLoadingFields((prev) => ({ ...prev, ...loadingPatch }));
 
     try {
-      const dataByRes = await fetchCachedSelectResources(resourceNames, user?.id || "anon");
+      const res = await fetch(
+        `/api/backend/select-options?resources=${encodeURIComponent(resourceNames.join(","))}`,
+        { credentials: "include", cache: "no-store" }
+      );
+      const json = await res.json();
+      if (!json?.status || !json?.data) {
+        for (const s of pending) fetchedKeysRef.current.delete(`${s.storeKey}:${s.resName}`);
+        return;
+      }
       const nextOpts: CrudDynamicOptionsMap = {};
       const nextByRes: CrudDynamicOptionsMap = {};
       for (const s of pending) {
-        const rawList = dataByRes[s.resName] || [];
+        const rawList = (json.data[s.resName] || []) as Array<Record<string, unknown>>;
         const mapped = rawList.map((item) => ({
           value:
             s.fieldObj.optionValueKey && item[s.fieldObj.optionValueKey] !== undefined
@@ -398,18 +383,15 @@ export function KiviCrudModule({
       setLoadingFields((prev) => ({ ...prev, ...donePatch }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dynamicFieldSpecs, user?.id]);
+  }, [dynamicFieldSpecs]);
 
-  // Pre-warm dynamic selects AFTER initial table rows settle, or immediately when drawer opens
+  // Pre-load dynamic selects on mount so "+ New", "Edit" & "Advance Filter" populate instantaneously
   useEffect(() => {
-    if (drawerOpen || filterDrawerOpen) {
-      loadDynamicSelects();
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      loadDynamicSelects();
-    }, 350);
-    return () => window.clearTimeout(timer);
+    loadDynamicSelects();
+  }, [loadDynamicSelects]);
+
+  useEffect(() => {
+    if (drawerOpen || filterDrawerOpen) loadDynamicSelects();
   }, [drawerOpen, filterDrawerOpen, loadDynamicSelects]);
 
   const openCreateWithPreset = useCallback(
@@ -474,10 +456,7 @@ export function KiviCrudModule({
       }
       toast.success(d.message || "Saved!");
       setDrawerOpen(false);
-      clearSwrClientCache();
-      clearClientSelectResourcesCache();
-      fetchedKeysRef.current.clear();
-      loadData(true);
+      loadData();
     } catch {
       toast.error("Failed to save record.");
     } finally {
@@ -496,8 +475,7 @@ export function KiviCrudModule({
     const d = await res.json();
     if (d.status) {
       toast.success("Status updated.");
-      clearSwrClientCache();
-      loadData(true);
+      loadData();
     } else {
       toast.error(d.message || "Failed to update status.");
     }
@@ -521,10 +499,7 @@ export function KiviCrudModule({
     const d = await res.json();
     if (d.status) {
       toast.success("Deleted.");
-      clearSwrClientCache();
-      clearClientSelectResourcesCache();
-      fetchedKeysRef.current.clear();
-      loadData(true);
+      loadData();
     } else {
       toast.error(d.message || "Delete failed.");
     }
@@ -547,10 +522,7 @@ export function KiviCrudModule({
       toast.success(d.message);
       setSelectedIds([]);
       setBulkAction("");
-      clearSwrClientCache();
-      clearClientSelectResourcesCache();
-      fetchedKeysRef.current.clear();
-      loadData(true);
+      loadData();
     } else {
       toast.error(d.message || "Bulk action failed.");
     }
