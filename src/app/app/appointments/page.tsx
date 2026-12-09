@@ -1,10 +1,13 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { toast } from "sonner";
 import Swal from "sweetalert2";
 import { GlobalBookingOffcanvas } from "@/components/backend/GlobalBookingOffcanvas";
+import { SortableTh } from "@/components/backend/SortableTh";
+import type { SortDirection } from "@/lib/table-sort";
 
 interface AppointmentRow {
   id: number;
@@ -48,6 +51,53 @@ export default function AppointmentsPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [sortBy, setSortBy] = useState("");
+  const [sortDir, setSortDir] = useState<SortDirection>("");
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
+  const [advDraft, setAdvDraft] = useState({
+    clinic_id: "",
+    doctor_id: "",
+    user_id: "",
+    service_id: "",
+    consultation_type: "",
+    date_from: "",
+    date_to: "",
+  });
+  const [advApplied, setAdvApplied] = useState({
+    clinic_id: "",
+    doctor_id: "",
+    user_id: "",
+    service_id: "",
+    consultation_type: "",
+    date_from: "",
+    date_to: "",
+  });
+  const [filterOpts, setFilterOpts] = useState<{
+    clinics: Array<{ id: number; name: string }>;
+    doctors: Array<{ id: number; first_name?: string; last_name?: string }>;
+    customers: Array<{ id: number; first_name?: string; last_name?: string }>;
+    services: Array<{ id: number; name: string }>;
+  }>({ clinics: [], doctors: [], customers: [], services: [] });
+
+  useEffect(() => {
+    setMounted(true);
+    fetch("/api/backend/select-options?resources=clinics,doctors,customers,services", {
+      credentials: "include",
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.status && d.data) {
+          setFilterOpts({
+            clinics: d.data.clinics || [],
+            doctors: d.data.doctors || [],
+            customers: d.data.customers || [],
+            services: d.data.services || [],
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -56,6 +106,17 @@ export default function AppointmentsPage() {
       if (search.trim()) qs.set("search", search.trim());
       if (statusFilter) qs.set("status", statusFilter);
       if (paymentFilter !== "") qs.set("payment_status", paymentFilter);
+      if (advApplied.clinic_id) qs.set("clinic_id", advApplied.clinic_id);
+      if (advApplied.doctor_id) qs.set("doctor_id", advApplied.doctor_id);
+      if (advApplied.user_id) qs.set("user_id", advApplied.user_id);
+      if (advApplied.service_id) qs.set("service_id", advApplied.service_id);
+      if (advApplied.consultation_type) qs.set("consultation_type", advApplied.consultation_type);
+      if (advApplied.date_from) qs.set("date_from", advApplied.date_from);
+      if (advApplied.date_to) qs.set("date_to", advApplied.date_to);
+      if (sortBy && sortDir) {
+        qs.set("sortBy", sortBy);
+        qs.set("sortDir", sortDir);
+      }
       const res = await fetch(`/api/backend/appointments?${qs.toString()}`);
       const d = await res.json();
       if (d.status) {
@@ -67,7 +128,21 @@ export default function AppointmentsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, statusFilter, paymentFilter]);
+  }, [page, search, statusFilter, paymentFilter, advApplied, sortBy, sortDir]);
+
+  const handleSort = (key: string) => {
+    setPage(1);
+    if (sortBy !== key) {
+      setSortBy(key);
+      setSortDir("asc");
+    } else if (sortDir === "asc") {
+      setSortDir("desc");
+    } else {
+      setSortBy("");
+      setSortDir("");
+    }
+  };
+  const activeAdvCount = Object.values(advApplied).filter(Boolean).length;
 
   useEffect(() => {
     loadData();
@@ -144,13 +219,26 @@ export default function AppointmentsPage() {
             Manage patient bookings, check-in clinical encounters, telemed consultations & payments
           </p>
         </div>
-        <div className="d-flex gap-2">
+        <div className="d-flex flex-wrap gap-2">
           <a href="/api/backend/crud/appointments?export=csv" className="btn btn-sm btn-primary-subtle">
             <i className="ph ph-download-simple me-1" /> CSV
           </a>
           <a href="/api/backend/crud/appointments?export=xlsx" className="btn btn-sm btn-primary-subtle">
             <i className="ph ph-file-xls me-1" /> Excel
           </a>
+          <button
+            type="button"
+            onClick={() => {
+              setAdvDraft({ ...advApplied });
+              setFilterDrawerOpen(true);
+            }}
+            className={`btn btn-sm d-inline-flex align-items-center gap-1 ${
+              activeAdvCount > 0 ? "btn-primary" : "btn-secondary"
+            }`}
+          >
+            <i className="ph ph-funnel" /> Advance Filter
+            {activeAdvCount > 0 && <span className="badge bg-white text-primary ms-1">{activeAdvCount}</span>}
+          </button>
           <button type="button" onClick={() => setDrawerOpen(true)} className="btn btn-sm btn-primary">
             <i className="ph ph-plus-circle me-1" /> New Appointment
           </button>
@@ -213,14 +301,14 @@ export default function AppointmentsPage() {
           <table className="table table-hover align-middle mb-0">
             <thead className="table-light">
               <tr>
-                <th>ID</th>
-                <th>Patient</th>
-                <th>Date & Time</th>
-                <th>Service & Clinic</th>
-                <th>Doctor</th>
-                <th>Price</th>
-                <th>Status</th>
-                <th>Payment</th>
+                <SortableTh sortKey="id" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="ID" />
+                <SortableTh sortKey="patient_name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Patient" />
+                <SortableTh sortKey="appointment_date" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Date & Time" />
+                <SortableTh sortKey="service_name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Service & Clinic" />
+                <SortableTh sortKey="doctor_name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Doctor" />
+                <SortableTh sortKey="total_amount" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Price" />
+                <SortableTh sortKey="status" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Status" />
+                <SortableTh sortKey="payment_status" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Payment" />
                 <th className="text-end">Action</th>
               </tr>
             </thead>
@@ -457,6 +545,112 @@ export default function AppointmentsPage() {
         onClose={() => setDrawerOpen(false)}
         onCreated={loadData}
       />
+      {filterDrawerOpen && mounted &&
+        createPortal(
+          <>
+            <div
+              className="react-offcanvas-backdrop"
+              style={{ zIndex: 1085 }}
+              onClick={() => setFilterDrawerOpen(false)}
+            />
+            <div className="offcanvas offcanvas-end show" style={{ width: 400, maxWidth: "100vw", zIndex: 1090 }}>
+              <div className="offcanvas-header border-bottom">
+                <h5 className="offcanvas-title fw-semibold mb-0">
+                  <i className="ph ph-funnel me-2 text-primary" /> Advanced Filter
+                </h5>
+                <button type="button" className="btn-close" onClick={() => setFilterDrawerOpen(false)} aria-label="Close" />
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setAdvApplied({ ...advDraft });
+                  setPage(1);
+                  setFilterDrawerOpen(false);
+                }}
+                className="offcanvas-body d-flex flex-column justify-content-between gap-3"
+              >
+                <div className="d-flex flex-column gap-3">
+                  <div>
+                    <label className="form-label small fw-semibold mb-1">Patient</label>
+                    <select className="form-select" value={advDraft.user_id} onChange={(e) => setAdvDraft((p) => ({ ...p, user_id: e.target.value }))}>
+                      <option value="">All Patients</option>
+                      {filterOpts.customers.map((c) => (
+                        <option key={c.id} value={c.id}>{`${c.first_name || ""} ${c.last_name || ""}`.trim() || `Patient #${c.id}`}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="form-label small fw-semibold mb-1">Clinic</label>
+                    <select className="form-select" value={advDraft.clinic_id} onChange={(e) => setAdvDraft((p) => ({ ...p, clinic_id: e.target.value }))}>
+                      <option value="">All Clinics</option>
+                      {filterOpts.clinics.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="form-label small fw-semibold mb-1">Doctor</label>
+                    <select className="form-select" value={advDraft.doctor_id} onChange={(e) => setAdvDraft((p) => ({ ...p, doctor_id: e.target.value }))}>
+                      <option value="">All Doctors</option>
+                      {filterOpts.doctors.map((d) => (
+                        <option key={d.id} value={d.id}>{`Dr. ${d.first_name || ""} ${d.last_name || ""}`.trim()}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="form-label small fw-semibold mb-1">Service</label>
+                    <select className="form-select" value={advDraft.service_id} onChange={(e) => setAdvDraft((p) => ({ ...p, service_id: e.target.value }))}>
+                      <option value="">All Services</option>
+                      {filterOpts.services.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="form-label small fw-semibold mb-1">Consultation Type</label>
+                    <select className="form-select" value={advDraft.consultation_type} onChange={(e) => setAdvDraft((p) => ({ ...p, consultation_type: e.target.value }))}>
+                      <option value="">All Types</option>
+                      <option value="in_clinic">In-Clinic</option>
+                      <option value="online">Online / Video Consult</option>
+                    </select>
+                  </div>
+                  <div className="row g-2">
+                    <div className="col-6">
+                      <label className="form-label small fw-semibold mb-1">Date From</label>
+                      <input type="date" className="form-control" value={advDraft.date_from} onChange={(e) => setAdvDraft((p) => ({ ...p, date_from: e.target.value }))} />
+                    </div>
+                    <div className="col-6">
+                      <label className="form-label small fw-semibold mb-1">Date To</label>
+                      <input type="date" className="form-control" value={advDraft.date_to} onChange={(e) => setAdvDraft((p) => ({ ...p, date_to: e.target.value }))} />
+                    </div>
+                  </div>
+                </div>
+                <div className="pt-3 border-top d-flex gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-danger flex-fill"
+                    onClick={() => {
+                      const empty = { clinic_id: "", doctor_id: "", user_id: "", service_id: "", consultation_type: "", date_from: "", date_to: "" };
+                      setAdvDraft(empty);
+                      setAdvApplied(empty);
+                      setStatusFilter("");
+                      setPaymentFilter("");
+                      setSearch("");
+                      setPage(1);
+                      setFilterDrawerOpen(false);
+                    }}
+                  >
+                    Reset
+                  </button>
+                  <button type="submit" className="btn btn-primary flex-fill">
+                    Apply Filter
+                  </button>
+                </div>
+              </form>
+            </div>
+          </>,
+          document.body
+        )}
     </div>
   );
 }

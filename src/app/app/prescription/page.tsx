@@ -23,6 +23,8 @@ export default function PharmaPrescriptionQueuePage() {
   const [medicines, setMedicines] = useState<Array<{ id: number; name: string; quntity: number; selling_price: number }>>([]);
   const [currency, setCurrency] = useState("₦");
   const [search, setSearch] = useState("");
+  const [rxStatusFilter, setRxStatusFilter] = useState("");
+  const [rxPayFilter, setRxPayFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [addingFor, setAddingFor] = useState<number | null>(null);
   const [extraMed, setExtraMed] = useState({ medicine_id: "", quantity: "1", frequency: "1-0-1", duration: "5" });
@@ -95,24 +97,50 @@ export default function PharmaPrescriptionQueuePage() {
             Dispense encounter prescriptions, add extra medicines from inventory & collect pharmacy payments
           </p>
         </div>
-        <div className="input-group input-group-sm" style={{ width: 280 }}>
-          <span className="input-group-text"><i className="ph ph-magnifying-glass" /></span>
-          <input
-            className="form-control"
-            placeholder="Search patient, doctor or #..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <select
+            className="form-select form-select-sm w-auto"
+            value={rxStatusFilter}
+            onChange={(e) => setRxStatusFilter(e.target.value)}
+          >
+            <option value="">All Dispense Status</option>
+            <option value="0">Pending Dispense</option>
+            <option value="1">Dispensed</option>
+          </select>
+          <select
+            className="form-select form-select-sm w-auto"
+            value={rxPayFilter}
+            onChange={(e) => setRxPayFilter(e.target.value)}
+          >
+            <option value="">All Payment Status</option>
+            <option value="0">Unpaid</option>
+            <option value="1">Paid</option>
+          </select>
+          <div className="input-group input-group-sm" style={{ width: 260 }}>
+            <span className="input-group-text"><i className="ph ph-magnifying-glass" /></span>
+            <input
+              className="form-control"
+              placeholder="Search patient, doctor or #..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
         </div>
       </div>
 
       {loading ? (
         <div className="text-center py-5"><div className="spinner-border text-primary" /></div>
-      ) : rows.length === 0 ? (
+      ) : (() => {
+        const visibleRows = rows.filter((r) => {
+          if (rxStatusFilter !== "" && String(Number(r.prescription_status ?? 0)) !== rxStatusFilter) return false;
+          if (rxPayFilter !== "" && String(Number(r.prescription_payment_status ?? 0)) !== rxPayFilter) return false;
+          return true;
+        });
+        return visibleRows.length === 0 ? (
         <div className="card border-0 shadow-sm p-5 text-center text-muted">No encounter prescriptions found.</div>
       ) : (
         <div className="d-flex flex-column gap-3">
-          {rows.map((r) => (
+          {visibleRows.map((r) => (
             <div className="card border-0 shadow-sm" key={r.encounter_id}>
               <div className="card-header bg-transparent d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div>
@@ -233,7 +261,8 @@ export default function PharmaPrescriptionQueuePage() {
             </div>
           ))}
         </div>
-      )}
+      );
+      })()}
     </div>
   );
 }

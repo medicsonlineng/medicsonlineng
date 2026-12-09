@@ -10,16 +10,8 @@ import {
 } from "@/lib/currency";
 
 export { type PrimaryCurrencyInfo, DEFAULT_NGN_CURRENCY, formatCurrencyAmount };
-
-export const BRAND_NAME = "MedicsOnline";
-export const DEFAULT_LOGOS = {
-  logo: "/img/logo/logo.webp",
-  mini_logo: "/img/logo/mini_logo.webp",
-  dark_logo: "/img/logo/dark_logo.webp",
-  dark_mini_logo: "/img/logo/dark_mini_logo.webp",
-  favicon: "/img/logo/favicon.webp",
-  dark_favicon: "/img/logo/dark_favicon.webp",
-};
+export { BRAND_NAME, DEFAULT_LOGOS } from "@/lib/settings-shared";
+import { BRAND_NAME, DEFAULT_LOGOS } from "@/lib/settings-shared";
 
 interface SettingsCacheEntry {
   map: Record<string, string>;

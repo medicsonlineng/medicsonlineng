@@ -192,15 +192,35 @@ export async function GET(request: NextRequest) {
           break;
         case "categories":
           out[resName] = await ClinicsCategory.find({ deleted_at: null })
-            .select("id name")
+            .select("id name parent_id")
             .sort({ id: 1 })
+            .limit(250)
+            .lean();
+          break;
+        case "parent-categories":
+          out[resName] = await ClinicsCategory.find({
+            deleted_at: null,
+            $or: [{ parent_id: null }, { parent_id: 0 }],
+          })
+            .select("id name parent_id")
+            .sort({ name: 1 })
             .limit(250)
             .lean();
           break;
         case "specializations":
           out[resName] = await SystemServiceCategory.find({ deleted_at: null })
-            .select("id name")
+            .select("id name parent_id")
             .sort({ id: 1 })
+            .limit(250)
+            .lean();
+          break;
+        case "parent-specializations":
+          out[resName] = await SystemServiceCategory.find({
+            deleted_at: null,
+            $or: [{ parent_id: null }, { parent_id: 0 }],
+          })
+            .select("id name parent_id")
+            .sort({ name: 1 })
             .limit(250)
             .lean();
           break;

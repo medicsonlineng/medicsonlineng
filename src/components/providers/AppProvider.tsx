@@ -4,6 +4,11 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import type { AuthSessionUser } from "@/lib/auth";
 import type { PrimaryCurrencyInfo } from "@/lib/currency";
 import type { InitialAppBootstrap } from "@/lib/bootstrap";
+import {
+  DEFAULT_CUSTOMIZATION_CONFIG,
+  buildThemeCssText,
+  type ThemeCustomizationConfig,
+} from "@/lib/theme-customization";
 import { translate, type LocaleCode, AVAILABLE_LOCALES } from "@/lib/i18n";
 
 export interface AppBranding {
@@ -37,8 +42,10 @@ export interface AppContextValue {
   currency: PrimaryCurrencyInfo;
   branding: AppBranding;
   flags: AppFlags;
+  customization: ThemeCustomizationConfig;
   loading: boolean;
   refreshAuth: () => Promise<void>;
+  applyCustomization: (next: ThemeCustomizationConfig) => void;
   toggleTheme: () => void;
   setLocale: (loc: LocaleCode) => Promise<void>;
   t: (key: string, fallback?: string, replacements?: Record<string, string | number>) => string;
@@ -102,7 +109,24 @@ export function AppProvider({
   const [currency, setCurrency] = useState<PrimaryCurrencyInfo>(initialState?.currency ?? DEFAULT_CURRENCY);
   const [branding, setBranding] = useState<AppBranding>(initialState?.branding ?? DEFAULT_BRANDING);
   const [flags, setFlags] = useState<AppFlags>(initialState?.flags ?? DEFAULT_FLAGS);
+  const [customization, setCustomization] = useState<ThemeCustomizationConfig>(
+    initialState?.customization ?? DEFAULT_CUSTOMIZATION_CONFIG
+  );
   const [loading, setLoading] = useState<boolean>(!initialState);
+
+  const applyCustomization = useCallback((next: ThemeCustomizationConfig) => {
+    setCustomization(next);
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-bs-theme-color", next.theme_color || "default");
+      let styleEl = document.getElementById("kivi-theme-customization") as HTMLStyleElement | null;
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = "kivi-theme-customization";
+        document.head.appendChild(styleEl);
+      }
+      styleEl.textContent = buildThemeCssText(next);
+    }
+  }, []);
 
   const refreshAuth = useCallback(async () => {
     try {
@@ -122,6 +146,7 @@ export function AppProvider({
       if (data.currency) setCurrency(data.currency);
       if (data.branding) setBranding(data.branding);
       if (data.flags) setFlags(data.flags);
+      if (data.customization) applyCustomization(data.customization);
     } catch {
       // ignore
     } finally {
@@ -216,8 +241,10 @@ export function AppProvider({
         currency,
         branding,
         flags,
+        customization,
         loading,
         refreshAuth,
+        applyCustomization,
         toggleTheme,
         setLocale,
         t,

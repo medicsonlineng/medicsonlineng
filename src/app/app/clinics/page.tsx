@@ -8,6 +8,13 @@ export default function ClinicsAdminPage() {
       title="Clinics"
       subtitle="Manage clinics, contact info, specialties, slot intervals, and clear doctor commission splits."
       drawerWidth={680}
+      advanceFilters={[
+        { name: "vendor_id", label: "Clinic Admin", type: "select", optionsResource: "multivendors" },
+        { name: "category_id", label: "Specialty", type: "select", optionsResource: "specializations", optionLabelKey: "name" },
+        { name: "country_id", label: "Country", type: "select", optionsResource: "countries", optionLabelKey: "name" },
+        { name: "state_id", label: "State", type: "select", optionsResource: "states", optionLabelKey: "name", dependsOn: "country_id", filterKey: "country_id" },
+        { name: "city_id", label: "City", type: "select", optionsResource: "cities", optionLabelKey: "name", dependsOn: "state_id", filterKey: "state_id" },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         { key: "name", label: "Clinic Name", render: (r) => <strong>{String(r.name)}</strong> },

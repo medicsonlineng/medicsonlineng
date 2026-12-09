@@ -49,6 +49,7 @@ export function BackendShell({
     theme,
     branding,
     flags,
+    customization,
     toggleTheme,
     setLocale,
     hasRole,
@@ -608,8 +609,20 @@ export function BackendShell({
     },
   ];
 
+  const effectiveSidebarMini = sidebarMini || customization.sidebar_type.includes("sidebar-mini");
+  const sidebarHidden = customization.sidebar_show === "sidebar-none";
+  const navbarHidden = customization.navbar_show.includes("iq-navbar-none");
+  const sidebarExtraClasses = [
+    customization.sidebar_color || "sidebar-white",
+    customization.sidebar_menu_style || "sidebar-default navs-rounded-all",
+    ...(customization.sidebar_type || []).filter((c) => c !== "sidebar-mini"),
+    sidebarHidden ? "d-none" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <div className={`backend-wrapper ${sidebarMini ? "sidebar-mini" : ""}`}>
+    <div className={`backend-wrapper ${effectiveSidebarMini ? "sidebar-mini" : ""} ${customization.card_style || ""}`}>
       {/* Mobile Sidebar Backdrop */}
       {mobileSidebar && (
         <div
@@ -621,8 +634,8 @@ export function BackendShell({
 
       {/* Hope UI Left Sidebar */}
       <aside
-        className={`sidebar sidebar-default sidebar-base navs-rounded-all kivi-backend-sidebar ${
-          sidebarMini ? "sidebar-mini" : ""
+        className={`sidebar sidebar-base ${sidebarExtraClasses} kivi-backend-sidebar ${
+          effectiveSidebarMini ? "sidebar-mini" : ""
         } ${mobileSidebar ? "sidebar-open" : ""}`}
       >
         <div
@@ -776,9 +789,13 @@ export function BackendShell({
       </aside>
 
       {/* Main Content Area */}
-      <div className={`main-content kivi-backend-main ${sidebarMini ? "is-mini" : ""}`}>
+      <div
+        className={`main-content kivi-backend-main ${effectiveSidebarMini ? "is-mini" : ""}`}
+        style={sidebarHidden ? { marginLeft: 0 } : undefined}
+      >
         {/* Top Hope UI Navbar */}
-        <nav className="nav navbar navbar-expand-lg iq-navbar border-bottom px-3 px-md-4 py-2 sticky-top bg-body">
+        {!navbarHidden && (
+        <nav className={`nav navbar navbar-expand-lg iq-navbar ${customization.header_navbar || "navs-default"} border-bottom px-3 px-md-4 py-2 sticky-top bg-body`}>
           <div className="container-fluid p-0 d-flex align-items-center justify-content-between gap-3">
             <div className="d-flex align-items-center gap-3">
               <button
@@ -1115,6 +1132,7 @@ export function BackendShell({
             </div>
           </div>
         </nav>
+        )}
 
         <div className="container-fluid content-inner py-4 flex-grow-1" id="page_layout">
           {clientDenied ? (
@@ -1137,7 +1155,15 @@ export function BackendShell({
           )}
         </div>
 
-        <footer className="footer border-top py-3 px-4 bg-body mt-auto">
+        <footer
+          className={`footer border-top py-3 px-4 bg-body mt-auto ${
+            customization.footer_style === "sticky"
+              ? "sticky-bottom"
+              : customization.footer_style === "glass"
+              ? "glass-footer"
+              : ""
+          }`}
+        >
           <div className="d-flex justify-content-between align-items-center small text-muted">
             <span>© {new Date().getFullYear()} {branding.app_name}. All Rights Reserved.</span>
             <span>MedicsOnline Clinic Management System v1.9.1</span>

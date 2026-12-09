@@ -479,7 +479,7 @@ function FrontendSettingContent() {
                 {/* 1. LANDING PAGE SETTINGS */}
                 {mainTab === "landing-page-setting" && (
                   <>
-                    <ul className="nav nav-tabs nav-fill row-gap-2 column-gap-1 mb-4" role="tablist">
+                    <ul className="nav nav-tabs nav-fill row-gap-2 column-gap-1 mb-4 kivi-cms-tabs pay-tabs" role="tablist">
                       {LANDING_TABS.map((tab) => {
                         const isActive = landingTab === tab.key;
                         return (
@@ -487,7 +487,16 @@ function FrontendSettingContent() {
                             <button
                               type="button"
                               onClick={() => switchLandingTab(tab.key)}
-                              className={`nav-link small ${isActive ? "active fw-semibold text-primary" : ""}`}
+                              style={
+                                isActive
+                                  ? {
+                                      backgroundColor: "var(--bs-primary)",
+                                      color: "#ffffff",
+                                      borderColor: "var(--bs-primary)",
+                                    }
+                                  : undefined
+                              }
+                              className={`nav-link small ${isActive ? "active bg-primary text-white border-primary fw-semibold" : "text-body"}`}
                             >
                               {tab.label}
                             </button>

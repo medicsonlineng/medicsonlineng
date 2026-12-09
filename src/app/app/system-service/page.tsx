@@ -7,6 +7,27 @@ export default function SystemServicesPage() {
       resource="system-services"
       title="System Services"
       subtitle="Master catalog of approved multi-vendor system services."
+      advanceFilters={[
+        { name: "category_id", label: "Category / Specialization", type: "select", optionsResource: "specializations", optionLabelKey: "name" },
+        {
+          name: "type",
+          label: "Type",
+          type: "select",
+          options: [
+            { value: "in_clinic", label: "In-Clinic" },
+            { value: "online", label: "Online" },
+          ],
+        },
+        {
+          name: "featured",
+          label: "Featured",
+          type: "select",
+          options: [
+            { value: "1", label: "Featured Only" },
+            { value: "0", label: "Standard" },
+          ],
+        },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         {

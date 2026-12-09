@@ -13,6 +13,15 @@ export default function MedicinesPage() {
       resource="medicines"
       title="All Medicines"
       subtitle="Pharmacy inventory, batch tracking, purchase/selling pricing & stock replenishment"
+      showStatusFilter={false}
+      advanceFilters={[
+        { name: "category_id", label: "Medicine Category", type: "select", optionsResource: "medicine-categories", optionLabelKey: "name" },
+        { name: "form_id", label: "Medicine Form", type: "select", optionsResource: "medicine-forms", optionLabelKey: "name" },
+        { name: "supplier_id", label: "Supplier", type: "select", optionsResource: "suppliers", optionLabelKey: "first_name" },
+        { name: "manufacturer_id", label: "Manufacturer", type: "select", optionsResource: "manufacturers", optionLabelKey: "name" },
+        { name: "dosage", label: "Dosage", type: "text", placeholder: "e.g. 500mg" },
+        { name: "batch_no", label: "Batch #", type: "text", placeholder: "Search batch..." },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         { key: "name", label: "Medicine Name", render: (r) => <strong>{String(r.name)}</strong> },

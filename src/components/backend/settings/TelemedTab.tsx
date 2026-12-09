@@ -1,0 +1,396 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { toast } from "sonner";
+
+const EVENT_PLACEHOLDERS = [
+  "{{appointment_id}}",
+  "{{patient_name}}",
+  "{{doctor_name}}",
+  "{{clinic_name}}",
+  "{{service_name}}",
+  "{{appointment_date}}",
+  "{{appointment_time}}",
+];
+
+export function TelemedTab({
+  values,
+  setVal,
+  setMultiple,
+  onSavePairs,
+  saving,
+}: {
+  values: Record<string, string>;
+  setVal: (k: string, v: string) => void;
+  setMultiple: (patch: Record<string, string>) => void;
+  onSavePairs: (pairs: Record<string, string>, message?: string) => Promise<void>;
+  saving: boolean;
+}) {
+  const [testingZoom, setTestingZoom] = useState(false);
+  const [zoomResult, setZoomResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const googleMeetEnabled = (values.google_meet_method || "0") === "1";
+  const zoomEnabled = (values.is_zoom || "0") === "1";
+
+  const origin =
+    typeof window !== "undefined" ? window.location.origin : "https://your-domain.com";
+  const oauthCallbackUrl = `${origin}/api/backend/telemed/google`;
+
+  const toggleGoogleMeet = (checked: boolean) => {
+    if (checked) {
+      setMultiple({ google_meet_method: "1", is_zoom: "0" });
+    } else {
+      setMultiple({
+        google_meet_method: "0",
+        google_clientid: "",
+        google_secret_key: "",
+        google_appname: "",
+        google_event: "",
+        content: "",
+      });
+    }
+  };
+
+  const toggleZoom = (checked: boolean) => {
+    if (checked) {
+      setMultiple({ is_zoom: "1", google_meet_method: "0" });
+    } else {
+      setMultiple({
+        is_zoom: "0",
+        account_id: "",
+        client_id: "",
+        client_secret: "",
+      });
+    }
+  };
+
+  const appendPlaceholder = (field: "google_event" | "content", token: string) => {
+    const prev = values[field] || "";
+    setVal(field, prev ? `${prev} ${token}` : token);
+  };
+
+  const handleTestZoom = async () => {
+    setTestingZoom(true);
+    setZoomResult(null);
+    try {
+      const res = await fetch("/api/backend/telemed/google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "test_zoom",
+          account_id: values.account_id || "",
+          client_id: values.client_id || "",
+          client_secret: values.client_secret || "",
+        }),
+      });
+      const d = await res.json();
+      setZoomResult({ ok: Boolean(d.status), message: d.message || "Zoom check complete." });
+      if (d.status) toast.success(d.message);
+      else toast.error(d.message || "Zoom check failed.");
+    } catch {
+      toast.error("Network error testing Zoom connection.");
+    } finally {
+      setTestingZoom(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (googleMeetEnabled) {
+      if (
+        !(values.google_clientid || "").trim() ||
+        !(values.google_secret_key || "").trim() ||
+        !(values.google_appname || "").trim() ||
+        !(values.google_event || "").trim()
+      ) {
+        toast.error(
+          "Please fill Google Client ID, Google Client Secret Key, App Name, and Event Title."
+        );
+        return;
+      }
+    }
+    if (zoomEnabled) {
+      if (
+        !(values.account_id || "").trim() ||
+        !(values.client_id || "").trim() ||
+        !(values.client_secret || "").trim()
+      ) {
+        toast.error("Please fill Zoom Account ID, Client ID, and Client Secret.");
+        return;
+      }
+    }
+
+    await onSavePairs(
+      {
+        google_meet_method: googleMeetEnabled ? "1" : "0",
+        google_clientid: values.google_clientid || "",
+        google_secret_key: values.google_secret_key || "",
+        google_appname: values.google_appname || "",
+        google_event: values.google_event || "",
+        content: values.content || "",
+        is_zoom: zoomEnabled ? "1" : "0",
+        account_id: values.account_id || "",
+        client_id: values.client_id || "",
+        client_secret: values.client_secret || "",
+      },
+      "Telemed video consultation settings saved!"
+    );
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="d-flex flex-column gap-4">
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-2 border-bottom">
+        <div>
+          <h6 className="fw-bold mb-1">Telemed Service Settings (Google Meet &amp; Zoom)</h6>
+          <small className="text-muted">
+            Configure your active video consultation provider matching PHP Online Service Settings.
+          </small>
+        </div>
+        <Link href="/app/my-profile" className="btn btn-sm btn-outline-primary">
+          <i className="ph ph-plugs-connected me-1" /> Connect Doctor Google Calendar
+        </Link>
+      </div>
+
+      {/* Google Meet Toggle Block — exact OnlineServicePage.vue layout */}
+      <div className="border rounded-3 overflow-hidden">
+        <div className="d-flex justify-content-between align-items-center px-3 py-3 bg-body-tertiary">
+          <div className="d-flex align-items-center gap-2">
+            <span
+              className="rounded-circle bg-primary-subtle text-primary d-inline-flex align-items-center justify-content-center"
+              style={{ width: 34, height: 34 }}
+            >
+              <i className="ph ph-video-camera fs-5" />
+            </span>
+            <div>
+              <label htmlFor="category-google_meet_method" className="fw-semibold mb-0 d-block">
+                Google Meet
+              </label>
+              <small className="text-muted">Create Google Calendar + Meet links on telemed bookings</small>
+            </div>
+          </div>
+          <div className="form-check form-switch m-0">
+            <input
+              id="category-google_meet_method"
+              type="checkbox"
+              className="form-check-input"
+              checked={googleMeetEnabled}
+              onChange={(e) => toggleGoogleMeet(e.target.checked)}
+            />
+          </div>
+        </div>
+
+        {googleMeetEnabled && (
+          <div className="p-4 border-top bg-body">
+            <div className="alert alert-info py-2 px-3 small mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+              <div>
+                <strong>OAuth Authorized Redirect URI:</strong>{" "}
+                <code className="ms-1">{oauthCallbackUrl}</code>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-primary py-0 px-2"
+                onClick={() => {
+                  navigator.clipboard?.writeText(oauthCallbackUrl);
+                  toast.success("Copied OAuth redirect URI!");
+                }}
+              >
+                <i className="ph ph-copy me-1" /> Copy URI
+              </button>
+            </div>
+
+            <div className="row g-3">
+              <div className="col-md-6">
+                <label className="form-label small fw-semibold">
+                  Google Client ID <span className="text-danger">*</span>
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  required
+                  placeholder="xxxxxx.apps.googleusercontent.com"
+                  value={values.google_clientid || ""}
+                  onChange={(e) => setVal("google_clientid", e.target.value)}
+                />
+              </div>
+
+              <div className="col-md-6">
+                <label className="form-label small fw-semibold">
+                  Google Client Secret Key <span className="text-danger">*</span>
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  required
+                  placeholder="GOCSPX-..."
+                  value={values.google_secret_key || ""}
+                  onChange={(e) => setVal("google_secret_key", e.target.value)}
+                />
+              </div>
+
+              <div className="col-md-6">
+                <label className="form-label small fw-semibold">
+                  Google App Name <span className="text-danger">*</span>
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  required
+                  placeholder="MedicsOnline Telemed"
+                  value={values.google_appname || ""}
+                  onChange={(e) => setVal("google_appname", e.target.value)}
+                />
+              </div>
+
+              <div className="col-md-6">
+                <label className="form-label small fw-semibold">
+                  Google Event Title <span className="text-danger">*</span>
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  required
+                  placeholder="{{service_name}} — {{patient_name}}"
+                  value={values.google_event || ""}
+                  onChange={(e) => setVal("google_event", e.target.value)}
+                />
+              </div>
+
+              <div className="col-12">
+                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                  <label className="form-label small fw-semibold mb-0">
+                    Google Event Description / Content
+                  </label>
+                  <div className="d-flex flex-wrap gap-1">
+                    {EVENT_PLACEHOLDERS.map((tok) => (
+                      <button
+                        key={tok}
+                        type="button"
+                        onClick={() => appendPlaceholder("content", tok)}
+                        className="badge border-0 bg-primary-subtle text-primary cursor-pointer"
+                        title="Insert placeholder into description"
+                      >
+                        + {tok}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <textarea
+                  rows={4}
+                  className="form-control"
+                  placeholder="Appointment #{{appointment_id}} for {{patient_name}} with {{doctor_name}} at {{clinic_name}} on {{appointment_date}} at {{appointment_time}}."
+                  value={values.content || ""}
+                  onChange={(e) => setVal("content", e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Zoom Toggle Block — exact OnlineServicePage.vue layout */}
+      <div className="border rounded-3 overflow-hidden">
+        <div className="d-flex justify-content-between align-items-center px-3 py-3 bg-body-tertiary">
+          <div className="d-flex align-items-center gap-2">
+            <span
+              className="rounded-circle bg-info-subtle text-info d-inline-flex align-items-center justify-content-center"
+              style={{ width: 34, height: 34 }}
+            >
+              <i className="ph ph-monitor-play fs-5" />
+            </span>
+            <div>
+              <label htmlFor="category-is_zoom" className="fw-semibold mb-0 d-block">
+                Zoom Video Conferencing
+              </label>
+              <small className="text-muted">Server-to-Server OAuth Zoom meetings with host &amp; patient join URLs</small>
+            </div>
+          </div>
+          <div className="form-check form-switch m-0">
+            <input
+              id="category-is_zoom"
+              type="checkbox"
+              className="form-check-input"
+              checked={zoomEnabled}
+              onChange={(e) => toggleZoom(e.target.checked)}
+            />
+          </div>
+        </div>
+
+        {zoomEnabled && (
+          <div className="p-4 border-top bg-body">
+            <div className="row g-3">
+              <div className="col-md-6">
+                <label className="form-label small fw-semibold">
+                  Account ID <span className="text-danger">*</span>
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  required
+                  placeholder="Zoom Server-to-Server Account ID"
+                  value={values.account_id || ""}
+                  onChange={(e) => setVal("account_id", e.target.value)}
+                />
+              </div>
+
+              <div className="col-md-6">
+                <label className="form-label small fw-semibold">
+                  Client ID <span className="text-danger">*</span>
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  required
+                  placeholder="Zoom OAuth Client ID"
+                  value={values.client_id || ""}
+                  onChange={(e) => setVal("client_id", e.target.value)}
+                />
+              </div>
+
+              <div className="col-md-6">
+                <label className="form-label small fw-semibold">
+                  Client Secret <span className="text-danger">*</span>
+                </label>
+                <input
+                  type="text"
+                  className="form-control"
+                  required
+                  placeholder="Zoom OAuth Client Secret"
+                  value={values.client_secret || ""}
+                  onChange={(e) => setVal("client_secret", e.target.value)}
+                />
+              </div>
+
+              <div className="col-md-6 d-flex align-items-end">
+                <button
+                  type="button"
+                  onClick={handleTestZoom}
+                  disabled={testingZoom}
+                  className="btn btn-outline-info"
+                >
+                  <i className="ph ph-plugs me-1" />
+                  {testingZoom ? "Verifying Zoom..." : "Test Zoom OAuth Connection"}
+                </button>
+              </div>
+            </div>
+
+            {zoomResult && (
+              <div
+                className={`alert ${zoomResult.ok ? "alert-success" : "alert-danger"} py-2 px-3 small mt-3 mb-0`}
+              >
+                {zoomResult.message}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="pt-2 d-flex justify-content-end">
+        <button type="submit" disabled={saving} className="btn btn-primary px-4">
+          <i className="ph ph-floppy-disk me-1" />
+          {saving ? "Saving..." : "Save Telemed Settings"}
+        </button>
+      </div>
+    </form>
+  );
+}

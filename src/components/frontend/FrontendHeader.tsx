@@ -640,6 +640,19 @@ export function FrontendHeader({
                               <li>
                                 <button
                                   type="button"
+                                  onClick={() => navigateAndClose("/patient-dashboard")}
+                                  className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center gap-3 px-2 py-2 rounded"
+                                >
+                                  <span className="kivi-menu-icon"><i className="ph ph-squares-four" /></span>
+                                  <span>
+                                    <span className="d-block fw-semibold font-size-14">My Dashboard</span>
+                                    <small className="text-muted">Overview &amp; quick links</small>
+                                  </span>
+                                </button>
+                              </li>
+                              <li>
+                                <button
+                                  type="button"
                                   onClick={() => navigateAndClose("/wallet-history")}
                                   className="kivi-portal-menu-item btn btn-link w-100 text-start text-decoration-none d-flex align-items-center justify-content-between gap-2 px-2 py-2 rounded"
                                 >

@@ -31,6 +31,27 @@ export default function ReceptionistsAdminPage() {
       resource="receptionists"
       title="Receptionists"
       subtitle="Manage clinic front-desk receptionists and access."
+      advanceFilters={[
+        { name: "clinic_id", label: "Assigned Clinic", type: "select", optionsResource: "clinics" },
+        {
+          name: "gender",
+          label: "Gender",
+          type: "select",
+          options: [
+            { value: "male", label: "Male" },
+            { value: "female", label: "Female" },
+          ],
+        },
+        {
+          name: "email_verified",
+          label: "Verification Status",
+          type: "select",
+          options: [
+            { value: "1", label: "Verified" },
+            { value: "0", label: "Pending Verification" },
+          ],
+        },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         {

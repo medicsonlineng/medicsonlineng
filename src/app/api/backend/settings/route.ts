@@ -87,6 +87,28 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ status: true, message: "Application & settings cache cleared." });
   }
 
+  if (action === "upload_firebase_json") {
+    const fileName = String(body.file_name || "service-account.json").trim();
+    const content = String(body.json_content || "").trim();
+    if (!content) {
+      return NextResponse.json({ status: false, message: "Empty JSON payload." }, { status: 422 });
+    }
+    try {
+      JSON.parse(content);
+    } catch {
+      return NextResponse.json({ status: false, message: "Invalid JSON file format." }, { status: 422 });
+    }
+    await upsertSettings(
+      {
+        firebase_json_file_name: fileName,
+        firebase_service_account_json: content,
+      },
+      session.id
+    );
+    clearFrontendDataCache();
+    return NextResponse.json({ status: true, message: `Firebase JSON "${fileName}" uploaded.` });
+  }
+
   if (action === "verify_email") {
     const to = String(body.email || session.email || "").trim();
     if (!to) return NextResponse.json({ status: false, message: "Recipient email required." }, { status: 422 });

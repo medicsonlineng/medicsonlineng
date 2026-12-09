@@ -2,6 +2,11 @@ import { connectDB } from "@/lib/db";
 import { getSessionUser, type AuthSessionUser } from "@/lib/auth";
 import { getSettingsMap, getPrimaryCurrency, isMultiVendor, isPluginActive } from "@/lib/settings";
 import { type PrimaryCurrencyInfo } from "@/lib/currency";
+import {
+  DEFAULT_CUSTOMIZATION_CONFIG,
+  parseCustomizationFromSettings,
+  type ThemeCustomizationConfig,
+} from "@/lib/theme-customization";
 import { Notification, Wallet } from "@/models";
 
 export interface InitialAppBootstrap {
@@ -28,6 +33,7 @@ export interface InitialAppBootstrap {
     inquriy_email: string;
     short_description: string;
   };
+  customization: ThemeCustomizationConfig;
 }
 
 export async function getInitialAppBootstrap(): Promise<InitialAppBootstrap> {
@@ -78,6 +84,7 @@ export async function getInitialAppBootstrap(): Promise<InitialAppBootstrap> {
         inquriy_email: settings.inquriy_email || "support@medicsonline.ng",
         short_description: settings.short_description || "MedicsOnline: Simplifying online appointments.",
       },
+      customization: parseCustomizationFromSettings(settings),
     };
   } catch {
     return {
@@ -114,6 +121,7 @@ export async function getInitialAppBootstrap(): Promise<InitialAppBootstrap> {
         inquriy_email: "support@medicsonline.ng",
         short_description: "MedicsOnline: Simplifying online appointments.",
       },
+      customization: DEFAULT_CUSTOMIZATION_CONFIG,
     };
   }
 }

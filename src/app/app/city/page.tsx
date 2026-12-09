@@ -9,6 +9,9 @@ export default function CityPage() {
       resource="cities"
       title="Cities"
       subtitle="World cities directory (47,940 seeded cities)"
+      advanceFilters={[
+        { name: "state_id", label: "State", type: "select", optionsResource: "states", optionLabelKey: "name" },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         { key: "name", label: "City Name" },

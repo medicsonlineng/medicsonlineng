@@ -3,8 +3,9 @@
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { SortableTh, useClientTableSort } from "@/components/backend/SortableTh";
 
-interface BackupRow {
+interface BackupRow extends Record<string, unknown> {
   id: number;
   name: string;
   size: number;
@@ -16,6 +17,7 @@ export default function BackupsPage() {
   const [rows, setRows] = useState<BackupRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const { sortedRows, sortBy, sortDir, handleSort } = useClientTableSort(rows);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -89,19 +91,19 @@ export default function BackupsPage() {
           <table className="table table-hover align-middle mb-0">
             <thead className="table-light">
               <tr>
-                <th>Backup File</th>
-                <th>Size</th>
-                <th>Created At</th>
+                <SortableTh sortKey="name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Backup File" />
+                <SortableTh sortKey="size" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Size" />
+                <SortableTh sortKey="created_at" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Created At" />
                 <th className="text-end">Action</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr><td colSpan={4} className="text-center py-4"><div className="spinner-border spinner-border-sm text-primary" /></td></tr>
-              ) : rows.length === 0 ? (
+              ) : sortedRows.length === 0 ? (
                 <tr><td colSpan={4} className="text-center py-5 text-muted">No backups yet. Click &quot;Create New Backup&quot; to archive MongoDB to Cloudflare R2.</td></tr>
               ) : (
-                rows.map((r) => (
+                sortedRows.map((r) => (
                   <tr key={r.id}>
                     <td className="fw-semibold">
                       <i className="ph ph-file-code me-2 text-primary" />

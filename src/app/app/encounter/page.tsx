@@ -11,6 +11,13 @@ export default function EncounterListPage() {
       resource="encounters"
       title="Patient Encounters"
       subtitle="Manage active clinical encounters, medical history, prescriptions, body charts & billing"
+      advanceFilters={[
+        { name: "user_id", label: "Patient", type: "select", optionsResource: "customers" },
+        { name: "clinic_id", label: "Clinic", type: "select", optionsResource: "clinics" },
+        { name: "doctor_id", label: "Doctor", type: "select", optionsResource: "doctors" },
+        { name: "date_from", label: "Date From", type: "date" },
+        { name: "date_to", label: "Date To", type: "date" },
+      ]}
       columns={[
         { key: "id", label: "ID", render: (r) => <strong className="text-primary">#{String(r.id)}</strong> },
         { key: "encounter_date", label: "Date" },

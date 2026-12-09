@@ -1,6 +1,6 @@
 import type { AuthSessionUser } from "@/lib/auth";
 import type { TenantScope } from "@/lib/rbac";
-import { syncMediaFromUrl } from "@/lib/media";
+import { clearModelMedia, syncMediaFromUrl } from "@/lib/media";
 import { dispatchNotification } from "@/lib/notifications";
 import { recordAppointmentCommissions, syncAllInclusiveTaxServices, syncInclusiveTaxForService } from "@/lib/pricing";
 import {
@@ -87,11 +87,10 @@ export async function ensureDefaultDoctorSessions(
 }
 
 async function syncEntityMedia(resource: string, id: number, body: Record<string, unknown>): Promise<void> {
-  const url = String(body.file_url || body.image_url || body.profile_image || "").trim();
-  if (!url) return;
   const mapping: Record<string, { modelType: string; collectionName: string }> = {
     clinics: { modelType: "Clinic", collectionName: "file_url" },
     categories: { modelType: "ClinicsCategory", collectionName: "file_url" },
+    specializations: { modelType: "SystemServiceCategory", collectionName: "file_url" },
     services: { modelType: "ClinicsService", collectionName: "file_url" },
     "system-services": { modelType: "SystemService", collectionName: "file_url" },
     sliders: { modelType: "Slider", collectionName: "file_url" },
@@ -104,9 +103,16 @@ async function syncEntityMedia(resource: string, id: number, body: Record<string
     pharma: { modelType: "User", collectionName: "profile_image" },
   };
   const spec = mapping[resource];
-  if (spec) {
-    await syncMediaFromUrl({ url, modelType: spec.modelType, modelId: id, collectionName: spec.collectionName });
+  if (!spec) return;
+  const rawUrl = body.file_url ?? body.image_url ?? body.profile_image;
+  const url = String(rawUrl || "").trim();
+  if (!url) {
+    if ("file_url" in body || "image_url" in body || "profile_image" in body || body.remove_file_url) {
+      await clearModelMedia({ modelType: spec.modelType, modelId: id, collectionName: spec.collectionName });
+    }
+    return;
   }
+  await syncMediaFromUrl({ url, modelType: spec.modelType, modelId: id, collectionName: spec.collectionName });
 }
 
 function parseCommissionIds(rawInput: unknown): number[] | undefined {

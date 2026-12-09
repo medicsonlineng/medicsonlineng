@@ -33,6 +33,28 @@ export default function PharmaStaffPage() {
       resource="pharma"
       title="Pharma Staff"
       subtitle="Manage clinic pharmacists, dispensing accounts & commissions"
+      advanceFilters={[
+        { name: "clinic_id", label: "Assigned Clinic", type: "select", optionsResource: "clinics" },
+        {
+          name: "gender",
+          label: "Gender",
+          type: "select",
+          options: [
+            { value: "male", label: "Male" },
+            { value: "female", label: "Female" },
+            { value: "other", label: "Other" },
+          ],
+        },
+        {
+          name: "email_verified",
+          label: "Verification Status",
+          type: "select",
+          options: [
+            { value: "1", label: "Verified" },
+            { value: "0", label: "Pending" },
+          ],
+        },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         {

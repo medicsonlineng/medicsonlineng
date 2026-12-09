@@ -10,6 +10,13 @@ export default function ExpiredMedicinePage() {
       title="Expired Medicines"
       subtitle="Inventory items whose expiry date has passed — remove or quarantine stock"
       canCreate={false}
+      showStatusFilter={false}
+      advanceFilters={[
+        { name: "category_id", label: "Medicine Category", type: "select", optionsResource: "medicine-categories", optionLabelKey: "name" },
+        { name: "supplier_id", label: "Supplier", type: "select", optionsResource: "suppliers", optionLabelKey: "first_name" },
+        { name: "manufacturer_id", label: "Manufacturer", type: "select", optionsResource: "manufacturers", optionLabelKey: "name" },
+        { name: "batch_no", label: "Batch #", type: "text" },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         { key: "name", label: "Medicine Name", render: (r) => <strong className="text-danger">{String(r.name)}</strong> },

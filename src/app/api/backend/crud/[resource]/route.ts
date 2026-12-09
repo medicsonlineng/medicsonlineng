@@ -22,6 +22,7 @@ import { clearFrontendDataCache } from "@/lib/frontend-data";
 import { clearSettingsCache, getPrimaryCurrency, getSetting } from "@/lib/settings";
 import { logActivity } from "@/lib/notifications";
 import { buildExportBuffer } from "@/lib/excel";
+import { sortRecords, type SortDirection } from "@/lib/table-sort";
 import {
   Clinic,
   ClinicsCategory,
@@ -257,10 +258,175 @@ export async function GET(
   if (andConditions.length === 1) Object.assign(query, andConditions[0]);
   else if (andConditions.length > 1) query.$and = andConditions;
 
-  // Optional parent filters
-  if (sp.get("country_id")) query.country_id = Number(sp.get("country_id"));
-  if (sp.get("state_id")) query.state_id = Number(sp.get("state_id"));
-  if (sp.get("clinic_id")) query.clinic_id = Number(sp.get("clinic_id"));
+  // Optional parent & advance filters matching PHP <x-backend.advance-filter>
+  if (sp.get("country_id")) {
+    if (["clinics", "doctors", "receptionists", "customers", "multivendors", "pharma"].includes(resource)) {
+      query.country = Number(sp.get("country_id"));
+    } else {
+      query.country_id = Number(sp.get("country_id"));
+    }
+  }
+  if (sp.get("state_id")) {
+    if (["clinics", "doctors", "receptionists", "customers", "multivendors", "pharma"].includes(resource)) {
+      query.state = Number(sp.get("state_id"));
+    } else {
+      query.state_id = Number(sp.get("state_id"));
+    }
+  }
+  if (sp.get("city_id")) {
+    if (["clinics", "doctors", "receptionists", "customers", "multivendors", "pharma"].includes(resource)) {
+      query.city = Number(sp.get("city_id"));
+    } else {
+      query.city_id = Number(sp.get("city_id"));
+    }
+  }
+
+  // Hierarchy level filter (main categories vs subcategories) & parent/category filters
+  const levelFilter = (sp.get("level") || "").trim();
+  if (levelFilter === "main") {
+    andConditions.push({ $or: [{ parent_id: null }, { parent_id: 0 }] });
+  } else if (levelFilter === "sub") {
+    andConditions.push({ parent_id: { $gt: 0 } });
+  }
+  if (sp.get("parent_id")) {
+    const pid = sp.get("parent_id");
+    if (pid === "0" || pid === "null") {
+      andConditions.push({ $or: [{ parent_id: null }, { parent_id: 0 }] });
+    } else {
+      query.parent_id = Number(pid);
+    }
+  }
+  if (sp.get("category_id")) {
+    const cid = Number(sp.get("category_id"));
+    if (resource === "clinics") {
+      query.system_service_category = cid;
+    } else if (resource === "specializations" || resource === "categories") {
+      andConditions.push({ $or: [{ id: cid }, { parent_id: cid }] });
+    } else {
+      query.category_id = cid;
+    }
+  }
+  if (sp.get("subcategory_id")) {
+    query.subcategory_id = Number(sp.get("subcategory_id"));
+  }
+  if (sp.get("featured") !== null && sp.get("featured") !== "") {
+    if (resource === "blogs") query.is_featured = Number(sp.get("featured"));
+    else query.featured = Number(sp.get("featured"));
+  }
+  if (sp.get("type")) {
+    query.type = sp.get("type");
+  }
+  if (sp.get("is_video_consultancy") !== null && sp.get("is_video_consultancy") !== "") {
+    query.is_video_consultancy = Number(sp.get("is_video_consultancy"));
+  }
+  if (sp.get("price_range") && resource === "services") {
+    const pr = String(sp.get("price_range")).trim();
+    const m = pr.match(/^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/);
+    if (m) {
+      query.charges = { $gte: Number(m[1]), $lte: Number(m[2]) };
+    } else if (pr.endsWith("+")) {
+      const minVal = Number(pr.slice(0, -1));
+      if (Number.isFinite(minVal)) query.charges = { $gte: minVal };
+    }
+  }
+
+  // Vendor & Staff & Mapping filters
+  if (sp.get("vendor_id")) {
+    const vid = Number(sp.get("vendor_id"));
+    if (resource === "doctors") {
+      const dProfiles = await Doctor.find({ vendor_id: vid, deleted_at: null })
+        .select({ doctor_id: 1 })
+        .lean<Array<{ doctor_id?: number }>>();
+      const dIds = dProfiles.map((d) => Number(d.doctor_id || 0)).filter(Boolean);
+      andConditions.push({ id: { $in: dIds.length ? dIds : [-1] } });
+    } else {
+      query.vendor_id = vid;
+    }
+  }
+  if (sp.get("clinic_id")) {
+    const cid = Number(sp.get("clinic_id"));
+    if (resource === "services") {
+      const maps = await ClinicServiceMapping.find({ clinic_id: cid, deleted_at: null })
+        .select({ service_id: 1 })
+        .lean<Array<{ service_id?: number }>>();
+      const sIds = maps.map((m) => Number(m.service_id || 0)).filter(Boolean);
+      andConditions.push({ id: { $in: sIds.length ? sIds : [-1] } });
+    } else if (resource === "doctors") {
+      const maps = await DoctorClinicMapping.find({ clinic_id: cid, deleted_at: null })
+        .select({ doctor_id: 1 })
+        .lean<Array<{ doctor_id?: number }>>();
+      const dIds = maps.map((m) => Number(m.doctor_id || 0)).filter(Boolean);
+      andConditions.push({ id: { $in: dIds.length ? dIds : [-1] } });
+    } else if (resource === "receptionists") {
+      const maps = await Receptionist.find({ clinic_id: cid, deleted_at: null })
+        .select({ receptionist_id: 1 })
+        .lean<Array<{ receptionist_id?: number }>>();
+      const rIds = maps.map((m) => Number(m.receptionist_id || 0)).filter(Boolean);
+      andConditions.push({ $or: [{ clinic_id: cid }, { id: { $in: rIds.length ? rIds : [-1] } }] });
+    } else {
+      query.clinic_id = cid;
+    }
+  }
+  if (sp.get("doctor_id")) {
+    const did = Number(sp.get("doctor_id"));
+    if (resource === "services") {
+      const maps = await DoctorServiceMapping.find({ doctor_id: did, deleted_at: null })
+        .select({ service_id: 1 })
+        .lean<Array<{ service_id?: number }>>();
+      const sIds = maps.map((m) => Number(m.service_id || 0)).filter(Boolean);
+      andConditions.push({ id: { $in: sIds.length ? sIds : [-1] } });
+    } else {
+      query.doctor_id = did;
+    }
+  }
+  if (sp.get("user_id")) {
+    const uid = Number(sp.get("user_id"));
+    if (resource === "bed-allocations") query.patient_id = uid;
+    else query.user_id = uid;
+  }
+
+  // User verification, ban, and gender filters
+  if (sp.get("gender") && cfg.isUserType) query.gender = sp.get("gender");
+  if (sp.get("email_verified") !== null && sp.get("email_verified") !== "" && cfg.isUserType) {
+    query.email_verified_at = sp.get("email_verified") === "1" ? { $ne: null } : null;
+  }
+  if (sp.get("is_banned") !== null && sp.get("is_banned") !== "" && cfg.isUserType) {
+    query.is_banned = sp.get("is_banned") === "1" ? 1 : { $ne: 1 };
+  }
+
+  // Pharma, Bed & Review filters
+  if (sp.get("supplier_id")) query.supplier_id = Number(sp.get("supplier_id"));
+  if (sp.get("manufacturer_id")) query.manufacturer_id = Number(sp.get("manufacturer_id"));
+  if (sp.get("form_id")) query.form_id = Number(sp.get("form_id"));
+  if (sp.get("dosage")) {
+    query.dosage = new RegExp(String(sp.get("dosage")).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+  }
+  if (sp.get("batch_no")) {
+    query.batch_no = new RegExp(String(sp.get("batch_no")).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+  }
+  if (sp.get("bed_type_id")) query.bed_type_id = Number(sp.get("bed_type_id"));
+  if (sp.get("is_under_maintenance") !== null && sp.get("is_under_maintenance") !== "") {
+    query.is_under_maintenance = Number(sp.get("is_under_maintenance"));
+  }
+  if (sp.get("order_status")) query.order_status = sp.get("order_status");
+  if (sp.get("payment_status") !== null && sp.get("payment_status") !== "" && resource !== "billing-records") {
+    query.payment_status = sp.get("payment_status");
+  }
+  if (sp.get("rating") && resource === "reviews") {
+    const ratingVal = Number(sp.get("rating"));
+    if (Number.isFinite(ratingVal) && ratingVal > 0) {
+      query.rating = { $gte: ratingVal, $lt: ratingVal + 1 };
+    }
+  }
+  if (sp.get("is_status") && resource === "requestservices") {
+    query.is_status = sp.get("is_status");
+  }
+
+  // Re-combine any appended $and conditions from advance filters
+  delete query.$and;
+  if (andConditions.length === 1) Object.assign(query, andConditions[0]);
+  else if (andConditions.length > 1) query.$and = andConditions;
+
   if (resource === "billing-records") {
     if (sp.get("payment_status") !== null && sp.get("payment_status") !== "") {
       query.payment_status = Number(sp.get("payment_status"));
@@ -277,15 +443,72 @@ export async function GET(
       };
     }
   }
+  if (["encounters", "bed-allocations", "order-medicines"].includes(resource)) {
+    const dateFrom = (sp.get("date_from") || "").trim();
+    const dateTo = (sp.get("date_to") || "").trim();
+    if (dateFrom || dateTo) {
+      const dateCol =
+        resource === "encounters"
+          ? "encounter_date"
+          : resource === "bed-allocations"
+          ? "assign_date"
+          : "order_date";
+      query[dateCol] = {
+        ...(dateFrom ? { $gte: dateFrom } : {}),
+        ...(dateTo ? { $lte: dateTo } : {}),
+      };
+    }
+  }
+
+  const sortBy = (sp.get("sortBy") || "").trim();
+  const sortDir = (sp.get("sortDir") || "") as SortDirection;
+  const computedSortFields = new Set([
+    "parent_name",
+    "category_name",
+    "clinic_name",
+    "clinic_names",
+    "vendor_name",
+    "patient_name",
+    "doctor_name",
+    "link_target_name",
+    "bed_type_name",
+    "bed_name",
+    "supplier_name",
+    "medicine_name",
+    "form_name",
+    "manufacturer_name",
+    "service_name",
+    "author_name",
+    "specialization_name",
+    "subcategory_count",
+    "doctor_count",
+    "commission_names",
+    "location",
+    "doctor_commission_mode",
+    "commission_model",
+    "dashboard",
+    "tax_summary",
+  ]);
+  const isComputedSort = Boolean(sortBy && computedSortFields.has(sortBy));
+  const nativeSortKey =
+    sortBy === "first_name" || (cfg.isUserType && sortBy === "name")
+      ? "first_name"
+      : sortBy;
+  const mongoSort: Record<string, 1 | -1> =
+    nativeSortKey && sortDir && !isComputedSort
+      ? { [nativeSortKey]: sortDir === "asc" ? 1 : -1, id: -1 }
+      : { id: -1 };
 
   const [total, rows] = await Promise.all([
     cfg.model.countDocuments(query),
-    cfg.model
-      .find(query)
-      .sort({ id: -1 })
-      .skip(exportFmt ? 0 : (page - 1) * limit)
-      .limit(exportFmt ? 5000 : limit)
-      .lean<Array<Record<string, unknown>>>(),
+    isComputedSort
+      ? cfg.model.find(query).sort({ id: -1 }).limit(2000).lean<Array<Record<string, unknown>>>()
+      : cfg.model
+          .find(query)
+          .sort(mongoSort)
+          .skip(exportFmt ? 0 : (page - 1) * limit)
+          .limit(exportFmt ? 5000 : limit)
+          .lean<Array<Record<string, unknown>>>(),
   ]);
 
   // Strip password hashes from user collections
@@ -311,6 +534,7 @@ export async function GET(
       "order-medicines",
       "services",
       "system-services",
+      "specializations",
       "categories",
       "cities",
       "states",
@@ -457,6 +681,8 @@ export async function GET(
         ? getMediaMap("ClinicsService", rowIds, "file_url")
         : resource === "categories"
         ? getMediaMap(/ClinicsCategory$/i, rowIds, "file_url")
+        : resource === "specializations"
+        ? getMediaMap(/SystemServiceCategory$/i, rowIds, "file_url")
         : resource === "system-services"
         ? getMediaMap(/SystemService$/i, rowIds, "file_url")
         : resource === "sliders"
@@ -576,6 +802,104 @@ export async function GET(
         empCommMultiMap.set(eid, list);
       }
     }
+
+    // Hydrate Parent Categories & Child Subcategories for categories / specializations, plus App Banner link targets
+    const parentIdsNeeded =
+      resource === "specializations" || resource === "categories"
+        ? Array.from(new Set(sanitized.map((r) => Number(r.parent_id || 0)).filter(Boolean)))
+        : [];
+    const sliderCatIds =
+      resource === "sliders"
+        ? Array.from(new Set(sanitized.filter((r) => String(r.type) === "category").map((r) => Number(r.link_id || 0)).filter(Boolean)))
+        : [];
+    const sliderSvcIds =
+      resource === "sliders"
+        ? Array.from(new Set(sanitized.filter((r) => String(r.type) === "service").map((r) => Number(r.link_id || 0)).filter(Boolean)))
+        : [];
+    const sliderClinicIds =
+      resource === "sliders"
+        ? Array.from(new Set(sanitized.filter((r) => String(r.type) === "clinic").map((r) => Number(r.link_id || 0)).filter(Boolean)))
+        : [];
+
+    const [
+      specParents,
+      specChildren,
+      catParents,
+      catChildren,
+      sliderCats,
+      sliderClinSvcs,
+      sliderSysSvcs,
+      sliderClinics,
+    ] = await Promise.all([
+      resource === "specializations" && parentIdsNeeded.length
+        ? SystemServiceCategory.find({ id: { $in: parentIdsNeeded }, deleted_at: null })
+            .select("id name")
+            .lean<Array<Record<string, unknown>>>()
+        : [],
+      resource === "specializations" && rowIds.length
+        ? SystemServiceCategory.find({ parent_id: { $in: rowIds }, deleted_at: null })
+            .select("id name parent_id status slug")
+            .sort({ id: 1 })
+            .lean<Array<Record<string, unknown>>>()
+        : [],
+      resource === "categories" && parentIdsNeeded.length
+        ? ClinicsCategory.find({ id: { $in: parentIdsNeeded }, deleted_at: null })
+            .select("id name")
+            .lean<Array<Record<string, unknown>>>()
+        : [],
+      resource === "categories" && rowIds.length
+        ? ClinicsCategory.find({ parent_id: { $in: rowIds }, deleted_at: null })
+            .select("id name parent_id status slug")
+            .sort({ id: 1 })
+            .lean<Array<Record<string, unknown>>>()
+        : [],
+      sliderCatIds.length
+        ? ClinicsCategory.find({ id: { $in: sliderCatIds }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
+        : [],
+      sliderSvcIds.length
+        ? ClinicsService.find({ id: { $in: sliderSvcIds }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
+        : [],
+      sliderSvcIds.length
+        ? SystemService.find({ id: { $in: sliderSvcIds }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
+        : [],
+      sliderClinicIds.length
+        ? Clinic.find({ id: { $in: sliderClinicIds }, deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>()
+        : [],
+    ]);
+
+    const childIdsAll = [...specChildren, ...catChildren].map((c) => Number(c.id)).filter(Boolean);
+    const childMediaMap =
+      childIdsAll.length > 0
+        ? resource === "specializations"
+          ? await getMediaMap(/SystemServiceCategory$/i, childIdsAll, "file_url")
+          : resource === "categories"
+          ? await getMediaMap(/ClinicsCategory$/i, childIdsAll, "file_url")
+          : new Map<number, string>()
+        : new Map<number, string>();
+
+    const hierarchyParentMap = new Map(
+      [...specParents, ...catParents].map((p) => [Number(p.id), String(p.name || "")])
+    );
+    const childrenByParentMap = new Map<number, Array<{ id: number; name: string; status: number; slug: string; file_url: string }>>();
+    for (const c of [...specChildren, ...catChildren]) {
+      const pid = Number(c.parent_id || 0);
+      if (!pid) continue;
+      const arr = childrenByParentMap.get(pid) || [];
+      arr.push({
+        id: Number(c.id),
+        name: String(c.name || ""),
+        status: Number(c.status ?? 1),
+        slug: String(c.slug || ""),
+        file_url: resolveAssetOrNull(c.file_url) || childMediaMap.get(Number(c.id)) || "",
+      });
+      childrenByParentMap.set(pid, arr);
+    }
+
+    const sliderCatMap = new Map(sliderCats.map((c) => [Number(c.id), String(c.name || "")]));
+    const sliderSvcMap = new Map(
+      [...sliderSysSvcs, ...sliderClinSvcs].map((s) => [Number(s.id), String(s.name || "")])
+    );
+    const sliderClinicMap = new Map(sliderClinics.map((c) => [Number(c.id), String(c.name || "")]));
 
     sanitized = sanitized.map((r) => {
       const rid = Number(r.id);
@@ -725,8 +1049,34 @@ export async function GET(
         ...(cityVal ? { city_name: ciMap.get(cityVal) || `City #${cityVal}` } : {}),
         ...(stateVal ? { state_name: stMap.get(stateVal) || `State #${stateVal}` } : {}),
         ...(countryVal ? { country_name: coMap.get(countryVal) || `Country #${countryVal}` } : {}),
+        ...(resource === "specializations" || resource === "categories"
+          ? {
+              parent_name: r.parent_id ? hierarchyParentMap.get(Number(r.parent_id)) || `Parent #${r.parent_id}` : null,
+              subcategories: childrenByParentMap.get(rid) || [],
+              subcategory_count: (childrenByParentMap.get(rid) || []).length,
+            }
+          : {}),
+        ...(resource === "sliders"
+          ? {
+              link_target_name:
+                String(r.type) === "category" && r.link_id
+                  ? sliderCatMap.get(Number(r.link_id)) || `Category #${r.link_id}`
+                  : String(r.type) === "service" && r.link_id
+                  ? sliderSvcMap.get(Number(r.link_id)) || `Service #${r.link_id}`
+                  : String(r.type) === "clinic" && r.link_id
+                  ? sliderClinicMap.get(Number(r.link_id)) || `Clinic #${r.link_id}`
+                  : "-",
+            }
+          : {}),
       };
     });
+  }
+
+  if (isComputedSort && sortBy && sortDir) {
+    sanitized = sortRecords(sanitized, sortBy, sortDir);
+    if (!exportFmt) {
+      sanitized = sanitized.slice((page - 1) * limit, page * limit);
+    }
   }
 
   // Export CSV / XLSX
@@ -962,8 +1312,12 @@ export async function POST(
     }
   }
 
-  if (resource === "categories") {
+  if (resource === "categories" || resource === "specializations") {
     payload.slug = slugify(String(payload.slug || payload.name || ""));
+  }
+  if (resource === "sliders") {
+    payload.link = payload.link ? String(payload.link).trim() : null;
+    payload.link_id = payload.link_id ? Number(payload.link_id) : 0;
   }
 
   if (resource === "services") {
@@ -1019,6 +1373,19 @@ export async function POST(
     }
   }
 
+  if (resource === "categories" || resource === "specializations") {
+    if (payload.name || payload.slug) {
+      payload.slug = slugify(String(payload.slug || payload.name || ""));
+    }
+    if (payload.parent_id !== undefined && payload.parent_id !== null && payload.parent_id !== "") {
+      payload.parent_id = Number(payload.parent_id) || 0;
+    }
+  }
+  if (resource === "sliders") {
+    payload.link = payload.link ? String(payload.link).trim() : null;
+    payload.link_id = payload.link_id ? Number(payload.link_id) : 0;
+  }
+
   if (resource === "taxes") {
     const rawCat = String(payload.category || payload.module_type || "services").toLowerCase();
     payload.category = rawCat === "pharma" ? "medicine" : rawCat;
@@ -1066,7 +1433,7 @@ export async function POST(
       subjectId: newId,
       causerId: user.id,
     });
-    if (["clinics", "categories", "services", "doctors", "blogs", "sliders", "faqs", "pages", "currencies", "taxes", "reviews", "plugins"].includes(resource)) {
+    if (["clinics", "categories", "specializations", "services", "system-services", "doctors", "blogs", "sliders", "faqs", "pages", "currencies", "taxes", "reviews", "plugins"].includes(resource)) {
       clearFrontendDataCache();
       clearSettingsCache();
     }
@@ -1151,6 +1518,19 @@ export async function PUT(
     }
   }
 
+  if (resource === "categories" || resource === "specializations") {
+    if (updatePayload.name || updatePayload.slug) {
+      updatePayload.slug = slugify(String(updatePayload.slug || updatePayload.name || existingRow?.name || ""));
+    }
+    if (Number(updatePayload.parent_id || 0) === id) {
+      return NextResponse.json({ status: false, message: "A category cannot be its own parent." }, { status: 422 });
+    }
+  }
+  if (resource === "sliders") {
+    updatePayload.link = updatePayload.link ? String(updatePayload.link).trim() : null;
+    updatePayload.link_id = updatePayload.link_id ? Number(updatePayload.link_id) : 0;
+  }
+
   if (resource === "taxes") {
     const rawCat = String(updatePayload.category || updatePayload.module_type || "").toLowerCase();
     if (rawCat) {
@@ -1199,7 +1579,7 @@ export async function PUT(
       subjectId: id,
       causerId: user.id,
     });
-    if (["clinics", "categories", "services", "doctors", "blogs", "sliders", "faqs", "pages", "currencies", "taxes", "reviews", "plugins"].includes(resource)) {
+    if (["clinics", "categories", "specializations", "services", "system-services", "doctors", "blogs", "sliders", "faqs", "pages", "currencies", "taxes", "reviews", "plugins"].includes(resource)) {
       clearFrontendDataCache();
       clearSettingsCache();
     }
@@ -1257,7 +1637,7 @@ export async function DELETE(
     subjectId: id,
     causerId: user.id,
   });
-  if (["clinics", "categories", "services", "doctors", "blogs", "sliders", "faqs", "pages", "currencies", "taxes", "reviews", "plugins"].includes(resource)) {
+  if (["clinics", "categories", "specializations", "services", "system-services", "doctors", "blogs", "sliders", "faqs", "pages", "currencies", "taxes", "reviews", "plugins"].includes(resource)) {
     clearFrontendDataCache();
     clearSettingsCache();
   }

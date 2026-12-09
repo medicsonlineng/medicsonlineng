@@ -41,6 +41,36 @@ export default function MultiVendorsAdminPage() {
       resource="multivendors"
       title="Clinic Admins (Multi-Vendors)"
       subtitle="Manage independent clinic administrators and multi-vendor accounts."
+      advanceFilters={[
+        {
+          name: "gender",
+          label: "Gender",
+          type: "select",
+          options: [
+            { value: "male", label: "Male" },
+            { value: "female", label: "Female" },
+            { value: "other", label: "Other" },
+          ],
+        },
+        {
+          name: "email_verified",
+          label: "Verification Status",
+          type: "select",
+          options: [
+            { value: "1", label: "Verified" },
+            { value: "0", label: "Not Verified" },
+          ],
+        },
+        {
+          name: "is_banned",
+          label: "Blocked",
+          type: "select",
+          options: [
+            { value: "1", label: "Yes (Blocked)" },
+            { value: "0", label: "No (Allowed)" },
+          ],
+        },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         {

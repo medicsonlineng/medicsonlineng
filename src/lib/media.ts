@@ -9,6 +9,11 @@ const KNOWN_MODEL_TYPE_VARIANTS: Record<string, string[]> = {
   clinicsservice: ["ClinicsService", "Modules\\Clinic\\Models\\ClinicsService"],
   clinicscategory: ["ClinicsCategory", "Modules\\Clinic\\Models\\ClinicsCategory"],
   systemservice: ["SystemService", "Modules\\Clinic\\Models\\SystemService"],
+  systemservicecategory: [
+    "SystemServiceCategory",
+    "Modules\\Service\\Models\\SystemServiceCategory",
+    "Modules\\Clinic\\Models\\SystemServiceCategory",
+  ],
   slider: ["Slider", "Modules\\Slider\\Models\\Slider"],
   supplier: ["Supplier", "Modules\\Pharma\\Models\\Supplier"],
   blog: ["Blog", "Modules\\Blog\\Models\\Blog"],
@@ -24,6 +29,7 @@ function buildModelTypeFilter(modelTypePattern: RegExp | string): unknown {
   const src = modelTypePattern.source.toLowerCase();
   if (src.includes("clinics?")) return { $in: KNOWN_MODEL_TYPE_VARIANTS.clinic };
   if (src.includes("clinicscategory")) return { $in: KNOWN_MODEL_TYPE_VARIANTS.clinicscategory };
+  if (src.includes("systemservicecategory")) return { $in: KNOWN_MODEL_TYPE_VARIANTS.systemservicecategory };
   if (src.includes("systemservice")) return { $in: KNOWN_MODEL_TYPE_VARIANTS.systemservice };
   if (src.includes("slider")) return { $in: KNOWN_MODEL_TYPE_VARIANTS.slider };
   if (src.includes("supplier")) return { $in: KNOWN_MODEL_TYPE_VARIANTS.supplier };

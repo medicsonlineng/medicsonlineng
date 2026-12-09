@@ -11,6 +11,13 @@ export default function BedAllocationPage() {
       resource="bed-allocations"
       title="Bed Allocations"
       subtitle="Assign hospital beds to admitted patients & track stay duration, vitals & charges"
+      advanceFilters={[
+        { name: "user_id", label: "Patient", type: "select", optionsResource: "customers" },
+        { name: "clinic_id", label: "Clinic", type: "select", optionsResource: "clinics" },
+        { name: "bed_type_id", label: "Bed Type", type: "select", optionsResource: "bed-types", optionLabelKey: "type" },
+        { name: "date_from", label: "Assign Date From", type: "date" },
+        { name: "date_to", label: "Assign Date To", type: "date" },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         { key: "patient_name", label: "Patient", render: (r) => <strong>{String(r.patient_name || `Patient #${r.patient_id}`)}</strong> },

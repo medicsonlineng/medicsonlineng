@@ -26,6 +26,26 @@ export default function RequestServicesAdminPage() {
           ? "Approve or decline new medical services requested by clinic vendors."
           : "Request new master medical services for your clinics (pending Super Admin approval)."
       }
+      showStatusFilter={false}
+      quickFilterSelects={[
+        {
+          name: "is_status",
+          label: "All Review Status",
+          options: [
+            { value: "pending", label: "Pending" },
+            { value: "accept", label: "Accepted" },
+            { value: "decline", label: "Declined" },
+          ],
+        },
+        {
+          name: "type",
+          label: "All Types",
+          options: [
+            { value: "in_clinic", label: "In-Clinic" },
+            { value: "online", label: "Online" },
+          ],
+        },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         { key: "name", label: "Requested Service" },

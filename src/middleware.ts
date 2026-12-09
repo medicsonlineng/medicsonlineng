@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 const PROTECTED_PATIENT_PATHS = [
+  "/patient-dashboard",
   "/appointment-list",
   "/appointment-details",
   "/encounter-list",
@@ -48,6 +49,7 @@ export function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     "/app/:path*",
+    "/patient-dashboard",
     "/appointment-list",
     "/appointment-details/:path*",
     "/encounter-list",

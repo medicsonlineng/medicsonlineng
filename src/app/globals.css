@@ -254,6 +254,11 @@ html[data-bs-theme="dark"] .order-details .section .section-title {
   color: var(--kivi-text-body) !important;
 }
 
+[data-bs-theme="dark"] .bg-body {
+  background-color: var(--kivi-surface) !important;
+  color: var(--kivi-text-body) !important;
+}
+
 [data-bs-theme="dark"] .text-dark:not(.bg-warning):not(.keep-text-dark),
 [data-bs-theme="dark"] .text-black {
   color: var(--kivi-text-primary) !important;
@@ -1611,4 +1616,147 @@ html[data-bs-theme="dark"] .service-clinic-box:hover {
 .service-clinic-loc-icon,
 .service-clinic-location {
   color: var(--kivi-text-muted, var(--bs-secondary-color, #6c757d));
+}
+
+/* Frontend CMS & Settings selected tab button white text in Light & Dark modes */
+.kivi-cms-tabs .nav-link.active,
+.kivi-cms-tabs .nav-link.active:hover,
+.kivi-cms-tabs .nav-link.active:focus,
+.pay-tabs .nav-link.active,
+.pay-tabs .nav-link.active:hover,
+.nav-tabs .nav-link.active.bg-primary,
+.nav-pills .nav-link.active.bg-primary,
+button.nav-link.active.bg-primary {
+  background-color: var(--bs-primary, #5670cc) !important;
+  border-color: var(--bs-primary, #5670cc) !important;
+  color: #ffffff !important;
+}
+
+/* PHP DataTables Up/Down Sort Arrows (matches public/vendor/datatable/datatables.css) */
+.kivi-sortable-th {
+  position: relative;
+  padding-right: 28px !important;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.kivi-sortable-th::before,
+.kivi-sortable-th::after {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.72em;
+  line-height: 1;
+  opacity: 0.28;
+  transition: opacity 0.15s ease, color 0.15s ease;
+  pointer-events: none;
+}
+.kivi-sortable-th::before {
+  content: "\2191";
+  right: 1.05em;
+}
+.kivi-sortable-th::after {
+  content: "\2193";
+  right: 0.45em;
+}
+.kivi-sortable-th.sort-asc::before,
+.kivi-sortable-th.sort-desc::after {
+  opacity: 1;
+  color: var(--bs-primary, #5670cc);
+  font-weight: 700;
+}
+.kivi-sortable-th:hover::before,
+.kivi-sortable-th:hover::after {
+  opacity: 0.65;
+}
+.kivi-sortable-th.text-end {
+  padding-right: 34px !important;
+}
+
+/* Backend Color Customizer — Sidebar, Navbar & Footer Light/Dark Contrast Parity */
+.sidebar.sidebar-dark {
+  background: #17181f !important;
+  color: #f1f5f9;
+}
+.sidebar.sidebar-dark .nav-link:not(.active),
+.sidebar.sidebar-dark .sidebar-header .logo-title,
+.sidebar.sidebar-dark .nav-item.static-item .default-icon,
+.sidebar.sidebar-dark .btn-link {
+  color: rgba(241, 245, 249, 0.88) !important;
+}
+.sidebar.sidebar-dark .nav-link:hover:not(.active) {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.08);
+}
+.sidebar.sidebar-dark .nav-link.active,
+.sidebar.sidebar-dark .nav-link[aria-expanded="true"] {
+  background: var(--bs-primary) !important;
+  color: #ffffff !important;
+}
+.sidebar.sidebar-color {
+  background: var(--bs-primary) !important;
+  color: #ffffff;
+}
+.sidebar.sidebar-color .nav-link:not(.active),
+.sidebar.sidebar-color .sidebar-header .logo-title,
+.sidebar.sidebar-color .nav-item.static-item .default-icon,
+.sidebar.sidebar-color .text-muted {
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+.sidebar.sidebar-color .nav-link:hover:not(.active) {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.14);
+}
+.sidebar.sidebar-color .nav-link.active {
+  background: #ffffff !important;
+  color: var(--bs-primary) !important;
+}
+.sidebar.sidebar-glass {
+  background: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+[data-bs-theme="dark"] .sidebar.sidebar-glass {
+  background: rgba(24, 24, 29, 0.78) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+.sidebar.sidebar-transparent {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+[data-bs-theme="light"] .iq-navbar.nav-glass,
+[data-bs-theme="light"] .iq-navbar.navs-transparent {
+  background: rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--bs-body-color) !important;
+}
+[data-bs-theme="light"] .iq-navbar.nav-glass .nav-link,
+[data-bs-theme="light"] .iq-navbar.nav-glass .caption-title,
+[data-bs-theme="light"] .iq-navbar.navs-transparent .nav-link,
+[data-bs-theme="light"] .iq-navbar.navs-transparent .caption-title {
+  color: var(--bs-body-color) !important;
+}
+[data-bs-theme="light"] .iq-navbar.nav-glass .caption-sub-title,
+[data-bs-theme="light"] .iq-navbar.navs-transparent .caption-sub-title {
+  color: var(--bs-secondary-color) !important;
+}
+[data-bs-theme="dark"] .iq-navbar.nav-glass,
+[data-bs-theme="dark"] .iq-navbar.navs-transparent {
+  background: rgba(24, 24, 29, 0.78) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+  color: #f8fafc !important;
+}
+.iq-navbar.navs-transparent {
+  background: transparent !important;
+}
+.footer.glass-footer {
+  background: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+[data-bs-theme="dark"] .footer.glass-footer {
+  background: rgba(24, 24, 29, 0.78) !important;
 }

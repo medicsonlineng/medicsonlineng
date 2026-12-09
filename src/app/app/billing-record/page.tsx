@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import Swal from "sweetalert2";
 import { UserCell } from "@/components/backend/UserCell";
 import { useApp } from "@/components/providers/AppProvider";
+import { SortableTh } from "@/components/backend/SortableTh";
+import type { SortDirection } from "@/lib/table-sort";
 
 type OptionItem = { id: number; label: string };
 
@@ -61,6 +63,8 @@ export default function BillingRecordsPage() {
   const [serviceFilter, setServiceFilter] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [sortBy, setSortBy] = useState("");
+  const [sortDir, setSortDir] = useState<SortDirection>("");
 
   // Select options for filter & edit/create drawer
   const [clinics, setClinics] = useState<OptionItem[]>([]);
@@ -103,13 +107,17 @@ export default function BillingRecordsPage() {
       if (serviceFilter) qs.set("service_id", serviceFilter);
       if (dateFrom) qs.set("date_from", dateFrom);
       if (dateTo) qs.set("date_to", dateTo);
+      if (sortBy && sortDir) {
+        qs.set("sortBy", sortBy);
+        qs.set("sortDir", sortDir);
+      }
 
       const res = await fetch(`/api/backend/crud/billing-records?${qs.toString()}`, { credentials: "include" });
       const d = await res.json();
       if (d.status) {
         setRows(d.data || []);
-        setTotal(d.total || 0);
-        setPages(d.pages || 1);
+        setTotal(d.pagination?.total ?? d.total ?? 0);
+        setPages(Math.max(1, d.pagination?.pages ?? d.pages ?? 1));
       } else {
         toast.error(d.message || "Failed to load billing records.");
       }
@@ -118,7 +126,20 @@ export default function BillingRecordsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, statusFilter, clinicFilter, doctorFilter, patientFilter, serviceFilter, dateFrom, dateTo]);
+  }, [page, search, statusFilter, clinicFilter, doctorFilter, patientFilter, serviceFilter, dateFrom, dateTo, sortBy, sortDir]);
+
+  const handleSort = (key: string) => {
+    setPage(1);
+    if (sortBy !== key) {
+      setSortBy(key);
+      setSortDir("asc");
+    } else if (sortDir === "asc") {
+      setSortDir("desc");
+    } else {
+      setSortBy("");
+      setSortDir("");
+    }
+  };
 
   useEffect(() => {
     loadData();
@@ -758,14 +779,14 @@ export default function BillingRecordsPage() {
                     onChange={(e) => setSelectedIds(e.target.checked ? rows.map((r) => Number(r.id)) : [])}
                   />
                 </th>
-                <th>Encounter #</th>
-                <th>Patient Name</th>
-                <th>Clinic Name</th>
-                <th>Doctor Name</th>
-                <th>Service</th>
-                <th>Total Amount</th>
-                <th>Date</th>
-                <th>Payment Status</th>
+                <SortableTh sortKey="encounter_id" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Encounter #" />
+                <SortableTh sortKey="patient_name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Patient Name" />
+                <SortableTh sortKey="clinic_name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Clinic Name" />
+                <SortableTh sortKey="doctor_name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Doctor Name" />
+                <SortableTh sortKey="service_name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Service" />
+                <SortableTh sortKey="final_total_amount" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Total Amount" />
+                <SortableTh sortKey="date" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Date" />
+                <SortableTh sortKey="payment_status" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Payment Status" />
                 <th className="text-end">Action</th>
               </tr>
             </thead>

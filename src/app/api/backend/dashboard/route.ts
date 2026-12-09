@@ -261,7 +261,7 @@ export async function GET(request: NextRequest) {
     Clinic.find(clinicFilter).select("id name file_url").lean<Array<Record<string, unknown>>>(),
     apptIds.length
       ? AppointmentTransaction.find({ appointment_id: { $in: apptIds } })
-          .select("appointment_id payment_status total_amount")
+          .select("appointment_id payment_status advance_payment_status transaction_type total_amount")
           .lean<Array<Record<string, unknown>>>()
       : Promise.resolve([]),
     apptIds.length
@@ -434,9 +434,11 @@ export async function GET(request: NextRequest) {
     else adultCount++;
   }
 
-  // Hydrate upcoming & recent appointments
-  const docIds = Array.from(new Set(appointments.slice(0, 12).map((a) => Number(a.doctor_id)).filter(Boolean)));
-  const svcIds = Array.from(new Set(appointments.slice(0, 12).map((a) => Number(a.service_id)).filter(Boolean)));
+  // Hydrate upcoming & recent appointments (and full calendar events for Doctor/Receptionist)
+  const needsCalendar = effectiveRole === "doctor" || effectiveRole === "receptionist";
+  const calSlice = needsCalendar ? appointments.slice(0, 200) : appointments.slice(0, 12);
+  const docIds = Array.from(new Set(calSlice.map((a) => Number(a.doctor_id)).filter(Boolean)));
+  const svcIds = Array.from(new Set(calSlice.map((a) => Number(a.service_id)).filter(Boolean)));
   const vendorIds = recentVendors.map((v) => Number(v.id)).filter(Boolean);
 
   const [docs, svcs, vendorMedia] = await Promise.all([
@@ -558,6 +560,8 @@ export async function GET(request: NextRequest) {
     };
   };
 
+  const availableMedicines = Math.max(0, medicinesList.length - expiredMedicines - lowStockMedicines);
+
   return NextResponse.json({
     status: true,
     role: effectiveRole,
@@ -573,6 +577,7 @@ export async function GET(request: NextRequest) {
       total_receptionists: totalReceptionists,
       total_pharma: totalPharma,
       total_medicines: medicinesList.length,
+      available_medicines: availableMedicines,
       expired_medicines: expiredMedicines,
       expiring_soon_medicines: expiringSoonMedicines,
       low_stock_medicines: lowStockMedicines,
@@ -595,7 +600,13 @@ export async function GET(request: NextRequest) {
       .filter((a) => !["checkout", "cancelled"].includes(String(a.status)))
       .slice(0, 6)
       .map(hydrateAppt),
-    payment_history: appointments.slice(0, 6).map(hydrateAppt),
+    payment_history: appointments.slice(0, 10).map(hydrateAppt),
+    calendar_events: needsCalendar
+      ? calSlice.map((a) => ({
+          ...hydrateAppt(a),
+          start_date_time: a.start_date_time ? String(a.start_date_time) : String(a.appointment_date || ""),
+        }))
+      : [],
     top_clinics: topClinics,
     recent_vendors: recentVendors.map((v) => ({
       id: v.id,

@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
+import { SortableTh, useClientTableSort } from "@/components/backend/SortableTh";
 
-interface NotifRow {
+interface NotifRow extends Record<string, unknown> {
   id: string;
   subject: string;
   type_label: string;
@@ -26,6 +27,7 @@ export default function BackendNotificationsPage() {
   const { refreshAuth } = useApp();
   const [rows, setRows] = useState<NotifRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const { sortedRows, sortBy, sortDir, handleSort } = useClientTableSort(rows);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -111,16 +113,16 @@ export default function BackendNotificationsPage() {
               <table className="table table-hover align-middle mb-0 notification-table">
                 <thead className="table-light">
                   <tr>
-                    <th>ID</th>
-                    <th>Type</th>
-                    <th>Text</th>
-                    <th>Patient / User</th>
-                    <th>Updated At</th>
+                    <SortableTh sortKey="target_id" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="ID" />
+                    <SortableTh sortKey="group" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Type" />
+                    <SortableTh sortKey="subject" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Text" />
+                    <SortableTh sortKey="user_name" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Patient / User" />
+                    <SortableTh sortKey="created_at" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} label="Updated At" />
                     <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((n) => {
+                  {sortedRows.map((n) => {
                     const isUnread = !n.read_at;
                     return (
                       <tr key={n.id} className={isUnread ? "table-info" : "kivi-notif-read"}>

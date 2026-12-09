@@ -9,6 +9,43 @@ export default function ServicesAdminPage() {
       resource="services"
       title="Clinic Services"
       subtitle="Manage medical services, charges, telemed flag, inclusive tax, discounts, and advance payments."
+      quickFilterSelects={[
+        {
+          name: "type",
+          label: "All Service Types",
+          options: [
+            { value: "in_clinic", label: "In-Clinic" },
+            { value: "online", label: "Online (Telemed)" },
+          ],
+        },
+      ]}
+      advanceFilters={[
+        { name: "category_id", label: "Category", type: "select", optionsResource: "parent-categories", optionLabelKey: "name" },
+        { name: "subcategory_id", label: "Sub Category", type: "select", optionsResource: "categories", optionLabelKey: "name", dependsOn: "category_id", filterKey: "parent_id" },
+        { name: "clinic_id", label: "Clinic", type: "select", optionsResource: "clinics" },
+        { name: "doctor_id", label: "Doctor", type: "select", optionsResource: "doctors" },
+        { name: "vendor_id", label: "Clinic Admin", type: "select", optionsResource: "multivendors" },
+        {
+          name: "price_range",
+          label: "Price Range",
+          type: "select",
+          options: [
+            { value: "0-5000", label: "0 - 5,000" },
+            { value: "5000-20000", label: "5,000 - 20,000" },
+            { value: "20000-50000", label: "20,000 - 50,000" },
+            { value: "50000+", label: "50,000+" },
+          ],
+        },
+        {
+          name: "is_video_consultancy",
+          label: "Video Consultancy",
+          type: "select",
+          options: [
+            { value: "1", label: "Telemed Enabled" },
+            { value: "0", label: "In-Clinic Only" },
+          ],
+        },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         {

@@ -754,7 +754,7 @@ export const getHomeLandingData = cache(async () => {
       getEnrichedServices({ limit: 120 }),
       getEnrichedClinics({ limit: 80 }),
       getEnrichedDoctors({ limit: 12 }),
-      Slider.find({ status: 1, deleted_at: null }).select("id name type link").sort({ id: 1 }).lean<Array<Record<string, unknown>>>(),
+      Slider.find({ status: 1, deleted_at: null }).select("id name type link link_id").sort({ id: 1 }).lean<Array<Record<string, unknown>>>(),
       Faq.find({ status: 1, deleted_at: null }).select("id question answer").sort({ id: 1 }).limit(6).lean<Array<Record<string, unknown>>>(),
       Blog.find({ status: 1, deleted_at: null }).select("id title description tags total_views author_id image created_at").sort({ id: -1 }).limit(6).lean<Array<Record<string, unknown>>>(),
       DoctorRating.find({}).select("id title review_msg rating user_id doctor_id created_at").sort({ rating: -1, id: -1 }).limit(6).lean<Array<Record<string, unknown>>>(),
@@ -782,13 +782,25 @@ export const getHomeLandingData = cache(async () => {
     rUserIds.length ? getMediaMap("User", rUserIds) : Promise.resolve(new Map<number, string>()),
   ]);
 
-  const sliders = slidersRaw.map((s) => ({
-    id: Number(s.id),
-    name: String(s.name || ""),
-    type: String(s.type || ""),
-    link: String(s.link || ""),
-    image: sliderMedia.get(Number(s.id)) || "/img/frontend/service-detail-img.jpeg",
-  }));
+  const sliders = slidersRaw.map((s) => {
+    const rawType = String(s.type || "");
+    const rawLinkId = s.link_id != null ? Number(s.link_id) : null;
+    const explicitLink = String(s.link || "").trim();
+    let resolvedLink = explicitLink;
+    if (!resolvedLink && rawLinkId) {
+      if (rawType === "category") resolvedLink = `/services?category=${rawLinkId}`;
+      else if (rawType === "service") resolvedLink = `/service-details/${rawLinkId}`;
+      else if (rawType === "clinic") resolvedLink = `/clinic-details/${rawLinkId}`;
+    }
+    return {
+      id: Number(s.id),
+      name: String(s.name || ""),
+      type: rawType,
+      link_id: rawLinkId,
+      link: resolvedLink,
+      image: sliderMedia.get(Number(s.id)) || "/img/frontend/service-detail-img.jpeg",
+    };
+  });
 
   const authorMap = new Map(blogAuthors.map((a) => [Number(a.id), `${a.first_name || ""} ${a.last_name || ""}`.trim()]));
 

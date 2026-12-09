@@ -16,6 +16,7 @@ import { provisionTelemedLink } from "@/lib/telemed";
 import { dispatchNotification, logActivity } from "@/lib/notifications";
 import { getMediaMap } from "@/lib/media";
 import { getPrimaryCurrency } from "@/lib/settings";
+import { sortRecords, type SortDirection } from "@/lib/table-sort";
 import {
   Appointment,
   AppointmentTransaction,
@@ -181,13 +182,35 @@ export async function GET(request: NextRequest) {
   const paymentStatus = sp.get("payment_status") || "";
   const clinicId = Number(sp.get("clinic_id") || 0);
   const doctorId = Number(sp.get("doctor_id") || 0);
+  const userIdFilter = Number(sp.get("user_id") || 0);
+  const serviceIdFilter = Number(sp.get("service_id") || 0);
+  const consultationType = (sp.get("consultation_type") || "").trim();
   const dateFrom = sp.get("date_from") || "";
   const dateTo = sp.get("date_to") || "";
+  const sortBy = (sp.get("sortBy") || "").trim();
+  const sortDir = (sp.get("sortDir") || "") as SortDirection;
 
   const query: Record<string, unknown> = { deleted_at: null };
   if (status) query.status = status;
   if (clinicId) query.clinic_id = clinicId;
   if (doctorId) query.doctor_id = doctorId;
+  if (userIdFilter) query.user_id = userIdFilter;
+  if (serviceIdFilter) query.service_id = serviceIdFilter;
+  if (consultationType === "online" || consultationType === "video") {
+    const teleSvcIds = (
+      await ClinicsService.find({ is_video_consultancy: 1, deleted_at: null })
+        .select({ id: 1 })
+        .lean<Array<{ id: number }>>()
+    ).map((s) => Number(s.id));
+    query.service_id = serviceIdFilter ? serviceIdFilter : { $in: teleSvcIds.length ? teleSvcIds : [-1] };
+  } else if (consultationType === "in_clinic") {
+    const inclSvcIds = (
+      await ClinicsService.find({ is_video_consultancy: { $ne: 1 }, deleted_at: null })
+        .select({ id: 1 })
+        .lean<Array<{ id: number }>>()
+    ).map((s) => Number(s.id));
+    query.service_id = serviceIdFilter ? serviceIdFilter : { $in: inclSvcIds.length ? inclSvcIds : [-1] };
+  }
   if (dateFrom || dateTo) {
     const rng: Record<string, string> = {};
     if (dateFrom) rng.$gte = dateFrom;
@@ -219,13 +242,20 @@ export async function GET(request: NextRequest) {
   if (andFilters.length === 1) Object.assign(query, andFilters[0]);
   else if (andFilters.length > 1) query.$and = andFilters;
 
-  const [total, appts] = await Promise.all([
+  const isComputedSort = Boolean(sortBy && !["id", "appointment_date", "total_amount", "status"].includes(sortBy));
+  const nativeSortField =
+    sortBy && sortDir && !isComputedSort ? { [sortBy]: sortDir === "asc" ? 1 : -1, id: -1 } : { id: -1 };
+  const [totalRaw, appts] = await Promise.all([
     Appointment.countDocuments(query),
-    Appointment.find(query)
-      .sort({ id: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .lean<Array<Record<string, unknown>>>(),
+    isComputedSort
+      ? Appointment.find(query).sort({ id: -1 }).limit(1500).lean<Array<Record<string, unknown>>>()
+      : paymentStatus !== ""
+      ? Appointment.find(query).sort(nativeSortField as Record<string, 1 | -1>).limit(1500).lean<Array<Record<string, unknown>>>()
+      : Appointment.find(query)
+          .sort(nativeSortField as Record<string, 1 | -1>)
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .lean<Array<Record<string, unknown>>>(),
   ]);
 
   const apptIds = appts.map((a) => Number(a.id));
@@ -291,12 +321,20 @@ export async function GET(request: NextRequest) {
   if (paymentStatus !== "") {
     enriched = enriched.filter((r) => String(r.payment_status) === paymentStatus);
   }
+  if (isComputedSort && sortBy && sortDir) {
+    enriched = sortRecords(enriched, sortBy, sortDir);
+  }
+  const finalTotal = paymentStatus !== "" ? enriched.length : isComputedSort ? enriched.length : totalRaw;
+  const pagedData =
+    isComputedSort || paymentStatus !== ""
+      ? enriched.slice((page - 1) * limit, page * limit)
+      : enriched;
 
   return NextResponse.json({
     status: true,
     currency,
-    data: enriched,
-    pagination: { total, page, limit, pages: Math.max(1, Math.ceil(total / limit)) },
+    data: pagedData,
+    pagination: { total: finalTotal, page, limit, pages: Math.max(1, Math.ceil(finalTotal / limit)) },
   });
 }
 

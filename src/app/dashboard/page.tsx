@@ -8,7 +8,7 @@ export default async function DashboardRedirectPage() {
   }
   const isPatient = user.roles.includes("user") && user.roles.length === 1;
   if (isPatient) {
-    redirect("/appointment-list");
+    redirect("/patient-dashboard");
   }
   redirect(getRoleDashboardPath(user.roles, user.user_type));
 }

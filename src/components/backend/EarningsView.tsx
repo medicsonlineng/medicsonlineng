@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import Swal from "sweetalert2";
 import { UserCell } from "@/components/backend/UserCell";
+import { SortableTh, useClientTableSort } from "@/components/backend/SortableTh";
 
 interface CommissionDef {
   id: number;
@@ -98,6 +99,24 @@ export function EarningsView({
   const [currency, setCurrency] = useState("₦");
   const [canPayout, setCanPayout] = useState(true);
   const [canRequestPayout, setCanRequestPayout] = useState(false);
+  const {
+    sortedRows: sortedEarnings,
+    sortBy: earnSortBy,
+    sortDir: earnSortDir,
+    handleSort: handleEarnSort,
+  } = useClientTableSort(rows);
+  const {
+    sortedRows: sortedRequests,
+    sortBy: reqSortBy,
+    sortDir: reqSortDir,
+    handleSort: handleReqSort,
+  } = useClientTableSort(requests);
+  const {
+    sortedRows: sortedHistory,
+    sortBy: histSortBy,
+    sortDir: histSortDir,
+    handleSort: handleHistSort,
+  } = useClientTableSort(history);
   const [myBank, setMyBank] = useState<BankDetails>({
     payout_method: "bank_transfer",
     bank_name: "",
@@ -800,17 +819,17 @@ export function EarningsView({
           <table className="table table-hover align-middle mb-0">
             <thead className="table-light">
               <tr>
-                <th>{roleType === "doctor" ? "Doctor" : roleType === "vendor" ? "Clinic Admin" : "Pharmacist"}</th>
-                <th>{countLabel}</th>
-                <th>{revenueLabel}</th>
-                <th>{roleType === "vendor" ? "Staff Commission" : "Commission Earned"}</th>
+                <SortableTh sortKey="full_name" sortBy={earnSortBy} sortDir={earnSortDir} onSort={handleEarnSort} label={roleType === "doctor" ? "Doctor" : roleType === "vendor" ? "Clinic Admin" : "Pharmacist"} />
+                <SortableTh sortKey="total_appointments" sortBy={earnSortBy} sortDir={earnSortDir} onSort={handleEarnSort} label={countLabel} />
+                <SortableTh sortKey="total_service_amount" sortBy={earnSortBy} sortDir={earnSortDir} onSort={handleEarnSort} label={revenueLabel} />
+                <SortableTh sortKey={roleType === "vendor" ? "doctor_commission" : "total_commission"} sortBy={earnSortBy} sortDir={earnSortDir} onSort={handleEarnSort} label={roleType === "vendor" ? "Staff Commission" : "Commission Earned"} />
                 {roleType === "doctor" && <th>Payer &amp; Rule</th>}
-                <th>Admin Earning</th>
-                {roleType === "vendor" && <th>Bed Charges</th>}
-                {roleType === "vendor" && <th>Clinic Admin Share</th>}
+                <SortableTh sortKey="admin_earnings" sortBy={earnSortBy} sortDir={earnSortDir} onSort={handleEarnSort} label="Admin Earning" />
+                {roleType === "vendor" && <SortableTh sortKey="bed_charges" sortBy={earnSortBy} sortDir={earnSortDir} onSort={handleEarnSort} label="Bed Charges" />}
+                {roleType === "vendor" && <SortableTh sortKey="total_commission" sortBy={earnSortBy} sortDir={earnSortDir} onSort={handleEarnSort} label="Clinic Admin Share" />}
                 <th>Payout Account</th>
-                <th>Paid Out</th>
-                <th>Total Pay (Unpaid)</th>
+                <SortableTh sortKey="paid_amount" sortBy={earnSortBy} sortDir={earnSortDir} onSort={handleEarnSort} label="Paid Out" />
+                <SortableTh sortKey="unpaid_amount" sortBy={earnSortBy} sortDir={earnSortDir} onSort={handleEarnSort} label="Total Pay (Unpaid)" />
                 <th className="text-end">Action</th>
               </tr>
             </thead>
@@ -821,14 +840,14 @@ export function EarningsView({
                     <div className="spinner-border spinner-border-sm text-primary" />
                   </td>
                 </tr>
-              ) : rows.length === 0 ? (
+              ) : sortedEarnings.length === 0 ? (
                 <tr>
                   <td colSpan={12} className="text-center py-5 text-muted">
                     No earnings records found.
                   </td>
                 </tr>
               ) : (
-                rows.map((r) => (
+                sortedEarnings.map((r) => (
                   <tr key={r.employee_id}>
                     <td>
                       <UserCell
@@ -943,25 +962,25 @@ export function EarningsView({
           <table className="table table-sm table-hover align-middle mb-0">
             <thead className="table-light">
               <tr>
-                <th>#</th>
-                <th>Date</th>
-                <th>Recipient</th>
+                <SortableTh sortKey="id" sortBy={reqSortBy} sortDir={reqSortDir} onSort={handleReqSort} label="#" />
+                <SortableTh sortKey="created_at" sortBy={reqSortBy} sortDir={reqSortDir} onSort={handleReqSort} label="Date" />
+                <SortableTh sortKey="full_name" sortBy={reqSortBy} sortDir={reqSortDir} onSort={handleReqSort} label="Recipient" />
                 <th>Bank &amp; Account Details</th>
                 <th>Notes</th>
-                <th>Status</th>
-                <th className="text-end">Requested</th>
+                <SortableTh sortKey="status" sortBy={reqSortBy} sortDir={reqSortDir} onSort={handleReqSort} label="Status" />
+                <SortableTh sortKey="requested_amount" sortBy={reqSortBy} sortDir={reqSortDir} onSort={handleReqSort} className="text-end" label="Requested" />
                 {canPayout && <th className="text-end">Actions</th>}
               </tr>
             </thead>
             <tbody>
-              {requests.length === 0 ? (
+              {sortedRequests.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="text-center py-4 text-muted small">
                     No payout requests submitted yet.
                   </td>
                 </tr>
               ) : (
-                requests.map((rq) => (
+                sortedRequests.map((rq) => (
                   <tr key={rq.id}>
                     <td className="fw-semibold text-primary">#{rq.id}</td>
                     <td className="text-nowrap">{rq.created_at || "-"}</td>
@@ -1038,23 +1057,23 @@ export function EarningsView({
           <table className="table table-sm table-hover align-middle mb-0">
             <thead className="table-light">
               <tr>
-                <th>#</th>
-                <th>Date</th>
-                <th>Recipient</th>
+                <SortableTh sortKey="id" sortBy={histSortBy} sortDir={histSortDir} onSort={handleHistSort} label="#" />
+                <SortableTh sortKey="payment_date" sortBy={histSortBy} sortDir={histSortDir} onSort={handleHistSort} label="Date" />
+                <SortableTh sortKey="full_name" sortBy={histSortBy} sortDir={histSortDir} onSort={handleHistSort} label="Recipient" />
                 <th>Description</th>
-                <th>Method</th>
-                <th className="text-end">Amount</th>
+                <SortableTh sortKey="payment_type" sortBy={histSortBy} sortDir={histSortDir} onSort={handleHistSort} label="Method" />
+                <SortableTh sortKey="total_amount" sortBy={histSortBy} sortDir={histSortDir} onSort={handleHistSort} className="text-end" label="Amount" />
               </tr>
             </thead>
             <tbody>
-              {history.length === 0 ? (
+              {sortedHistory.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="text-center py-4 text-muted small">
                     No payouts recorded yet.
                   </td>
                 </tr>
               ) : (
-                history.map((h) => (
+                sortedHistory.map((h) => (
                   <tr key={h.id}>
                     <td className="fw-semibold text-primary">#{h.id}</td>
                     <td>{h.payment_date}</td>

@@ -9,6 +9,50 @@ export default function OrderMedicinePage() {
       resource="order-medicines"
       title="Medicine Purchase Orders"
       subtitle="Order replenishment stock from pharmaceutical suppliers"
+      showStatusFilter={false}
+      quickFilterSelects={[
+        {
+          name: "order_status",
+          label: "All Order Status",
+          options: [
+            { value: "pending", label: "Pending" },
+            { value: "delivered", label: "Delivered" },
+            { value: "cancelled", label: "Cancelled" },
+          ],
+        },
+        {
+          name: "payment_status",
+          label: "All Payment Status",
+          options: [
+            { value: "unpaid", label: "Unpaid" },
+            { value: "paid", label: "Paid" },
+          ],
+        },
+      ]}
+      advanceFilters={[
+        { name: "supplier_id", label: "Supplier", type: "select", optionsResource: "suppliers", optionLabelKey: "first_name" },
+        {
+          name: "order_status",
+          label: "Order Status",
+          type: "select",
+          options: [
+            { value: "pending", label: "Pending" },
+            { value: "delivered", label: "Delivered" },
+            { value: "cancelled", label: "Cancelled" },
+          ],
+        },
+        {
+          name: "payment_status",
+          label: "Payment Status",
+          type: "select",
+          options: [
+            { value: "unpaid", label: "Unpaid" },
+            { value: "paid", label: "Paid" },
+          ],
+        },
+        { name: "date_from", label: "Order Date From", type: "date" },
+        { name: "date_to", label: "Order Date To", type: "date" },
+      ]}
       columns={[
         { key: "id", label: "PO #" },
         { key: "medicine_name", label: "Medicine", render: (r) => <strong>{String(r.medicine_name || `Medicine #${r.medicine_id}`)}</strong> },

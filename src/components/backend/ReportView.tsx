@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
+import { SortableTh, useClientTableSort } from "@/components/backend/SortableTh";
 
 interface SummaryCard {
   label: string;
@@ -35,6 +36,7 @@ export function ReportView({
   const [loading, setLoading] = useState(true);
 
   const isPayoutReport = ["doctor-payout", "vendor-payout", "pharma-payout"].includes(reportType);
+  const { sortedRows, sortBy, sortDir, handleSort } = useClientTableSort(rows);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -153,17 +155,25 @@ export function ReportView({
             <thead className="table-light">
               <tr>
                 {cols.map((c) => (
-                  <th key={c} className="text-capitalize">{c.replace(/_/g, " ")}</th>
+                  <SortableTh
+                    key={c}
+                    sortKey={c}
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    onSort={handleSort}
+                    className="text-capitalize"
+                    label={c.replace(/_/g, " ")}
+                  />
                 ))}
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr><td colSpan={Math.max(1, cols.length)} className="text-center py-4"><div className="spinner-border spinner-border-sm text-primary" /></td></tr>
-              ) : rows.length === 0 ? (
+              ) : sortedRows.length === 0 ? (
                 <tr><td colSpan={Math.max(1, cols.length)} className="text-center py-5 text-muted">No report entries found.</td></tr>
               ) : (
-                rows.map((r, idx) => (
+                sortedRows.map((r, idx) => (
                   <tr key={idx}>
                     {cols.map((c) => {
                       const val = r[c];

@@ -6,6 +6,7 @@ import { LOCALE_COOKIE_NAME } from "@/lib/auth";
 import { normalizeLocale, isRtlLocale } from "@/lib/i18n";
 import { BRAND_NAME } from "@/lib/settings";
 import { getInitialAppBootstrap } from "@/lib/bootstrap";
+import { buildThemeCssText } from "@/lib/theme-customization";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -36,15 +37,24 @@ export default async function RootLayout({
   const [cookieStore, initialBootstrap] = await Promise.all([cookies(), getInitialAppBootstrap()]);
   const locale = normalizeLocale(cookieStore.get(LOCALE_COOKIE_NAME)?.value);
   const dir = isRtlLocale(locale) ? "rtl" : "ltr";
+  const customThemeCss = buildThemeCssText(initialBootstrap.customization);
+  const themeColorAttr = initialBootstrap.customization.theme_color || "default";
 
   return (
-    <html lang={locale} dir={dir} data-bs-theme="light" suppressHydrationWarning>
+    <html
+      lang={locale}
+      dir={dir}
+      data-bs-theme="light"
+      data-bs-theme-color={themeColorAttr}
+      suppressHydrationWarning
+    >
       <head>
         <script
           dangerouslySetInnerHTML={{
             __html: `(function(){try{var t=localStorage.getItem("data-bs-theme");if(t==="dark"||t==="light"){document.documentElement.setAttribute("data-bs-theme",t);document.documentElement.classList.toggle("dark",t==="dark");}}catch(e){}})();`,
           }}
         />
+        <style id="kivi-theme-customization" dangerouslySetInnerHTML={{ __html: customThemeCss }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link

@@ -41,6 +41,38 @@ export default function DoctorsAdminPage() {
       resource="doctors"
       title="Doctors"
       subtitle="Manage medical practitioners, clinic assignments, verification, and passwords."
+      advanceFilters={[
+        { name: "clinic_id", label: "Assigned Clinic", type: "select", optionsResource: "clinics" },
+        { name: "vendor_id", label: "Clinic Admin", type: "select", optionsResource: "multivendors" },
+        {
+          name: "gender",
+          label: "Gender",
+          type: "select",
+          options: [
+            { value: "male", label: "Male" },
+            { value: "female", label: "Female" },
+            { value: "other", label: "Other" },
+          ],
+        },
+        {
+          name: "email_verified",
+          label: "Verification Status",
+          type: "select",
+          options: [
+            { value: "1", label: "Verified" },
+            { value: "0", label: "Pending Verification" },
+          ],
+        },
+        {
+          name: "is_banned",
+          label: "Blocked",
+          type: "select",
+          options: [
+            { value: "1", label: "Yes (Blocked)" },
+            { value: "0", label: "No (Allowed)" },
+          ],
+        },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         {

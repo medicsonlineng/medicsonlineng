@@ -12,6 +12,19 @@ export default function BedMasterPage() {
       resource="bed-master"
       title="All Beds (Bed Master)"
       subtitle="Manage clinic beds, daily rates, capacities & maintenance toggles"
+      advanceFilters={[
+        { name: "clinic_id", label: "Clinic", type: "select", optionsResource: "clinics" },
+        { name: "bed_type_id", label: "Bed Type", type: "select", optionsResource: "bed-types", optionLabelKey: "type" },
+        {
+          name: "is_under_maintenance",
+          label: "Maintenance Status",
+          type: "select",
+          options: [
+            { value: "0", label: "Operational" },
+            { value: "1", label: "Under Maintenance" },
+          ],
+        },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         { key: "bed", label: "Bed Name / Code", render: (r) => <strong>{String(r.bed)}</strong> },

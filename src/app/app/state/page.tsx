@@ -9,6 +9,9 @@ export default function StatePage() {
       resource="states"
       title="States / Provinces"
       subtitle="World states & administrative divisions (4,091 seeded records)"
+      advanceFilters={[
+        { name: "country_id", label: "Country", type: "select", optionsResource: "countries", optionLabelKey: "name" },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         { key: "name", label: "State Name" },

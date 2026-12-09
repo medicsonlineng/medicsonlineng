@@ -7,12 +7,25 @@ import Swal from "sweetalert2";
 import { useApp } from "@/components/providers/AppProvider";
 import { RESOURCE_PERMISSIONS } from "@/lib/rbac-shared";
 import { LocationPickerMap } from "@/components/common/LocationPickerMap";
+import { SortableTh } from "@/components/backend/SortableTh";
+import type { SortDirection } from "@/lib/table-sort";
 
 export interface CrudColumn {
   key: string;
   label: string;
   type?: "text" | "status" | "badge" | "currency" | "date" | "boolean";
-  render?: (row: Record<string, unknown>) => React.ReactNode;
+  sortable?: boolean;
+  sortKey?: string;
+  render?: (
+    row: Record<string, unknown>,
+    helpers?: {
+      isExpanded: boolean;
+      toggleExpand: () => void;
+      openEdit: (r: Record<string, unknown>) => void;
+      openCreateWithPreset: (preset: Record<string, unknown>) => void;
+      reload: () => void;
+    }
+  ) => React.ReactNode;
 }
 
 export interface CrudRadioCardOption {
@@ -38,6 +51,10 @@ export interface CrudField {
   options?: Array<{ value: string | number; label: string; raw?: Record<string, unknown> }>;
   radioCards?: CrudRadioCardOption[];
   optionsResource?: string; // Dynamic fetch from /api/backend/select-options
+  dynamicOptionsResource?: (formState: Record<string, unknown>) => string;
+  extraOptionsResources?: string[];
+  filterSelfId?: boolean;
+  filePreviewStyle?: "default" | "circle" | "banner";
   optionLabelKey?: string;
   optionValueKey?: string;
   dependsOn?: string; // Field name in formState that filters options
@@ -66,12 +83,31 @@ export interface CrudField {
   ) => Record<string, unknown>;
 }
 
+export interface CrudAdvanceFilterField {
+  name: string;
+  label: string;
+  type?: "select" | "text" | "date" | "number";
+  options?: Array<{ value: string | number; label: string; raw?: Record<string, unknown> }>;
+  optionsResource?: string;
+  optionLabelKey?: string;
+  dependsOn?: string;
+  filterKey?: string;
+  placeholder?: string;
+}
+
 export interface ExtraRowAction {
   label: string;
   icon: string;
   className?: string;
   href?: (row: Record<string, unknown>) => string;
-  onClick?: (row: Record<string, unknown>, reload: () => void) => void;
+  onClick?: (
+    row: Record<string, unknown>,
+    reload: () => void,
+    helpers?: {
+      openCreateWithPreset: (preset: Record<string, unknown>) => void;
+      openEdit: (r: Record<string, unknown>) => void;
+    }
+  ) => void;
 }
 
 function formatOptionLabel(item: Record<string, unknown>, field: CrudField): string {
@@ -130,7 +166,12 @@ export function KiviCrudModule({
   canEdit = true,
   canDelete = true,
   canExport = true,
+  showStatusFilter = true,
   extraActions = [],
+  advanceFilters = [],
+  quickFilterSelects = [],
+  expandRowRender,
+  defaultSort,
   headerExtra,
   drawerWidth = 540,
 }: {
@@ -143,7 +184,23 @@ export function KiviCrudModule({
   canEdit?: boolean;
   canDelete?: boolean;
   canExport?: boolean;
+  showStatusFilter?: boolean;
   extraActions?: ExtraRowAction[];
+  advanceFilters?: CrudAdvanceFilterField[];
+  quickFilterSelects?: Array<{
+    name: string;
+    label: string;
+    options: Array<{ value: string; label: string }>;
+  }>;
+  expandRowRender?: (
+    row: Record<string, unknown>,
+    helpers: {
+      openEdit: (r: Record<string, unknown>) => void;
+      openCreateWithPreset: (preset: Record<string, unknown>) => void;
+      reload: () => void;
+    }
+  ) => React.ReactNode;
+  defaultSort?: { key: string; dir: "asc" | "desc" };
   headerExtra?: React.ReactNode;
   drawerWidth?: number;
 }) {
@@ -157,9 +214,17 @@ export function KiviCrudModule({
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(15);
   const [pages, setPages] = useState(1);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [quickFilters, setQuickFilters] = useState<Record<string, string>>({});
+  const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
+  const [draftFilters, setDraftFilters] = useState<Record<string, string>>({});
+  const [appliedFilters, setAppliedFilters] = useState<Record<string, string>>({});
+  const [sortBy, setSortBy] = useState(defaultSort?.key || "");
+  const [sortDir, setSortDir] = useState<SortDirection>(defaultSort?.dir || "");
+  const [expandedRowIds, setExpandedRowIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [bulkAction, setBulkAction] = useState("");
@@ -171,6 +236,7 @@ export function KiviCrudModule({
   const [formState, setFormState] = useState<Record<string, unknown>>({});
   const [saving, setSaving] = useState(false);
   const [dynamicOptions, setDynamicOptions] = useState<CrudDynamicOptionsMap>({});
+  const [resourceOptionsByRes, setResourceOptionsByRes] = useState<CrudDynamicOptionsMap>({});
   const [loadingFields, setLoadingFields] = useState<Record<string, boolean>>({});
   const fetchedKeysRef = useRef<Set<string>>(new Set());
 
@@ -178,12 +244,34 @@ export function KiviCrudModule({
     setMounted(true);
   }, []);
 
+  const buildFilterQueryParams = useCallback(
+    (includePaging = true) => {
+      const qs = new URLSearchParams();
+      if (includePaging) {
+        qs.set("page", String(page));
+        qs.set("limit", String(perPage));
+      }
+      if (search.trim()) qs.set("search", search.trim());
+      if (statusFilter !== "") qs.set("status", statusFilter);
+      if (sortBy && sortDir) {
+        qs.set("sortBy", sortBy);
+        qs.set("sortDir", sortDir);
+      }
+      for (const [k, v] of Object.entries(quickFilters)) {
+        if (v !== "" && v !== undefined) qs.set(k, v);
+      }
+      for (const [k, v] of Object.entries(appliedFilters)) {
+        if (v !== "" && v !== undefined) qs.set(k, v);
+      }
+      return qs;
+    },
+    [page, perPage, search, statusFilter, sortBy, sortDir, quickFilters, appliedFilters]
+  );
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ page: String(page), limit: "15" });
-      if (search.trim()) qs.set("search", search.trim());
-      if (statusFilter !== "") qs.set("status", statusFilter);
+      const qs = buildFilterQueryParams(true);
       const res = await fetch(`/api/backend/crud/${resource}?${qs.toString()}`, {
         credentials: "include",
         cache: "no-store",
@@ -201,31 +289,62 @@ export function KiviCrudModule({
     } finally {
       setLoading(false);
     }
-  }, [resource, page, search, statusFilter, title]);
+  }, [resource, title, buildFilterQueryParams]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  // Stable field resource signature so drawer opens load all selects reliably without loops
-  const dynamicFieldSpecs = fields
-    .filter((f) => Boolean(f.optionsResource))
-    .map((f) => `${f.name}:${f.optionsResource}`)
-    .join("|");
+  // Stable field & filter resource signature so drawer opens load all selects reliably without loops
+  const dynamicFieldSpecs = [
+    ...fields.map((f) => `${f.name}:${f.optionsResource || ""}:${(f.extraOptionsResources || []).join("+")}`),
+    ...advanceFilters.map((af) => `af_${af.name}:${af.optionsResource || ""}`),
+  ].join("|");
 
   const loadDynamicSelects = useCallback(async () => {
-    const needed = fields.filter((f) => f.optionsResource);
-    const pending = needed.filter((f) => {
-      const cacheKey = `${f.name}:${f.optionsResource}`;
-      return f.optionsResource && !fetchedKeysRef.current.has(cacheKey);
-    });
+    const fieldSpecs: Array<{
+      storeKey: string;
+      resName: string;
+      fieldObj: CrudField;
+      isFilter?: boolean;
+    }> = [];
+
+    for (const f of fields) {
+      if (f.optionsResource) {
+        fieldSpecs.push({ storeKey: f.name, resName: f.optionsResource, fieldObj: f });
+      }
+      for (const extraRes of f.extraOptionsResources || []) {
+        fieldSpecs.push({
+          storeKey: `${f.name}__${extraRes}`,
+          resName: extraRes,
+          fieldObj: { ...f, optionsResource: extraRes },
+        });
+      }
+    }
+    for (const af of advanceFilters) {
+      if (af.optionsResource) {
+        fieldSpecs.push({
+          storeKey: `af_${af.name}`,
+          resName: af.optionsResource,
+          fieldObj: {
+            name: af.name,
+            label: af.label,
+            optionsResource: af.optionsResource,
+            optionLabelKey: af.optionLabelKey,
+          },
+          isFilter: true,
+        });
+      }
+    }
+
+    const pending = fieldSpecs.filter((s) => !fetchedKeysRef.current.has(`${s.storeKey}:${s.resName}`));
     if (pending.length === 0) return;
 
-    const resourceNames = Array.from(new Set(pending.map((f) => f.optionsResource!)));
+    const resourceNames = Array.from(new Set(pending.map((s) => s.resName)));
     const loadingPatch: Record<string, boolean> = {};
-    for (const f of pending) {
-      fetchedKeysRef.current.add(`${f.name}:${f.optionsResource}`);
-      loadingPatch[f.name] = true;
+    for (const s of pending) {
+      fetchedKeysRef.current.add(`${s.storeKey}:${s.resName}`);
+      loadingPatch[s.storeKey] = true;
     }
     setLoadingFields((prev) => ({ ...prev, ...loadingPatch }));
 
@@ -236,52 +355,64 @@ export function KiviCrudModule({
       );
       const json = await res.json();
       if (!json?.status || !json?.data) {
-        for (const f of pending) fetchedKeysRef.current.delete(`${f.name}:${f.optionsResource}`);
+        for (const s of pending) fetchedKeysRef.current.delete(`${s.storeKey}:${s.resName}`);
         return;
       }
-      const nextOpts: Record<string, Array<{ value: string | number; label: string; raw?: Record<string, unknown> }>> = {};
-      for (const f of pending) {
-        const rawList = (json.data[f.optionsResource!] || []) as Array<Record<string, unknown>>;
-        nextOpts[f.name] = rawList.map((item) => ({
-          value: f.optionValueKey && item[f.optionValueKey] !== undefined ? String(item[f.optionValueKey]) : Number(item.id),
-          label: formatOptionLabel(item, f),
+      const nextOpts: CrudDynamicOptionsMap = {};
+      const nextByRes: CrudDynamicOptionsMap = {};
+      for (const s of pending) {
+        const rawList = (json.data[s.resName] || []) as Array<Record<string, unknown>>;
+        const mapped = rawList.map((item) => ({
+          value:
+            s.fieldObj.optionValueKey && item[s.fieldObj.optionValueKey] !== undefined
+              ? String(item[s.fieldObj.optionValueKey])
+              : Number(item.id),
+          label: formatOptionLabel(item, s.fieldObj),
           raw: item,
         }));
+        nextOpts[s.storeKey] = mapped;
+        nextByRes[s.resName] = mapped;
       }
       setDynamicOptions((prev) => ({ ...prev, ...nextOpts }));
+      setResourceOptionsByRes((prev) => ({ ...prev, ...nextByRes }));
     } catch {
-      for (const f of pending) fetchedKeysRef.current.delete(`${f.name}:${f.optionsResource}`);
+      for (const s of pending) fetchedKeysRef.current.delete(`${s.storeKey}:${s.resName}`);
     } finally {
       const donePatch: Record<string, boolean> = {};
-      for (const f of pending) donePatch[f.name] = false;
+      for (const s of pending) donePatch[s.storeKey] = false;
       setLoadingFields((prev) => ({ ...prev, ...donePatch }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dynamicFieldSpecs]);
 
-  // Pre-load dynamic selects on mount so "+ New" & "Edit" drawers populate instantaneously
+  // Pre-load dynamic selects on mount so "+ New", "Edit" & "Advance Filter" populate instantaneously
   useEffect(() => {
     loadDynamicSelects();
   }, [loadDynamicSelects]);
 
   useEffect(() => {
-    if (drawerOpen) loadDynamicSelects();
-  }, [drawerOpen, loadDynamicSelects]);
+    if (drawerOpen || filterDrawerOpen) loadDynamicSelects();
+  }, [drawerOpen, filterDrawerOpen, loadDynamicSelects]);
 
-  const openCreate = () => {
-    setEditingRow(null);
-    const defaults: Record<string, unknown> = {};
-    for (const f of fields) {
-      if (f.type === "custom") continue;
-      defaults[f.name] = f.defaultValue ?? (f.type === "checkbox" ? 1 : f.type === "multiselect" ? [] : "");
-      if (f.type === "location_map") {
-        defaults[f.latField || "latitude"] = "";
-        defaults[f.lngField || "longitude"] = "";
+  const openCreateWithPreset = useCallback(
+    (preset: Record<string, unknown> = {}) => {
+      setEditingRow(null);
+      const defaults: Record<string, unknown> = {};
+      for (const f of fields) {
+        if (f.type === "custom") continue;
+        defaults[f.name] = f.defaultValue ?? (f.type === "checkbox" ? 1 : f.type === "multiselect" ? [] : "");
+        if (f.type === "location_map") {
+          defaults[f.latField || "latitude"] = "";
+          defaults[f.lngField || "longitude"] = "";
+        }
       }
-    }
-    setFormState(defaults);
-    setDrawerOpen(true);
-  };
+      setFormState({ ...defaults, ...preset });
+      setDrawerOpen(true);
+    },
+    [fields]
+  );
+
+  const openCreate = () => openCreateWithPreset({});
 
   const openEdit = (row: Record<string, unknown>) => {
     setEditingRow(row);
@@ -457,7 +588,16 @@ export function KiviCrudModule({
                     if (f.visibleWhen && !f.visibleWhen(formState)) {
                       return null;
                     }
-                    const baseOpts = f.options || dynamicOptions[f.name] || [];
+                    const dynamicResKey = f.dynamicOptionsResource
+                      ? f.dynamicOptionsResource(formState)
+                      : "";
+                    const resolvedOptsBase = dynamicResKey
+                      ? resourceOptionsByRes[dynamicResKey] || dynamicOptions[`${f.name}__${dynamicResKey}`] || []
+                      : f.options || dynamicOptions[f.name] || [];
+                    const baseOpts =
+                      f.filterSelfId && editingRow?.id
+                        ? resolvedOptsBase.filter((o) => String(o.value) !== String(editingRow.id))
+                        : resolvedOptsBase;
                     const depVal = f.dependsOn ? formState[f.dependsOn] : undefined;
                     const opts =
                       f.dependsOn && f.filterKey && depVal !== undefined && depVal !== ""
@@ -465,7 +605,9 @@ export function KiviCrudModule({
                             (o) => !o.raw || String(o.raw[f.filterKey!] ?? "") === String(depVal)
                           )
                         : baseOpts;
-                    const isFetching = Boolean(loadingFields[f.name]);
+                    const isFetching = Boolean(
+                      loadingFields[f.name] || (dynamicResKey && loadingFields[`${f.name}__${dynamicResKey}`])
+                    );
                     const isReq = Boolean(f.requiredWhen ? f.requiredWhen(formState) : f.required && !editingRow);
                     const fieldLabel = typeof f.label === "function" ? f.label(formState) : f.label;
                     const applyChange = (nextVal: unknown) => {
@@ -674,41 +816,88 @@ export function KiviCrudModule({
                                 </select>
                               ) : f.type === "file" ? (
                                 <div className="d-flex flex-column gap-2">
-                                  <div className="d-flex align-items-center gap-2">
-                                    <input
-                                      type="file"
-                                      accept="image/*"
-                                      className="form-control"
-                                      disabled={uploadingField === f.name}
-                                      onChange={(e) => handleFileUpload(f.name, e.target.files?.[0] || null)}
-                                    />
-                                    {Boolean(formState[f.name]) && (
-                                      <button
-                                        type="button"
-                                        className="btn btn-sm btn-outline-secondary"
-                                        onClick={() => applyChange("")}
-                                        title="Clear file"
-                                      >
-                                        <i className="ph ph-x" />
-                                      </button>
-                                    )}
-                                  </div>
-                                  {uploadingField === f.name && (
-                                    <small className="text-primary">
-                                      <span className="spinner-border spinner-border-sm me-1" /> Uploading...
-                                    </small>
-                                  )}
-                                  {Boolean(formState[f.name]) && (
-                                    <div className="d-flex align-items-center gap-2 p-2 border rounded">
-                                      <img
-                                        src={String(formState[f.name])}
-                                        alt={fieldLabel}
-                                        width={44}
-                                        height={44}
-                                        className="rounded object-fit-cover"
-                                      />
-                                      <small className="text-muted text-truncate">{String(formState[f.name])}</small>
+                                  {f.filePreviewStyle === "circle" ? (
+                                    <div className="d-flex flex-column align-items-center p-3 border rounded-3 bg-body-tertiary">
+                                      <div className="position-relative mb-2">
+                                        {formState[f.name] ? (
+                                          <img
+                                            src={String(formState[f.name])}
+                                            alt={fieldLabel}
+                                            width={118}
+                                            height={118}
+                                            className="rounded-circle object-fit-cover border shadow-sm"
+                                          />
+                                        ) : (
+                                          <div
+                                            className="rounded-circle border d-flex align-items-center justify-content-center bg-body text-muted"
+                                            style={{ width: 118, height: 118 }}
+                                          >
+                                            <i className="ph ph-image fs-1 opacity-50" />
+                                          </div>
+                                        )}
+                                      </div>
+                                      <div className="d-flex gap-2 align-items-center">
+                                        <label className="btn btn-sm btn-primary mb-0 cursor-pointer">
+                                          <i className="ph ph-upload-simple me-1" />
+                                          {uploadingField === f.name ? "Uploading..." : "Upload Image"}
+                                          <input
+                                            type="file"
+                                            accept="image/*"
+                                            className="d-none"
+                                            disabled={uploadingField === f.name}
+                                            onChange={(e) => handleFileUpload(f.name, e.target.files?.[0] || null)}
+                                          />
+                                        </label>
+                                        {Boolean(formState[f.name]) && (
+                                          <button
+                                            type="button"
+                                            className="btn btn-sm btn-outline-danger"
+                                            onClick={() => applyChange("")}
+                                          >
+                                            Remove
+                                          </button>
+                                        )}
+                                      </div>
                                     </div>
+                                  ) : (
+                                    <>
+                                      <div className="d-flex align-items-center gap-2">
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          className="form-control"
+                                          disabled={uploadingField === f.name}
+                                          onChange={(e) => handleFileUpload(f.name, e.target.files?.[0] || null)}
+                                        />
+                                        {Boolean(formState[f.name]) && (
+                                          <button
+                                            type="button"
+                                            className="btn btn-sm btn-outline-secondary"
+                                            onClick={() => applyChange("")}
+                                            title="Clear file"
+                                          >
+                                            <i className="ph ph-x" />
+                                          </button>
+                                        )}
+                                      </div>
+                                      {uploadingField === f.name && (
+                                        <small className="text-primary">
+                                          <span className="spinner-border spinner-border-sm me-1" /> Uploading...
+                                        </small>
+                                      )}
+                                      {Boolean(formState[f.name]) && (
+                                        <div className="d-flex align-items-center gap-2 p-2 border rounded">
+                                          <img
+                                            src={String(formState[f.name])}
+                                            alt={fieldLabel}
+                                            width={f.filePreviewStyle === "banner" ? 88 : 44}
+                                            height={44}
+                                            className="rounded object-fit-cover"
+                                          />
+                                          <small className="text-muted text-truncate">{String(formState[f.name])}</small>
+                                        </div>
+                                      )}
+                                    </>
                                   )}
                                 </div>
                               ) : (
@@ -748,6 +937,26 @@ export function KiviCrudModule({
         )
       : null;
 
+  const activeAdvanceCount = Object.values(appliedFilters).filter((v) => v !== "" && v !== undefined).length;
+  const exportQuerySuffix = buildFilterQueryParams(false).toString();
+  const handleColumnSort = (colKey: string) => {
+    setPage(1);
+    if (sortBy !== colKey) {
+      setSortBy(colKey);
+      setSortDir("asc");
+    } else if (sortDir === "asc") {
+      setSortDir("desc");
+    } else {
+      setSortBy("");
+      setSortDir("");
+    }
+  };
+  const toggleExpandRow = (id: number) => {
+    setExpandedRowIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
   return (
     <div>
       {/* Header Bar */}
@@ -760,13 +969,37 @@ export function KiviCrudModule({
           {headerExtra}
           {canExport && (
             <>
-              <a href={`/api/backend/crud/${resource}?export=csv`} className="btn btn-sm btn-primary-subtle">
+              <a
+                href={`/api/backend/crud/${resource}?export=csv${exportQuerySuffix ? `&${exportQuerySuffix}` : ""}`}
+                className="btn btn-sm btn-primary-subtle"
+              >
                 <i className="ph ph-download-simple me-1" /> CSV
               </a>
-              <a href={`/api/backend/crud/${resource}?export=xlsx`} className="btn btn-sm btn-primary-subtle">
+              <a
+                href={`/api/backend/crud/${resource}?export=xlsx${exportQuerySuffix ? `&${exportQuerySuffix}` : ""}`}
+                className="btn btn-sm btn-primary-subtle"
+              >
                 <i className="ph ph-file-xls me-1" /> Excel
               </a>
             </>
+          )}
+          {advanceFilters.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setDraftFilters({ ...appliedFilters });
+                setFilterDrawerOpen(true);
+              }}
+              className={`btn btn-sm d-inline-flex align-items-center gap-1 ${
+                activeAdvanceCount > 0 ? "btn-primary" : "btn-secondary"
+              }`}
+            >
+              <i className="ph ph-funnel" />
+              Advance Filter
+              {activeAdvanceCount > 0 && (
+                <span className="badge bg-white text-primary ms-1">{activeAdvanceCount}</span>
+              )}
+            </button>
           )}
           {effectiveCanCreate && (
             <button type="button" onClick={openCreate} className="btn btn-sm btn-primary">
@@ -780,7 +1013,7 @@ export function KiviCrudModule({
       <div className="card border-0 shadow-sm">
         <div className="card-header bg-transparent border-bottom py-3">
           <div className="row g-2 align-items-center">
-            <div className="col-md-4 d-flex gap-2">
+            <div className="col-lg-3 col-md-4 d-flex gap-2">
               <select
                 className="form-select form-select-sm"
                 value={bulkAction}
@@ -801,21 +1034,42 @@ export function KiviCrudModule({
                 Apply
               </button>
             </div>
-            <div className="col-md-3">
-              <select
-                className="form-select form-select-sm"
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  setPage(1);
-                }}
-              >
-                <option value="">All Status</option>
-                <option value="1">Active</option>
-                <option value="0">Inactive</option>
-              </select>
-            </div>
-            <div className="col-md-5">
+            {showStatusFilter && (
+              <div className="col-lg-2 col-md-3">
+                <select
+                  className="form-select form-select-sm"
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="">All Status</option>
+                  <option value="1">Active</option>
+                  <option value="0">Inactive</option>
+                </select>
+              </div>
+            )}
+            {quickFilterSelects.map((qf) => (
+              <div key={qf.name} className="col-lg-2 col-md-3">
+                <select
+                  className="form-select form-select-sm"
+                  value={quickFilters[qf.name] || ""}
+                  onChange={(e) => {
+                    setQuickFilters((prev) => ({ ...prev, [qf.name]: e.target.value }));
+                    setPage(1);
+                  }}
+                >
+                  <option value="">{qf.label}</option>
+                  {qf.options.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+            <div className="col">
               <div className="input-group input-group-sm">
                 <span className="input-group-text"><i className="ph ph-magnifying-glass" /></span>
                 <input
@@ -831,6 +1085,47 @@ export function KiviCrudModule({
               </div>
             </div>
           </div>
+          {activeAdvanceCount > 0 && (
+            <div className="d-flex flex-wrap align-items-center gap-2 mt-2 pt-2 border-top">
+              <span className="small text-muted fw-semibold">Active Filters:</span>
+              {Object.entries(appliedFilters)
+                .filter(([, v]) => v !== "")
+                .map(([k, v]) => {
+                  const spec = advanceFilters.find((af) => af.name === k);
+                  const optLabel = (spec?.options || dynamicOptions[`af_${k}`] || []).find(
+                    (o) => String(o.value) === String(v)
+                  )?.label;
+                  return (
+                    <span
+                      key={k}
+                      className="badge bg-primary-subtle text-primary d-inline-flex align-items-center gap-1 px-2 py-1"
+                    >
+                      {spec?.label || k}: {optLabel || v}
+                      <button
+                        type="button"
+                        className="btn-close"
+                        style={{ width: 8, height: 8, filter: "none" }}
+                        aria-label="Remove filter"
+                        onClick={() => {
+                          setAppliedFilters((prev) => ({ ...prev, [k]: "" }));
+                          setPage(1);
+                        }}
+                      />
+                    </span>
+                  );
+                })}
+              <button
+                type="button"
+                className="btn btn-link btn-sm text-danger p-0 ms-1"
+                onClick={() => {
+                  setAppliedFilters({});
+                  setPage(1);
+                }}
+              >
+                Clear All
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="table-responsive">
@@ -846,7 +1141,15 @@ export function KiviCrudModule({
                   />
                 </th>
                 {columns.map((c) => (
-                  <th key={c.key}>{c.label}</th>
+                  <SortableTh
+                    key={c.key}
+                    sortKey={c.sortKey || c.key}
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    sortable={c.sortable !== false}
+                    onSort={handleColumnSort}
+                    label={c.label}
+                  />
                 ))}
                 {(effectiveCanEdit || effectiveCanDelete || extraActions.length > 0) && (
                   <th className="text-end">Action</th>
@@ -870,92 +1173,121 @@ export function KiviCrudModule({
               ) : (
                 rows.map((row) => {
                   const id = Number(row.id);
+                  const isExpanded = expandedRowIds.includes(id);
+                  const expandedContent =
+                    isExpanded && expandRowRender
+                      ? expandRowRender(row, {
+                          openEdit,
+                          openCreateWithPreset,
+                          reload: loadData,
+                        })
+                      : null;
                   return (
-                    <tr key={id}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          className="form-check-input"
-                          checked={selectedIds.includes(id)}
-                          onChange={(e) =>
-                            setSelectedIds((prev) =>
-                              e.target.checked ? [...prev, id] : prev.filter((x) => x !== id)
-                            )
-                          }
-                        />
-                      </td>
-                      {columns.map((c) => (
-                        <td key={c.key}>
-                          {c.render ? (
-                            c.render(row)
-                          ) : c.type === "status" ? (
-                            <div className="form-check form-switch m-0">
-                              <input
-                                type="checkbox"
-                                className="form-check-input cursor-pointer"
-                                checked={Number(row[c.key]) === 1}
-                                disabled={!effectiveCanEdit}
-                                onChange={() => handleToggleStatus(row)}
-                              />
-                            </div>
-                          ) : c.type === "badge" ? (
-                            <span className="badge bg-primary-subtle text-primary text-capitalize">
-                              {String(row[c.key] ?? "-")}
-                            </span>
-                          ) : (
-                            <span>{String(row[c.key] ?? "-")}</span>
-                          )}
-                        </td>
-                      ))}
-                      {(effectiveCanEdit || effectiveCanDelete || extraActions.length > 0) && (
-                        <td className="text-end">
-                          <div className="d-inline-flex gap-1">
-                            {extraActions.map((act, idx) =>
-                              act.href ? (
-                                <a
-                                  key={idx}
-                                  href={act.href(row)}
-                                  className={`btn btn-sm ${act.className || "btn-outline-info"}`}
-                                  title={act.label}
-                                >
-                                  <i className={act.icon} />
-                                </a>
-                              ) : (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  onClick={() => act.onClick?.(row, loadData)}
-                                  className={`btn btn-sm ${act.className || "btn-outline-info"}`}
-                                  title={act.label}
-                                >
-                                  <i className={act.icon} />
-                                </button>
+                    <React.Fragment key={id}>
+                      <tr>
+                        <td>
+                          <input
+                            type="checkbox"
+                            className="form-check-input"
+                            checked={selectedIds.includes(id)}
+                            onChange={(e) =>
+                              setSelectedIds((prev) =>
+                                e.target.checked ? [...prev, id] : prev.filter((x) => x !== id)
                               )
-                            )}
-                            {effectiveCanEdit && (
-                              <button
-                                type="button"
-                                onClick={() => openEdit(row)}
-                                className="btn btn-sm btn-outline-primary"
-                                title="Edit"
-                              >
-                                <i className="ph ph-pencil-simple" />
-                              </button>
-                            )}
-                            {effectiveCanDelete && (
-                              <button
-                                type="button"
-                                onClick={() => handleDelete(id)}
-                                className="btn btn-sm btn-outline-danger"
-                                title="Delete"
-                              >
-                                <i className="ph ph-trash" />
-                              </button>
-                            )}
-                          </div>
+                            }
+                          />
                         </td>
+                        {columns.map((c) => (
+                          <td key={c.key}>
+                            {c.render ? (
+                              c.render(row, {
+                                isExpanded,
+                                toggleExpand: () => toggleExpandRow(id),
+                                openEdit,
+                                openCreateWithPreset,
+                                reload: loadData,
+                              })
+                            ) : c.type === "status" ? (
+                              <div className="form-check form-switch m-0">
+                                <input
+                                  type="checkbox"
+                                  className="form-check-input cursor-pointer"
+                                  checked={Number(row[c.key]) === 1}
+                                  disabled={!effectiveCanEdit}
+                                  onChange={() => handleToggleStatus(row)}
+                                />
+                              </div>
+                            ) : c.type === "badge" ? (
+                              <span className="badge bg-primary-subtle text-primary text-capitalize">
+                                {String(row[c.key] ?? "-")}
+                              </span>
+                            ) : (
+                              <span>{String(row[c.key] ?? "-")}</span>
+                            )}
+                          </td>
+                        ))}
+                        {(effectiveCanEdit || effectiveCanDelete || extraActions.length > 0) && (
+                          <td className="text-end">
+                            <div className="d-inline-flex gap-1">
+                              {extraActions.map((act, idx) =>
+                                act.href ? (
+                                  <a
+                                    key={idx}
+                                    href={act.href(row)}
+                                    className={`btn btn-sm ${act.className || "btn-outline-info"}`}
+                                    title={act.label}
+                                  >
+                                    <i className={act.icon} />
+                                  </a>
+                                ) : (
+                                  <button
+                                    key={idx}
+                                    type="button"
+                                    onClick={() =>
+                                      act.onClick?.(row, loadData, {
+                                        openCreateWithPreset,
+                                        openEdit,
+                                      })
+                                    }
+                                    className={`btn btn-sm ${act.className || "btn-outline-info"}`}
+                                    title={act.label}
+                                  >
+                                    <i className={act.icon} />
+                                  </button>
+                                )
+                              )}
+                              {effectiveCanEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEdit(row)}
+                                  className="btn btn-sm btn-outline-primary"
+                                  title="Edit"
+                                >
+                                  <i className="ph ph-pencil-simple" />
+                                </button>
+                              )}
+                              {effectiveCanDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDelete(id)}
+                                  className="btn btn-sm btn-outline-danger"
+                                  title="Delete"
+                                >
+                                  <i className="ph ph-trash" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                      {expandedContent && (
+                        <tr>
+                          <td colSpan={columns.length + 2} className="bg-body-tertiary p-3">
+                            {expandedContent}
+                          </td>
+                        </tr>
                       )}
-                    </tr>
+                    </React.Fragment>
                   );
                 })
               )}
@@ -964,10 +1296,27 @@ export function KiviCrudModule({
         </div>
 
         {/* Pagination Footer */}
-        <div className="card-footer bg-transparent d-flex flex-wrap justify-content-between align-items-center py-3">
-          <small className="text-muted">
-            Showing {rows.length} of {total} entries (Page {page} of {pages})
-          </small>
+        <div className="card-footer bg-transparent d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+          <div className="d-flex align-items-center gap-2">
+            <select
+              aria-label="Entries per page"
+              className="form-select form-select-sm w-auto"
+              value={perPage}
+              onChange={(e) => {
+                setPerPage(Number(e.target.value));
+                setPage(1);
+              }}
+            >
+              {[10, 15, 25, 50, 100].map((n) => (
+                <option key={n} value={n}>
+                  {n} / page
+                </option>
+              ))}
+            </select>
+            <small className="text-muted">
+              Showing {rows.length} of {total} entries (Page {page} of {pages})
+            </small>
+          </div>
           <div className="btn-group btn-group-sm">
             <button
               type="button"
@@ -990,6 +1339,115 @@ export function KiviCrudModule({
       </div>
 
       {drawerNode}
+      {filterDrawerOpen && mounted && advanceFilters.length > 0 &&
+        createPortal(
+          <>
+            <div
+              className="react-offcanvas-backdrop"
+              style={{ zIndex: 1085 }}
+              onClick={() => setFilterDrawerOpen(false)}
+            />
+            <div
+              className="offcanvas offcanvas-end show"
+              style={{ width: 400, maxWidth: "100vw", zIndex: 1090 }}
+            >
+              <div className="offcanvas-header border-bottom">
+                <h5 className="offcanvas-title fw-semibold mb-0">
+                  <i className="ph ph-funnel me-2 text-primary" />
+                  Advanced Filter
+                </h5>
+                <button
+                  type="button"
+                  className="btn-close"
+                  onClick={() => setFilterDrawerOpen(false)}
+                  aria-label="Close"
+                />
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setAppliedFilters({ ...draftFilters });
+                  setPage(1);
+                  setFilterDrawerOpen(false);
+                }}
+                className="offcanvas-body d-flex flex-column justify-content-between gap-3"
+              >
+                <div className="d-flex flex-column gap-3">
+                  {advanceFilters.map((af) => {
+                    const baseAfOpts = af.options || dynamicOptions[`af_${af.name}`] || [];
+                    const depVal = af.dependsOn ? draftFilters[af.dependsOn] : "";
+                    const opts =
+                      af.dependsOn && af.filterKey && depVal
+                        ? baseAfOpts.filter(
+                            (o) => !o.raw || String(o.raw[af.filterKey!] ?? "") === String(depVal)
+                          )
+                        : baseAfOpts;
+                    return (
+                      <div key={af.name}>
+                        <label className="form-label small fw-semibold mb-1">{af.label}</label>
+                        {af.type === "select" || (!af.type && (af.optionsResource || af.options)) ? (
+                          <select
+                            className="form-select"
+                            value={draftFilters[af.name] || ""}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDraftFilters((prev) => {
+                                const next = { ...prev, [af.name]: val };
+                                // Reset dependent filter fields when parent filter changes
+                                for (const child of advanceFilters) {
+                                  if (child.dependsOn === af.name) next[child.name] = "";
+                                }
+                                return next;
+                              });
+                            }}
+                          >
+                            <option value="">All {af.label}</option>
+                            {opts.map((o) => (
+                              <option key={String(o.value)} value={String(o.value)}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            type={af.type || "text"}
+                            className="form-control"
+                            placeholder={af.placeholder || `Filter by ${af.label.toLowerCase()}...`}
+                            value={draftFilters[af.name] || ""}
+                            onChange={(e) =>
+                              setDraftFilters((prev) => ({ ...prev, [af.name]: e.target.value }))
+                            }
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="pt-3 border-top d-flex justify-content-between gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-danger flex-fill"
+                    onClick={() => {
+                      setDraftFilters({});
+                      setAppliedFilters({});
+                      setStatusFilter("");
+                      setQuickFilters({});
+                      setSearch("");
+                      setPage(1);
+                      setFilterDrawerOpen(false);
+                    }}
+                  >
+                    Reset
+                  </button>
+                  <button type="submit" className="btn btn-primary flex-fill">
+                    Apply Filter
+                  </button>
+                </div>
+              </form>
+            </div>
+          </>,
+          document.body
+        )}
     </div>
   );
 }

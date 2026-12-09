@@ -3,6 +3,11 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useApp } from "@/components/providers/AppProvider";
+import { SortableTh, useClientTableSort } from "@/components/backend/SortableTh";
+import {
+  DashboardAppointmentCalendar,
+  type CalendarAppointmentEvent,
+} from "@/components/backend/DashboardAppointmentCalendar";
 
 interface DashboardPayload {
   role: string;
@@ -16,6 +21,7 @@ interface DashboardPayload {
   };
   upcoming_appointments: Array<Record<string, unknown>>;
   payment_history: Array<Record<string, unknown>>;
+  calendar_events?: CalendarAppointmentEvent[];
   top_clinics?: Array<Record<string, unknown>>;
   recent_vendors: Array<Record<string, unknown>>;
   latest_prescriptions?: Array<Record<string, unknown>>;
@@ -200,6 +206,11 @@ export function DashboardView({
   const isReceptionist = role === "receptionist";
   const isPharma = role === "pharma";
 
+  const suppliersSort = useClientTableSort(data?.top_suppliers || []);
+  const lowStockSort = useClientTableSort(data?.low_stock_alerts || []);
+  const topClinicsSort = useClientTableSort(data?.top_clinics || []);
+  const paymentHistorySort = useClientTableSort(data?.payment_history || []);
+
   const kpiCards: Array<{
     title: string;
     value: string | number;
@@ -209,11 +220,14 @@ export function DashboardView({
   }> = isPharma
     ? [
         { title: "TOTAL MEDICINE", value: k.total_medicines ?? 0, img: "/img/dashboard/medicine.png", href: "/app/medicine" },
+        { title: "AVAILABLE MEDICINE", value: k.available_medicines ?? 0, img: "/img/dashboard/services.png", href: "/app/medicine", bgCls: "bg-success-subtle" },
         { title: "LOW STOCK MEDICINE", value: k.low_stock_medicines ?? 0, img: "/img/dashboard/product.png", href: "/app/medicine", bgCls: "bg-danger-subtle" },
         { title: "EXPIRED MEDICINE", value: k.expired_medicines ?? 0, img: "/img/dashboard/expired-medicine.png", href: "/app/expired-medicine", bgCls: "bg-warning-subtle" },
-        { title: "TOTAL PRESCRIPTIONS", value: k.total_prescriptions ?? 0, img: "/img/dashboard/clender.png", href: "/app/prescription" },
+        { title: "EXPIRING SOON", value: k.expiring_soon_medicines ?? 0, img: "/img/dashboard/clender.png", href: "/app/medicine", bgCls: "bg-info-subtle" },
+        { title: "TOTAL PRESCRIPTIONS", value: k.total_prescriptions ?? 0, img: "/img/dashboard/appointment.png", href: "/app/prescription" },
+        { title: "PURCHASED ORDERS", value: k.total_orders ?? 0, img: "/img/dashboard/product-sale.png", href: "/app/order-medicine" },
         { title: "TOTAL SUPPLIER", value: k.total_suppliers ?? 0, img: "/img/dashboard/supplier.png", href: "/app/suppliers" },
-        { title: "PHARMA EARNING", value: formatCurrency(k.pharma_earning ?? 0), img: "/img/dashboard/revenue.png", href: "/app/earning", bgCls: "bg-success-subtle" },
+        { title: "PHARMA EARNING", value: formatCurrency(k.pharma_earning ?? k.total_revenue ?? 0), img: "/img/dashboard/revenue.png", href: "/app/earning", bgCls: "bg-success-subtle" },
       ]
     : isVendor
     ? [
@@ -422,29 +436,36 @@ export function DashboardView({
             )}
           </div>
 
-          {/* Row 2: Total Revenue Chart + Upcoming Appointments / Latest Prescriptions */}
+          {/* Row 2: Calendar (Doctor/Receptionist) or Revenue Chart (Admin/Vendor/Pharma) + Upcoming Appointments / Latest Prescriptions */}
           <div className="row g-4 mb-4">
             <div className="col-xxl-8 col-lg-7">
-              <div className="card border-0 shadow-sm h-100">
-                <div className="card-header bg-transparent border-bottom d-flex align-items-center justify-content-between flex-wrap gap-2 py-3">
-                  <h5 className="card-title mb-0 fw-semibold">
-                    {isPharma ? "Pharmacy Revenue & Prescriptions" : "Total Revenue"}
-                  </h5>
-                  <select
-                    aria-label="Revenue period"
-                    className="form-select form-select-sm w-auto"
-                    value={revenuePeriod}
-                    onChange={(e) => setRevenuePeriod(e.target.value as "year" | "month" | "week")}
-                  >
-                    <option value="year">Year</option>
-                    <option value="month">Month</option>
-                    <option value="week">Week</option>
-                  </select>
+              {isDoctor || isReceptionist ? (
+                <DashboardAppointmentCalendar
+                  events={data?.calendar_events || []}
+                  title={isDoctor ? "My Appointment Schedule Calendar" : "Clinic Appointment Schedule Calendar"}
+                />
+              ) : (
+                <div className="card border-0 shadow-sm h-100">
+                  <div className="card-header bg-transparent border-bottom d-flex align-items-center justify-content-between flex-wrap gap-2 py-3">
+                    <h5 className="card-title mb-0 fw-semibold">
+                      {isPharma ? "Pharmacy Revenue & Prescriptions" : "Total Revenue"}
+                    </h5>
+                    <select
+                      aria-label="Revenue period"
+                      className="form-select form-select-sm w-auto"
+                      value={revenuePeriod}
+                      onChange={(e) => setRevenuePeriod(e.target.value as "year" | "month" | "week")}
+                    >
+                      <option value="year">Year</option>
+                      <option value="month">Month</option>
+                      <option value="week">Week</option>
+                    </select>
+                  </div>
+                  <div className="card-body">
+                    <div ref={revChartRef} />
+                  </div>
                 </div>
-                <div className="card-body">
-                  <div ref={revChartRef} />
-                </div>
-              </div>
+              )}
             </div>
 
             <div className="col-xxl-4 col-lg-5">
@@ -536,7 +557,33 @@ export function DashboardView({
             </div>
           </div>
 
-          {/* Row 3: Role-specific Bottom Grid (Admin Vendors / Vendor Top Clinics / Pharma Suppliers & Alerts + Payment History) */}
+          {/* Row 2B (Doctor only): Revenue & Bookings Trend below Calendar */}
+          {isDoctor && (
+            <div className="row g-4 mb-4">
+              <div className="col-12">
+                <div className="card border-0 shadow-sm">
+                  <div className="card-header bg-transparent border-bottom d-flex align-items-center justify-content-between flex-wrap gap-2 py-3">
+                    <h5 className="card-title mb-0 fw-semibold">My Revenue &amp; Consultation Trend</h5>
+                    <select
+                      aria-label="Revenue period"
+                      className="form-select form-select-sm w-auto"
+                      value={revenuePeriod}
+                      onChange={(e) => setRevenuePeriod(e.target.value as "year" | "month" | "week")}
+                    >
+                      <option value="year">Year</option>
+                      <option value="month">Month</option>
+                      <option value="week">Week</option>
+                    </select>
+                  </div>
+                  <div className="card-body">
+                    <div ref={revChartRef} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Row 3: Role-specific Bottom Grid (Admin Vendors & Top Clinics / Vendor Top Clinics / Pharma Suppliers & Alerts + Payment History) */}
           <div className="row g-4">
             {isPharma ? (
               <>
@@ -552,14 +599,14 @@ export function DashboardView({
                       <table className="table table-hover align-middle mb-0">
                         <thead className="table-light">
                           <tr>
-                            <th>Supplier</th>
-                            <th>Email</th>
-                            <th>Phone</th>
-                            <th>Status</th>
+                            <SortableTh label="Supplier" sortKey="name" sortBy={suppliersSort.sortBy} sortDir={suppliersSort.sortDir} onSort={suppliersSort.handleSort} />
+                            <SortableTh label="Email" sortKey="email" sortBy={suppliersSort.sortBy} sortDir={suppliersSort.sortDir} onSort={suppliersSort.handleSort} />
+                            <SortableTh label="Phone" sortKey="contact_number" sortBy={suppliersSort.sortBy} sortDir={suppliersSort.sortDir} onSort={suppliersSort.handleSort} />
+                            <SortableTh label="Status" sortKey="status" sortBy={suppliersSort.sortBy} sortDir={suppliersSort.sortDir} onSort={suppliersSort.handleSort} />
                           </tr>
                         </thead>
                         <tbody>
-                          {(data?.top_suppliers || []).map((s) => (
+                          {suppliersSort.sortedRows.map((s) => (
                             <tr key={Number(s.id)}>
                               <td className="fw-semibold">{String(s.name)}</td>
                               <td className="small text-muted">{String(s.email || "-")}</td>
@@ -571,7 +618,7 @@ export function DashboardView({
                               </td>
                             </tr>
                           ))}
-                          {(data?.top_suppliers || []).length === 0 && (
+                          {suppliersSort.sortedRows.length === 0 && (
                             <tr>
                               <td colSpan={4} className="text-center py-4 text-muted small">
                                 No suppliers added yet.
@@ -595,14 +642,14 @@ export function DashboardView({
                       <table className="table table-hover align-middle mb-0">
                         <thead className="table-light">
                           <tr>
-                            <th>Medicine</th>
-                            <th>In Stock</th>
-                            <th>Reorder Level</th>
-                            <th>Expiry Date</th>
+                            <SortableTh label="Medicine" sortKey="name" sortBy={lowStockSort.sortBy} sortDir={lowStockSort.sortDir} onSort={lowStockSort.handleSort} />
+                            <SortableTh label="In Stock" sortKey="quntity" sortBy={lowStockSort.sortBy} sortDir={lowStockSort.sortDir} onSort={lowStockSort.handleSort} />
+                            <SortableTh label="Reorder Level" sortKey="re_order_level" sortBy={lowStockSort.sortBy} sortDir={lowStockSort.sortDir} onSort={lowStockSort.handleSort} />
+                            <SortableTh label="Expiry Date" sortKey="expiry_date" sortBy={lowStockSort.sortBy} sortDir={lowStockSort.sortDir} onSort={lowStockSort.handleSort} />
                           </tr>
                         </thead>
                         <tbody>
-                          {(data?.low_stock_alerts || []).map((m) => (
+                          {lowStockSort.sortedRows.map((m) => (
                             <tr key={Number(m.id)}>
                               <td className="fw-semibold">{String(m.name)}</td>
                               <td><span className="badge bg-warning-subtle text-warning">{Number(m.quntity || 0)}</span></td>
@@ -610,7 +657,7 @@ export function DashboardView({
                               <td className="small">{String(m.expiry_date || "-")}</td>
                             </tr>
                           ))}
-                          {(data?.low_stock_alerts || []).length === 0 && (
+                          {lowStockSort.sortedRows.length === 0 && (
                             <tr>
                               <td colSpan={4} className="text-center py-4 text-muted small">
                                 All stocked medicines are healthy.
@@ -674,7 +721,7 @@ export function DashboardView({
               </div>
             )}
 
-            {isVendor && (
+            {(isVendor || (isAdmin && !flags.multiVendor)) && (
               <div className="col-xxl-4 col-lg-5">
                 <div className="card border-0 shadow-sm h-100">
                   <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
@@ -688,13 +735,13 @@ export function DashboardView({
                       <thead className="table-light">
                         <tr>
                           <th>Image</th>
-                          <th>Clinic Name</th>
-                          <th>Appointments</th>
-                          <th>Amount</th>
+                          <SortableTh label="Clinic Name" sortKey="clinic_name" sortBy={topClinicsSort.sortBy} sortDir={topClinicsSort.sortDir} onSort={topClinicsSort.handleSort} />
+                          <SortableTh label="Appointments" sortKey="appointment_count" sortBy={topClinicsSort.sortBy} sortDir={topClinicsSort.sortDir} onSort={topClinicsSort.handleSort} />
+                          <SortableTh label="Amount" sortKey="total_amount" sortBy={topClinicsSort.sortBy} sortDir={topClinicsSort.sortDir} onSort={topClinicsSort.handleSort} />
                         </tr>
                       </thead>
                       <tbody>
-                        {(data?.top_clinics || []).map((tc) => (
+                        {topClinicsSort.sortedRows.map((tc) => (
                           <tr key={Number(tc.clinic_id)}>
                             <td>
                               <img
@@ -710,7 +757,7 @@ export function DashboardView({
                             <td className="fw-semibold">{formatCurrency(Number(tc.total_amount || 0))}</td>
                           </tr>
                         ))}
-                        {(data?.top_clinics || []).length === 0 && (
+                        {topClinicsSort.sortedRows.length === 0 && (
                           <tr>
                             <td colSpan={4} className="text-center py-4 text-muted small">
                               No assigned clinics available yet.
@@ -724,7 +771,7 @@ export function DashboardView({
               </div>
             )}
 
-            <div className={(isAdmin && flags.multiVendor) || isVendor ? "col-xxl-8 col-lg-7" : "col-12"}>
+            <div className={(isAdmin && flags.multiVendor) || isVendor || (isAdmin && !flags.multiVendor) ? "col-xxl-8 col-lg-7" : "col-12"}>
               <div className="card border-0 shadow-sm h-100">
                 <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
                   <h5 className="card-title mb-0 fw-semibold">Payment History</h5>
@@ -736,17 +783,17 @@ export function DashboardView({
                   <table className="table table-hover align-middle mb-0">
                     <thead className="table-light">
                       <tr>
-                        <th>Patient</th>
-                        <th>Date &amp; Time</th>
-                        <th>Clinic</th>
-                        <th>Service</th>
-                        <th>Price</th>
-                        <th>Payment Method</th>
-                        <th>Payment Status</th>
+                        <SortableTh label="Patient" sortKey="patient_name" sortBy={paymentHistorySort.sortBy} sortDir={paymentHistorySort.sortDir} onSort={paymentHistorySort.handleSort} />
+                        <SortableTh label="Date & Time" sortKey="appointment_date" sortBy={paymentHistorySort.sortBy} sortDir={paymentHistorySort.sortDir} onSort={paymentHistorySort.handleSort} />
+                        <SortableTh label="Clinic" sortKey="clinic_name" sortBy={paymentHistorySort.sortBy} sortDir={paymentHistorySort.sortDir} onSort={paymentHistorySort.handleSort} />
+                        <SortableTh label="Service" sortKey="service_name" sortBy={paymentHistorySort.sortBy} sortDir={paymentHistorySort.sortDir} onSort={paymentHistorySort.handleSort} />
+                        <SortableTh label="Price" sortKey="total_amount" sortBy={paymentHistorySort.sortBy} sortDir={paymentHistorySort.sortDir} onSort={paymentHistorySort.handleSort} />
+                        <SortableTh label="Payment Method" sortKey="payment_method" sortBy={paymentHistorySort.sortBy} sortDir={paymentHistorySort.sortDir} onSort={paymentHistorySort.handleSort} />
+                        <SortableTh label="Payment Status" sortKey="payment_status" sortBy={paymentHistorySort.sortBy} sortDir={paymentHistorySort.sortDir} onSort={paymentHistorySort.handleSort} />
                       </tr>
                     </thead>
                     <tbody>
-                      {(data?.payment_history || []).map((p) => (
+                      {paymentHistorySort.sortedRows.map((p) => (
                         <tr key={Number(p.id)}>
                           <td className="fw-semibold">{String(p.patient_name)}</td>
                           <td className="small">
@@ -775,7 +822,7 @@ export function DashboardView({
                           </td>
                         </tr>
                       ))}
-                      {(data?.payment_history || []).length === 0 && (
+                      {paymentHistorySort.sortedRows.length === 0 && (
                         <tr>
                           <td colSpan={7} className="text-center py-4 text-muted">
                             Payment history is not available.
@@ -787,6 +834,76 @@ export function DashboardView({
                 </div>
               </div>
             </div>
+
+            {isAdmin && flags.multiVendor && (data?.top_clinics || []).length > 0 && (
+              <>
+                <div className="col-xxl-4 col-lg-5">
+                  <div className="card border-0 shadow-sm h-100">
+                    <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
+                      <h5 className="card-title mb-0 fw-semibold">Visited Patients</h5>
+                      <Link href="/app/customers" className="text-secondary small fw-semibold text-decoration-none">
+                        View All
+                      </Link>
+                    </div>
+                    <div className="card-body d-flex align-items-end justify-content-around py-3">
+                      {[
+                        { label: "0-25 age", val: data?.charts.age_groups?.child ?? 0, img: "/img/dashboard/girl-and-boy-age-0-20.png" },
+                        { label: "26-50 age", val: data?.charts.age_groups?.adult ?? 0, img: "/img/dashboard/girl-and-boy-age-20-40.png" },
+                        { label: "50+ age", val: data?.charts.age_groups?.old ?? 0, img: "/img/dashboard/girl-and-boy-age-40-80.png" },
+                      ].map((g) => (
+                        <div key={g.label} className="text-center px-2 flex-grow-1">
+                          <img src={g.img} alt={g.label} className="img-fluid" style={{ maxHeight: 100, objectFit: "contain" }} />
+                          <h6 className="mb-0 mt-2 fw-normal small">{g.label}</h6>
+                          <div className="mt-2 pt-2 border-top">
+                            <h5 className="mb-0 fw-bold">{g.val}</h5>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="col-xxl-8 col-lg-7">
+                  <div className="card border-0 shadow-sm h-100">
+                    <div className="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
+                      <h5 className="card-title mb-0 fw-semibold">Top Clinics Performance</h5>
+                      <Link href="/app/clinics" className="text-secondary small fw-semibold text-decoration-none">
+                        View All
+                      </Link>
+                    </div>
+                    <div className="table-responsive">
+                      <table className="table table-hover align-middle mb-0">
+                        <thead className="table-light">
+                          <tr>
+                            <th>Image</th>
+                            <SortableTh label="Clinic Name" sortKey="clinic_name" sortBy={topClinicsSort.sortBy} sortDir={topClinicsSort.sortDir} onSort={topClinicsSort.handleSort} />
+                            <SortableTh label="Appointments" sortKey="appointment_count" sortBy={topClinicsSort.sortBy} sortDir={topClinicsSort.sortDir} onSort={topClinicsSort.handleSort} />
+                            <SortableTh label="Revenue" sortKey="total_amount" sortBy={topClinicsSort.sortBy} sortDir={topClinicsSort.sortDir} onSort={topClinicsSort.handleSort} />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {topClinicsSort.sortedRows.map((tc) => (
+                            <tr key={Number(tc.clinic_id)}>
+                              <td>
+                                <img
+                                  src={String(tc.clinic_image || "/img/frontend/clinic-img.jpeg")}
+                                  width={36}
+                                  height={36}
+                                  className="rounded object-fit-cover"
+                                  alt={String(tc.clinic_name || "Clinic")}
+                                />
+                              </td>
+                              <td className="small fw-semibold">{String(tc.clinic_name)}</td>
+                              <td className="small">{Number(tc.appointment_count || 0)}</td>
+                              <td className="fw-semibold">{formatCurrency(Number(tc.total_amount || 0))}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
               </>
             )}
           </div>

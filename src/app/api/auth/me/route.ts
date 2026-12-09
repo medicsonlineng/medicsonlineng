@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { getSessionUser, LOCALE_COOKIE_NAME } from "@/lib/auth";
 import { getSettingsMap, getPrimaryCurrency, isMultiVendor, isPluginActive } from "@/lib/settings";
 import { normalizeLocale, isRtlLocale } from "@/lib/i18n";
+import { parseCustomizationFromSettings } from "@/lib/theme-customization";
 import { connectDB } from "@/lib/db";
 import { Notification, Wallet } from "@/models";
 
@@ -59,6 +60,7 @@ export async function GET() {
         inquriy_email: settings.inquriy_email || "support@medicsonline.ng",
         short_description: settings.short_description || "",
       },
+      customization: parseCustomizationFromSettings(settings),
     });
   } catch (err) {
     console.error("[Auth Me]", err);

@@ -41,6 +41,36 @@ export default function CustomersAdminPage() {
       resource="customers"
       title="Patients"
       subtitle="Manage patient accounts, profile photos, appointments, wallets, and family members."
+      advanceFilters={[
+        {
+          name: "gender",
+          label: "Gender",
+          type: "select",
+          options: [
+            { value: "male", label: "Male" },
+            { value: "female", label: "Female" },
+            { value: "other", label: "Other" },
+          ],
+        },
+        {
+          name: "email_verified",
+          label: "Verification Status",
+          type: "select",
+          options: [
+            { value: "1", label: "Verified" },
+            { value: "0", label: "Pending Verification" },
+          ],
+        },
+        {
+          name: "is_banned",
+          label: "Blocked",
+          type: "select",
+          options: [
+            { value: "1", label: "Yes (Blocked)" },
+            { value: "0", label: "No (Allowed)" },
+          ],
+        },
+      ]}
       columns={[
         { key: "id", label: "ID" },
         {
