@@ -4,6 +4,7 @@ import { connectDB } from "@/lib/db";
 import { getSettingsMap, getPrimaryCurrency } from "@/lib/settings";
 import { calculateCancellationCharge, recordAppointmentCommissions } from "@/lib/pricing";
 import { dispatchNotification } from "@/lib/notifications";
+import { clearUserBootstrapCache } from "@/lib/bootstrap";
 import { provisionAppointmentTelemed, cancelAppointmentTelemedEvent } from "@/lib/telemed";
 import {
   Appointment,
@@ -117,6 +118,7 @@ export async function creditWallet(opts: {
   const wallet = await getOrCreateWallet(opts.userId);
   const newBalance = Math.round((wallet.amount + opts.amount) * 100) / 100;
   await Wallet.updateOne({ id: wallet.id }, { $set: { amount: newBalance, updated_at: new Date() } });
+  clearUserBootstrapCache(opts.userId);
   await createWithAutoId(WalletHistory, "wallet_histories", {
     datetime: new Date().toISOString().replace("T", " ").slice(0, 19),
     user_id: opts.userId,
@@ -195,6 +197,7 @@ export async function debitWallet(opts: {
   }
   const newBalance = Math.round((wallet.amount - opts.amount) * 100) / 100;
   await Wallet.updateOne({ id: wallet.id }, { $set: { amount: newBalance, updated_at: new Date() } });
+  clearUserBootstrapCache(opts.userId);
   await createWithAutoId(WalletHistory, "wallet_histories", {
     datetime: new Date().toISOString().replace("T", " ").slice(0, 19),
     user_id: opts.userId,

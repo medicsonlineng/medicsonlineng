@@ -207,6 +207,8 @@ export default async function HomePage() {
                       <img
                         src={String(s4.app_store || "/img/frontend/ios-btn.png")}
                         alt="App Store"
+                        loading="lazy"
+                        decoding="async"
                         className="img-fluid rounded"
                       />
                     </a>
@@ -218,11 +220,13 @@ export default async function HomePage() {
                 <img
                   src={String(s4.main_image || "/img/frontend/app-images.png")}
                   alt="MedicsOnline App"
+                  loading="lazy"
+                  decoding="async"
                   className="w-100 object-fit-contain app-images rounded"
                 />
                 <div className="try-now d-lg-block d-none">
                   <p className="vector-title m-0">Try Now</p>
-                  <img src="/img/frontend/vector-1.png" alt="Try Now" className="w-75 h-75" />
+                  <img src="/img/frontend/vector-1.png" alt="Try Now" loading="lazy" decoding="async" className="w-75 h-75" />
                 </div>
               </div>
               <div className="col-lg-1 d-lg-block mt-5 pt-5 d-none" />
@@ -311,7 +315,7 @@ export default async function HomePage() {
                       </Link>
                     </div>
                     <div className="d-none d-lg-block">
-                      <img src="/img/frontend/vector-2.png" alt="Ask anything" className="vector-arrow" />
+                      <img src="/img/frontend/vector-2.png" alt="Ask anything" loading="lazy" decoding="async" className="vector-arrow" />
                       <p className="vector-title m-0">Ask anything</p>
                     </div>
                   </div>
@@ -352,12 +356,14 @@ export default async function HomePage() {
               <div className="row row-cols-1 row-cols-md-3 g-4">
                 {featuredBlogs.map((blog) => (
                   <div key={blog.id} className="col">
-                    <Link href={`/blog-details/${blog.id}`} className="card-link text-decoration-none d-block h-100">
+                    <Link href={`/blog-details/${blog.id}`} prefetch={false} className="card-link text-decoration-none d-block h-100">
                       <div className="blog-card rounded overflow-hidden h-100 d-flex flex-column">
                         <div className="blog-img d-flex justify-content-center align-items-center" style={{ height: 240, overflow: "hidden" }}>
                           <img
                             src={blog.image || "/img/frontend/blog-detail-img.jpeg"}
                             alt={blog.title}
+                            loading="lazy"
+                            decoding="async"
                             className="w-100 h-100 object-fit-cover"
                           />
                         </div>

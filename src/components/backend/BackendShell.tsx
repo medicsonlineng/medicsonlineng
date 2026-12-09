@@ -746,6 +746,7 @@ export function BackendShell({
                               <li key={ch.href} className="nav-item mb-1">
                                 <Link
                                   href={ch.href}
+                                  prefetch={false}
                                   onClick={() => setMobileSidebar(false)}
                                   className={`nav-link d-flex align-items-center gap-2 px-3 py-1 rounded ${
                                     active ? "active bg-primary text-white" : ""
@@ -772,6 +773,7 @@ export function BackendShell({
                   <li key={item.key} className={`nav-item mb-1 ${item.blurred ? "blurred-menu" : ""}`}>
                     <Link
                       href={item.href || "#"}
+                      prefetch={false}
                       onClick={() => setMobileSidebar(false)}
                       title={item.blurred ? "Pharma plugin deactivated" : item.title}
                       className={`nav-link d-flex align-items-center rounded ${

@@ -36,6 +36,65 @@ export interface InitialAppBootstrap {
   customization: ThemeCustomizationConfig;
 }
 
+const USER_EXTRAS_TTL_MS = 15_000;
+const userExtrasCache = new Map<
+  number,
+  { unreadNotifications: number; walletBalance: number; expiresAt: number }
+>();
+const userExtrasInFlight = new Map<
+  number,
+  Promise<{ unreadNotifications: number; walletBalance: number }>
+>();
+
+export function clearUserBootstrapCache(userId?: number): void {
+  if (typeof userId === "number") {
+    userExtrasCache.delete(userId);
+    userExtrasInFlight.delete(userId);
+  } else {
+    userExtrasCache.clear();
+    userExtrasInFlight.clear();
+  }
+}
+
+async function getCachedUserExtras(
+  userId: number,
+  isAdmin: boolean
+): Promise<{ unreadNotifications: number; walletBalance: number }> {
+  const now = Date.now();
+  const cached = userExtrasCache.get(userId);
+  if (cached && cached.expiresAt > now) {
+    return {
+      unreadNotifications: cached.unreadNotifications,
+      walletBalance: cached.walletBalance,
+    };
+  }
+  const existing = userExtrasInFlight.get(userId);
+  if (existing) return existing;
+
+  const p = (async () => {
+    await connectDB();
+    const [unread, wallet] = await Promise.all([
+      Notification.countDocuments(
+        isAdmin ? { read_at: null } : { notifiable_id: userId, read_at: null }
+      ),
+      Wallet.findOne({ user_id: userId, deleted_at: null })
+        .select("amount")
+        .lean<{ amount?: number }>(),
+    ]);
+    const val = {
+      unreadNotifications: unread,
+      walletBalance: Number(wallet?.amount || 0),
+    };
+    userExtrasCache.set(userId, { ...val, expiresAt: Date.now() + USER_EXTRAS_TTL_MS });
+    return val;
+  })().finally(() => {
+    userExtrasInFlight.delete(userId);
+  });
+
+  userExtrasInFlight.set(userId, p);
+  return p;
+}
+
 export async function getInitialAppBootstrap(): Promise<InitialAppBootstrap> {
   try {
     const [user, settings, currency, multiVendor, pharmaActive] = await Promise.all([
@@ -50,14 +109,10 @@ export async function getInitialAppBootstrap(): Promise<InitialAppBootstrap> {
     let walletBalance = 0;
 
     if (user) {
-      await connectDB();
       const isAdmin = user.roles.includes("admin") || user.roles.includes("demo_admin");
-      const [unread, wallet] = await Promise.all([
-        Notification.countDocuments(isAdmin ? { read_at: null } : { notifiable_id: user.id, read_at: null }),
-        Wallet.findOne({ user_id: user.id, deleted_at: null }).lean<{ amount?: number }>(),
-      ]);
-      unreadNotifications = unread;
-      walletBalance = Number(wallet?.amount || 0);
+      const extras = await getCachedUserExtras(user.id, isAdmin);
+      unreadNotifications = extras.unreadNotifications;
+      walletBalance = extras.walletBalance;
     }
 
     return {

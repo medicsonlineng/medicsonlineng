@@ -4,6 +4,7 @@ import { getSessionUser, verifyPassword, hashPassword, clearSessionCookie, clear
 import { getOrCreateWallet, initiateWalletTopupGateway } from "@/lib/payments";
 import { getApprovedPaymentGateways, resolveRequestOrigin } from "@/lib/settings";
 import { clearModelMedia, syncMediaFromUrl } from "@/lib/media";
+import { clearUserBootstrapCache } from "@/lib/bootstrap";
 import { dispatchNotification } from "@/lib/notifications";
 import {
   User,
@@ -379,11 +380,13 @@ export async function POST(request: NextRequest) {
 
   if (action === "mark_notification_read" && body.id) {
     await Notification.updateOne({ id: String(body.id), notifiable_id: user.id }, { $set: { read_at: new Date() } });
+    clearUserBootstrapCache(user.id);
     return NextResponse.json({ status: true, message: "Notification marked as read." });
   }
 
   if (action === "mark_notifications_read") {
     await Notification.updateMany({ notifiable_id: user.id, read_at: null }, { $set: { read_at: new Date() } });
+    clearUserBootstrapCache(user.id);
     return NextResponse.json({ status: true, message: "All notifications marked as read." });
   }
 

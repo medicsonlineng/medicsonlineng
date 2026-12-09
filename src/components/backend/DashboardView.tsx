@@ -8,6 +8,10 @@ import {
   DashboardAppointmentCalendar,
   type CalendarAppointmentEvent,
 } from "@/components/backend/DashboardAppointmentCalendar";
+import {
+  getSwrClientCache,
+  setSwrClientCache,
+} from "@/lib/client-select-cache";
 
 interface DashboardPayload {
   role: string;
@@ -67,12 +71,15 @@ export function DashboardView({
   heading?: string;
 }) {
   const { user, theme, flags, formatCurrency } = useApp();
-  const [data, setData] = useState<DashboardPayload | null>(null);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [statusPeriod, setStatusPeriod] = useState<"year" | "month" | "week">("year");
   const [revenuePeriod, setRevenuePeriod] = useState<"year" | "month" | "week">("year");
-  const [loading, setLoading] = useState(true);
+  const initialDashKey = `dash:${roleOverride || user?.id || 0}:${dateFrom}:${dateTo}:${statusPeriod}:${revenuePeriod}`;
+  const [data, setData] = useState<DashboardPayload | null>(() =>
+    getSwrClientCache<DashboardPayload>(initialDashKey)
+  );
+  const [loading, setLoading] = useState<boolean>(() => !getSwrClientCache(initialDashKey));
 
   const revChartRef = useRef<HTMLDivElement>(null);
   const statusChartRef = useRef<HTMLDivElement>(null);
@@ -84,7 +91,14 @@ export function DashboardView({
       sPeriod = statusPeriod,
       rPeriod = revenuePeriod
     ) => {
-      setLoading(true);
+      const cacheKey = `dash:${roleOverride || user?.id || 0}:${from}:${to}:${sPeriod}:${rPeriod}`;
+      const cached = getSwrClientCache<DashboardPayload>(cacheKey);
+      if (cached) {
+        setData(cached);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       try {
         const qs = new URLSearchParams();
         if (roleOverride) qs.set("role", roleOverride);
@@ -99,12 +113,15 @@ export function DashboardView({
           cache: "no-store",
         });
         const json = await res.json();
-        if (json.status) setData(json);
+        if (json.status) {
+          setData(json);
+          setSwrClientCache(cacheKey, json, 25_000);
+        }
       } finally {
         setLoading(false);
       }
     },
-    [dateFrom, dateTo, statusPeriod, revenuePeriod, roleOverride]
+    [dateFrom, dateTo, statusPeriod, revenuePeriod, roleOverride, user?.id]
   );
 
   useEffect(() => {

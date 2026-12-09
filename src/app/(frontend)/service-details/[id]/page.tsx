@@ -77,7 +77,7 @@ export default async function ServiceDetailsPage({
                   </div>
                 </div>
 
-                <Link href={`/booking/${service.id}`} className="btn btn-secondary btn-lg px-5">
+                <Link href={`/booking/${service.id}`} prefetch={false} className="btn btn-secondary btn-lg px-5">
                   <i className="ph ph-calendar-plus me-2" /> Book Appointment Now
                 </Link>
               </div>
