@@ -68,7 +68,8 @@ export default function StaffMyProfilePage() {
   const [googleStatus, setGoogleStatus] = useState<{
     connected: boolean;
     has_client_config: boolean;
-  }>({ connected: false, has_client_config: false });
+    google_email?: string | null;
+  }>({ connected: false, has_client_config: false, google_email: null });
 
   useEffect(() => {
     setLoading(true);
@@ -121,6 +122,7 @@ export default function StaffMyProfilePage() {
           setGoogleStatus({
             connected: Boolean(gRes.connected),
             has_client_config: Boolean(gRes.has_client_config),
+            google_email: gRes.google_email || null,
           });
         }
       })
@@ -128,6 +130,10 @@ export default function StaffMyProfilePage() {
 
     if (typeof window !== "undefined") {
       const qs = new URLSearchParams(window.location.search);
+      const tabParam = qs.get("tab");
+      if (tabParam === "google" || tabParam === "password" || tabParam === "bank" || tabParam === "info") {
+        setActiveTab(tabParam);
+      }
       if (qs.get("google_connected") === "1") {
         setActiveTab("google");
         toast.success("Google Calendar connected for Google Meet consultations!");
@@ -947,6 +953,14 @@ export default function StaffMyProfilePage() {
                   <p className="small text-muted">
                     Connect your Google account to automatically generate Google Meet consultation links when confirming or booking online telemed appointments.
                   </p>
+                  {googleStatus.connected && googleStatus.google_email && (
+                    <div className="alert alert-success py-2 px-3 small mb-3 d-flex align-items-center gap-2">
+                      <i className="ph ph-check-circle fs-5" />
+                      <span>
+                        Synced Calendar Account: <strong>{googleStatus.google_email}</strong>
+                      </span>
+                    </div>
+                  )}
                   <div className="d-flex flex-wrap gap-2">
                     <a href="/api/backend/telemed/google?redirect=1" className="btn btn-primary btn-sm">
                       <i className="ph ph-google-logo me-1" />{" "}

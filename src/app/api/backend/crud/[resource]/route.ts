@@ -511,12 +511,14 @@ export async function GET(
           .lean<Array<Record<string, unknown>>>(),
   ]);
 
-  // Strip password hashes from user collections
+  // Strip password hashes & sensitive OAuth tokens from user collections
   let sanitized: Array<Record<string, unknown>> = rows.map((r) => {
-    if ("password" in r) {
-      const copy = { ...r };
+    if ("password" in r || "google_access_token" in r || "google2fa_secret" in r) {
+      const copy: Record<string, unknown> = { ...r };
+      copy.google_meet_connected = Boolean(Number(r.is_telmet) === 1 && r.google_access_token);
       delete copy.password;
       delete copy.google2fa_secret;
+      delete copy.google_access_token;
       return copy;
     }
     return r;

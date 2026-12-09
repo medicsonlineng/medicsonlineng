@@ -7,6 +7,7 @@ import {
   resolveTenantScope,
 } from "@/lib/rbac";
 import { getMediaMap } from "@/lib/media";
+import { getSettingsMap } from "@/lib/settings";
 import {
   Appointment,
   AppointmentTransaction,
@@ -561,10 +562,22 @@ export async function GET(request: NextRequest) {
   };
 
   const availableMedicines = Math.max(0, medicinesList.length - expiredMedicines - lowStockMedicines);
+  let telemedStatus: { google_meet_enabled: boolean; doctor_google_connected: boolean } | undefined;
+  if (effectiveRole === "doctor") {
+    const [settings, docUser] = await Promise.all([
+      getSettingsMap(),
+      User.findOne({ id: user.id }).select("is_telmet google_access_token").lean<{ is_telmet?: number; google_access_token?: string }>(),
+    ]);
+    telemedStatus = {
+      google_meet_enabled: settings.google_meet_method === "1",
+      doctor_google_connected: Boolean(docUser?.is_telmet === 1 && docUser?.google_access_token),
+    };
+  }
 
   return NextResponse.json({
     status: true,
     role: effectiveRole,
+    telemed_status: telemedStatus,
     kpis: {
       total_appointments: appointments.length,
       total_revenue: round2(totalRevenue + totalCancellationRevenue),

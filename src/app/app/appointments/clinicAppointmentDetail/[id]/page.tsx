@@ -158,50 +158,88 @@ export default function ClinicAppointmentDetailPage() {
                 </div>
               </div>
 
-              {(data.start_video_link || data.join_video_link) ? (
-                <div className="alert alert-info mt-3 mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2">
-                  <div>
-                    <i className="ph ph-video-camera me-2" />
-                    <strong>
-                      Telemed Video Consultation ({data.meeting_type === "google_meet" ? "Google Meet" : "Zoom"})
-                    </strong>
-                  </div>
-                  <div className="d-flex gap-2">
-                    <button
-                      type="button"
-                      disabled={generatingLink}
-                      onClick={handleGenerateMeeting}
-                      className="btn btn-sm btn-outline-primary"
-                    >
-                      {generatingLink ? "Regenerating..." : "Regenerate Link"}
-                    </button>
-                    <a
-                      href={data.start_video_link || data.join_video_link}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn btn-sm btn-primary"
-                    >
-                      Start / Launch Video Meeting
-                    </a>
-                  </div>
-                </div>
-              ) : data.service?.is_video_consult === 1 && !["cancelled", "checkout"].includes(data.status) ? (
-                <div className="alert alert-warning mt-3 mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2">
-                  <div>
-                    <i className="ph ph-video-camera me-2" />
-                    <strong>Video Consultation Enabled</strong> — no meeting link generated yet.
-                  </div>
-                  <button
-                    type="button"
-                    disabled={generatingLink}
-                    onClick={handleGenerateMeeting}
-                    className="btn btn-sm btn-primary"
-                  >
-                    <i className="ph ph-video-camera-plus me-1" />
-                    {generatingLink ? "Generating..." : "Generate Meeting Link"}
-                  </button>
-                </div>
-              ) : null}
+              {(() => {
+                const startUrl = String(data.meet_link || data.start_video_link || data.join_video_link || "");
+                const joinUrl = String(data.meet_link || data.join_video_link || data.start_video_link || "");
+                const isGoogleMeet =
+                  data.meeting_type === "google_meet" ||
+                  Boolean(data.meet_link) ||
+                  startUrl.includes("meet.google.com");
+
+                if (startUrl) {
+                  return (
+                    <div className="alert alert-info mt-3 mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                      <div>
+                        <i className="ph ph-video-camera me-2" />
+                        <strong>
+                          Telemed Video Consultation ({isGoogleMeet ? "Google Meet" : "Zoom"})
+                        </strong>
+                        <div className="small text-muted mt-1 text-break">
+                          Patient Join URL: <code>{joinUrl}</code>
+                        </div>
+                      </div>
+                      <div className="d-flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(joinUrl);
+                            toast.success("Video consultation link copied!");
+                          }}
+                          className="btn btn-sm btn-outline-secondary"
+                        >
+                          <i className="ph ph-copy me-1" /> Copy Link
+                        </button>
+                        <button
+                          type="button"
+                          disabled={generatingLink}
+                          onClick={handleGenerateMeeting}
+                          className="btn btn-sm btn-outline-primary"
+                        >
+                          {generatingLink ? "Regenerating..." : "Regenerate Link"}
+                        </button>
+                        <a
+                          href={startUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-sm btn-primary"
+                        >
+                          {isGoogleMeet ? "Start Google Meet" : "Start Zoom Meeting"}
+                        </a>
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (data.service?.is_video_consult === 1 && !["cancelled", "checkout"].includes(data.status)) {
+                  return (
+                    <div className="alert alert-warning mt-3 mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                      <div>
+                        <i className="ph ph-video-camera me-2" />
+                        <strong>Video Consultation Enabled</strong> — no meeting link generated yet.
+                        {data.doctor_google_connected === false && (
+                          <div className="small text-muted mt-1">
+                            If using Google Meet, the doctor must connect Google Calendar under{" "}
+                            <Link href="/app/my-profile?tab=google" className="fw-semibold">
+                              My Profile → Google Calendar &amp; Meet
+                            </Link>
+                            .
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={generatingLink}
+                        onClick={handleGenerateMeeting}
+                        className="btn btn-sm btn-primary"
+                      >
+                        <i className="ph ph-video-camera-plus me-1" />
+                        {generatingLink ? "Generating..." : "Generate Meeting Link"}
+                      </button>
+                    </div>
+                  );
+                }
+                return null;
+              })()}
             </div>
           </div>
 

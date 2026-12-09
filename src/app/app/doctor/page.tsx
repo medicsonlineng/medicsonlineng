@@ -129,6 +129,18 @@ export default function DoctorsAdminPage() {
         { key: "vendor_name", label: "Clinic Admin" },
         { key: "mobile", label: "Mobile" },
         { key: "gender", label: "Gender", type: "badge" },
+        {
+          key: "google_meet_connected",
+          label: "Google Meet",
+          render: (r) =>
+            r.google_meet_connected ? (
+              <span className="badge bg-success-subtle text-success">
+                <i className="ph ph-video-camera me-1" /> Connected
+              </span>
+            ) : (
+              <span className="badge bg-secondary-subtle text-secondary">Not Synced</span>
+            ),
+        },
         { key: "email_verified_at", label: "Verified", render: (r) => (r.email_verified_at ? <span className="badge bg-success-subtle text-success">Verified</span> : <span className="badge bg-warning-subtle text-warning">Pending</span>) },
         { key: "status", label: "Status", type: "status" },
       ]}

@@ -4,6 +4,7 @@ import { connectDB } from "@/lib/db";
 import { getSettingsMap, getPrimaryCurrency } from "@/lib/settings";
 import { calculateCancellationCharge, recordAppointmentCommissions } from "@/lib/pricing";
 import { dispatchNotification } from "@/lib/notifications";
+import { provisionAppointmentTelemed, cancelAppointmentTelemedEvent } from "@/lib/telemed";
 import {
   Appointment,
   AppointmentTransaction,
@@ -347,6 +348,9 @@ export async function processAppointmentCancellation(opts: {
     commission_status: { $ne: "paid" },
   });
 
+  // Clean up Google Calendar / Meet event if provisioned
+  await cancelAppointmentTelemedEvent(opts.appointmentId).catch(() => undefined);
+
   if (preview.refundAmount > 0) {
     await dispatchNotification({
       type: "wallet_refund",
@@ -457,6 +461,11 @@ export async function finalizeAppointmentPayment(opts: {
       { appointment_id: opts.appointmentId },
       { $set: { payment_status: 1, updated_at: new Date() } }
     );
+  }
+
+  // Ensure Telemed (Google Meet / Zoom) link is provisioned for video consultations on payment confirmation
+  if (!opts.isCash || opts.transactionType.toLowerCase() === "wallet") {
+    await provisionAppointmentTelemed(opts.appointmentId).catch(() => undefined);
   }
 
   // Record commission ledger

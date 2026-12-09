@@ -91,8 +91,9 @@ export async function POST(request: NextRequest) {
 
     const apptId = Number(appt.id);
 
-    // Telemedicine link provisioning if video service
-    if (Number(service?.is_video_consultancy ?? service?.is_video_consult ?? 0) === 1) {
+    // Telemedicine link provisioning if video service (for Cash immediately; online gateways/Wallet settle & provision via finalizeAppointmentPayment)
+    const isCashMethod = paymentMethod.toLowerCase() === "cash";
+    if (isCashMethod && Number(service?.is_video_consultancy ?? service?.is_video_consult ?? 0) === 1) {
       const meeting = await provisionTelemedLink({
         appointmentId: apptId,
         serviceName: pricing.service_name,
@@ -106,6 +107,8 @@ export async function POST(request: NextRequest) {
         clinicName: clinicDoc?.name ? String(clinicDoc.name) : undefined,
         appointmentDate,
         appointmentTime: appointmentTime.slice(0, 5),
+        description,
+        sendEmail: true,
       });
       if (meeting) {
         await Appointment.updateOne(
@@ -114,7 +117,9 @@ export async function POST(request: NextRequest) {
             $set: {
               start_video_link: meeting.start_video_link,
               join_video_link: meeting.join_video_link,
+              meet_link: meeting.provider === "google_meet" ? (meeting.meet_link || meeting.join_video_link) : null,
               meeting_type: meeting.provider,
+              google_event_id: meeting.google_event_id || null,
             },
           }
         );

@@ -11,6 +11,10 @@ import {
 
 interface DashboardPayload {
   role: string;
+  telemed_status?: {
+    google_meet_enabled: boolean;
+    doctor_google_connected: boolean;
+  };
   kpis: Record<string, number>;
   charts: {
     appointment_status: Record<string, number>;
@@ -294,6 +298,26 @@ export function DashboardView({
           </span>
         </h1>
       </div>
+
+      {/* Doctor Google Calendar & Meet Sync Prompt */}
+      {isDoctor &&
+        data?.telemed_status?.google_meet_enabled &&
+        !data?.telemed_status?.doctor_google_connected && (
+          <div className="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+            <div className="d-flex align-items-center gap-2">
+              <i className="ph ph-google-logo fs-4 text-primary" />
+              <div>
+                <div className="fw-semibold">Connect Google Calendar for Google Meet</div>
+                <small className="text-muted">
+                  Google Meet telemed is enabled. Sync your Google account once to auto-generate Google Meet links for your online consultations.
+                </small>
+              </div>
+            </div>
+            <Link href="/app/my-profile?tab=google" className="btn btn-sm btn-primary">
+              <i className="ph ph-plugs-connected me-1" /> Connect Google Calendar
+            </Link>
+          </div>
+        )}
 
       {/* Performance Header + Date Filter (Matches index.blade.php L17-42) */}
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">

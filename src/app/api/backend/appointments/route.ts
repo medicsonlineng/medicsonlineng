@@ -12,7 +12,12 @@ import {
   recordAppointmentCommissions,
 } from "@/lib/pricing";
 import { processAppointmentCancellation } from "@/lib/payments";
-import { provisionTelemedLink } from "@/lib/telemed";
+import {
+  provisionTelemedLink,
+  provisionAppointmentTelemed,
+  syncAppointmentTelemedReschedule,
+  cancelAppointmentTelemedEvent,
+} from "@/lib/telemed";
 import { dispatchNotification, logActivity } from "@/lib/notifications";
 import { getMediaMap } from "@/lib/media";
 import { getPrimaryCurrency } from "@/lib/settings";
@@ -112,6 +117,15 @@ export async function GET(request: NextRequest) {
       currency,
       data: {
         ...appt,
+        meet_link: appt.meet_link || null,
+        meeting_type:
+          appt.meeting_type ||
+          (String(appt.meet_link || appt.join_video_link || "").includes("meet.google.com")
+            ? "google_meet"
+            : appt.join_video_link
+            ? "zoom"
+            : null),
+        doctor_google_connected: Boolean(Number(doctor?.is_telmet) === 1 && doctor?.google_access_token),
         patient: patient
           ? {
               id: Number(patient.id),
@@ -315,6 +329,15 @@ export async function GET(request: NextRequest) {
       encounter_status: enc ? Number(enc.status) : null,
       start_video_link: a.start_video_link || null,
       join_video_link: a.join_video_link || null,
+      meet_link: a.meet_link || null,
+      meeting_type:
+        a.meeting_type ||
+        (String(a.meet_link || a.join_video_link || "").includes("meet.google.com")
+          ? "google_meet"
+          : a.join_video_link
+          ? "zoom"
+          : null),
+      doctor_google_connected: Boolean(Number(doc?.is_telmet) === 1 && doc?.google_access_token),
     };
   });
 
@@ -421,6 +444,7 @@ export async function POST(request: NextRequest) {
       clinicName: clinicDoc?.name ? String(clinicDoc.name) : undefined,
       appointmentDate,
       appointmentTime: appointmentTime.slice(0, 5),
+      description: String(body.description || ""),
     });
     if (meeting) {
       await Appointment.updateOne(
@@ -429,7 +453,9 @@ export async function POST(request: NextRequest) {
           $set: {
             start_video_link: meeting.start_video_link,
             join_video_link: meeting.join_video_link,
+            meet_link: meeting.provider === "google_meet" ? (meeting.meet_link || meeting.join_video_link) : null,
             meeting_type: meeting.provider,
+            google_event_id: meeting.google_event_id || null,
           },
         }
       );
@@ -557,6 +583,22 @@ export async function PATCH(request: NextRequest) {
 
   const updates: Record<string, unknown> = { status: nextStatus, updated_at: new Date(), updated_by: session.id };
   if (reason) updates.reason = reason;
+  const nextDate = body.appointment_date !== undefined ? String(body.appointment_date) : undefined;
+  const nextTime = body.appointment_time !== undefined ? String(body.appointment_time) : undefined;
+  const scheduleChanged = Boolean(
+    (nextDate && nextDate !== String(appt.appointment_date || "")) ||
+    (nextTime && nextTime !== String(appt.appointment_time || ""))
+  );
+  if (nextDate) {
+    updates.appointment_date = nextDate;
+    const tStr = (nextTime || String(appt.appointment_time || "09:00")).slice(0, 5);
+    updates.start_date_time = `${nextDate} ${tStr}:00`;
+  }
+  if (nextTime) {
+    updates.appointment_time = nextTime;
+    const dStr = nextDate || String(appt.appointment_date || new Date().toISOString().slice(0, 10));
+    updates.start_date_time = `${dStr} ${nextTime.slice(0, 5)}:00`;
+  }
 
   // Handle cancellation charge & wallet refund/deduction matching PHP AppointmentsController
   if (nextStatus === "cancelled") {
@@ -579,6 +621,18 @@ export async function PATCH(request: NextRequest) {
   }
 
   await Appointment.updateOne({ id }, { $set: updates });
+
+  // Reschedule Google Calendar event or auto-provision Telemed on confirmation/check-in
+  if (scheduleChanged && appt.google_event_id) {
+    await syncAppointmentTelemedReschedule(id).catch(() => undefined);
+  }
+  if (
+    ["confirmed", "check_in"].includes(nextStatus) &&
+    !appt.meet_link &&
+    !appt.join_video_link
+  ) {
+    await provisionAppointmentTelemed(id).catch(() => undefined);
+  }
 
   if (nextPayStatus !== undefined) {
     await AppointmentTransaction.updateOne(
@@ -715,6 +769,7 @@ export async function DELETE(request: NextRequest) {
   if (!(await assertRecordTenantAccess("appointments", appt, scope, session))) {
     return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
   }
+  await cancelAppointmentTelemedEvent(id).catch(() => undefined);
   await Appointment.updateOne({ id }, { $set: { deleted_at: new Date(), deleted_by: session.id } });
   return NextResponse.json({ status: true, message: "Appointment deleted." });
 }

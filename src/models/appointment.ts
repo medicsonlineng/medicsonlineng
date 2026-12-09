@@ -23,6 +23,8 @@ export const Appointment = createKiviModel(
     "meet_link": { type: String, default: null },
     "start_video_link": { type: String, default: null },
     "join_video_link": { type: String, default: null },
+    "meeting_type": { type: String, default: null },
+    "google_event_id": { type: String, default: null },
     "created_by": { type: Number, default: null },
     "is_quick_booking": { type: Number, default: null },
     "updated_by": { type: Number, default: null },

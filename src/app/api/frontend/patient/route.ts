@@ -110,6 +110,9 @@ export async function GET(request: NextRequest) {
           appointment_time: a.appointment_time,
           status: a.status,
           is_video_consultancy: Number(a.is_video_consultancy || 0),
+          meet_link: a.meet_link || null,
+          join_video_link: a.join_video_link || null,
+          meeting_type: a.meeting_type || null,
           total_amount: Number(a.total_amount || 0),
         })),
         recent_encounters: encounters.slice(0, 4).map((e) => ({

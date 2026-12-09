@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 
@@ -12,7 +12,16 @@ const EVENT_PLACEHOLDERS = [
   "{{service_name}}",
   "{{appointment_date}}",
   "{{appointment_time}}",
+  "{{appointment_desc}}",
 ];
+
+interface DoctorGoogleSyncStatus {
+  id: number;
+  name: string;
+  email: string;
+  connected: boolean;
+  google_email: string | null;
+}
 
 export function TelemedTab({
   values,
@@ -29,6 +38,23 @@ export function TelemedTab({
 }) {
   const [testingZoom, setTestingZoom] = useState(false);
   const [zoomResult, setZoomResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [doctorStatuses, setDoctorStatuses] = useState<DoctorGoogleSyncStatus[]>([]);
+  const [myGoogleStatus, setMyGoogleStatus] = useState<{ connected: boolean; google_email?: string | null }>({
+    connected: false,
+    google_email: null,
+  });
+
+  useEffect(() => {
+    fetch("/api/backend/telemed/google", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.status) {
+          setDoctorStatuses(Array.isArray(d.doctor_statuses) ? d.doctor_statuses : []);
+          setMyGoogleStatus({ connected: Boolean(d.connected), google_email: d.google_email || null });
+        }
+      })
+      .catch(() => undefined);
+  }, []);
 
   const googleMeetEnabled = (values.google_meet_method || "0") === "1";
   const zoomEnabled = (values.is_zoom || "0") === "1";
@@ -147,8 +173,9 @@ export function TelemedTab({
             Configure your active video consultation provider matching PHP Online Service Settings.
           </small>
         </div>
-        <Link href="/app/my-profile" className="btn btn-sm btn-outline-primary">
-          <i className="ph ph-plugs-connected me-1" /> Connect Doctor Google Calendar
+        <Link href="/app/my-profile?tab=google" className="btn btn-sm btn-outline-primary">
+          <i className="ph ph-plugs-connected me-1" />
+          {myGoogleStatus.connected ? `Connected (${myGoogleStatus.google_email || "Google"})` : "Connect Doctor Google Calendar"}
         </Link>
       </div>
 
@@ -384,6 +411,79 @@ export function TelemedTab({
           </div>
         )}
       </div>
+
+      {/* Doctor Google Calendar & Meet Sync Readiness Overview */}
+      {googleMeetEnabled && doctorStatuses.length > 0 && (
+        <div className="border rounded-3 p-3">
+          <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+              <h6 className="fw-semibold mb-0">Doctor Google Calendar &amp; Meet Sync Status</h6>
+              <small className="text-muted">
+                Doctors must connect their Google Calendar once in My Profile → Google Calendar &amp; Meet to auto-generate Google Meet links.
+              </small>
+            </div>
+            <span className="badge bg-primary-subtle text-primary">
+              {doctorStatuses.filter((d) => d.connected).length} / {doctorStatuses.length} Connected
+            </span>
+          </div>
+          <div className="table-responsive" style={{ maxHeight: 240 }}>
+            <table className="table table-sm table-hover align-middle mb-0">
+              <thead>
+                <tr>
+                  <th>Doctor</th>
+                  <th>Google Calendar Account</th>
+                  <th>Meet Sync</th>
+                  <th className="text-end">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {doctorStatuses.map((doc) => (
+                  <tr key={doc.id}>
+                    <td className="small fw-semibold">
+                      {doc.name}
+                      <div className="text-muted fw-normal" style={{ fontSize: 11 }}>{doc.email}</div>
+                    </td>
+                    <td className="small">{doc.google_email || (doc.connected ? "Connected" : "-")}</td>
+                    <td>
+                      <span className={`badge ${doc.connected ? "bg-success-subtle text-success" : "bg-warning-subtle text-warning"}`}>
+                        {doc.connected ? "Connected" : "Not Connected"}
+                      </span>
+                    </td>
+                    <td className="text-end">
+                      {doc.connected ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-danger py-0 px-2"
+                          onClick={async () => {
+                            const res = await fetch("/api/backend/telemed/google", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ action: "disconnect_doctor", doctor_id: doc.id }),
+                            });
+                            const j = await res.json();
+                            if (j.status) {
+                              toast.success(j.message);
+                              setDoctorStatuses((prev) =>
+                                prev.map((x) => (x.id === doc.id ? { ...x, connected: false, google_email: null } : x))
+                              );
+                            } else {
+                              toast.error(j.message || "Unable to disconnect doctor.");
+                            }
+                          }}
+                        >
+                          Disconnect
+                        </button>
+                      ) : (
+                        <span className="small text-muted">Doctor signs in via My Profile</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <div className="pt-2 d-flex justify-content-end">
         <button type="submit" disabled={saving} className="btn btn-primary px-4">

@@ -191,9 +191,24 @@ export default function PatientDashboardPage() {
                               <div className="small fw-semibold text-primary">
                                 {String(a.appointment_date)} · {String(a.appointment_time)}
                               </div>
-                              <Link href={`/appointment-details/${a.id}`} className="btn btn-sm btn-outline-primary mt-2">
-                                Open Details
-                              </Link>
+                              <div className="d-flex flex-wrap justify-content-end gap-2 mt-2">
+                                {Boolean(a.meet_link || a.join_video_link) && (
+                                  <a
+                                    href={String(a.meet_link || a.join_video_link)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="btn btn-sm btn-success"
+                                  >
+                                    <i className="ph ph-video-camera me-1" />
+                                    {a.meeting_type === "google_meet" || Boolean(a.meet_link) || String(a.join_video_link || "").includes("meet.google.com")
+                                      ? "Join Google Meet"
+                                      : "Join Video"}
+                                  </a>
+                                )}
+                                <Link href={`/appointment-details/${a.id}`} className="btn btn-sm btn-outline-primary">
+                                  Open Details
+                                </Link>
+                              </div>
                             </div>
                           </div>
                         ))}

@@ -30,6 +30,9 @@ interface AppointmentRow {
   encounter_id: number | null;
   start_video_link: string | null;
   join_video_link: string | null;
+  meet_link?: string | null;
+  meeting_type?: string | null;
+  doctor_google_connected?: boolean;
 }
 
 const STATUS_BADGE: Record<string, string> = {
@@ -442,39 +445,56 @@ export default function AppointmentsPage() {
                     </td>
                     <td className="text-end">
                       <div className="d-inline-flex gap-1">
-                        {(r.start_video_link || r.join_video_link) ? (
-                          <a
-                            href={String(r.start_video_link || r.join_video_link)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="btn btn-sm btn-success"
-                            title="Start Video Meeting"
-                          >
-                            <i className="ph ph-video-camera" />
-                          </a>
-                        ) : r.is_video_consult === 1 && !["cancelled", "checkout"].includes(r.status) ? (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const res = await fetch("/api/backend/telemed/google", {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json" },
-                                body: JSON.stringify({ action: "generate_meeting", appointment_id: r.id }),
-                              });
-                              const j = await res.json();
-                              if (j.status) {
-                                toast.success(j.message);
-                                loadData();
-                              } else {
-                                toast.error(j.message || "Unable to generate video link.");
-                              }
-                            }}
-                            className="btn btn-sm btn-outline-success"
-                            title="Generate Video Consultation Link"
-                          >
-                            <i className="ph ph-video-camera-plus" />
-                          </button>
-                        ) : null}
+                        {(() => {
+                          const videoUrl = r.meet_link || r.start_video_link || r.join_video_link;
+                          const isGMeet =
+                            r.meeting_type === "google_meet" ||
+                            Boolean(r.meet_link) ||
+                            String(videoUrl || "").includes("meet.google.com");
+                          if (videoUrl) {
+                            return (
+                              <a
+                                href={String(videoUrl)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className={`btn btn-sm ${isGMeet ? "btn-info text-white" : "btn-success"}`}
+                                title={isGMeet ? "Join / Start Google Meet" : "Start Zoom Meeting"}
+                              >
+                                <i className="ph ph-video-camera" />
+                              </a>
+                            );
+                          }
+                          if (r.is_video_consult === 1 && !["cancelled", "checkout"].includes(r.status)) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const res = await fetch("/api/backend/telemed/google", {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ action: "generate_meeting", appointment_id: r.id }),
+                                  });
+                                  const j = await res.json();
+                                  if (j.status) {
+                                    toast.success(j.message);
+                                    loadData();
+                                  } else {
+                                    toast.error(j.message || "Unable to generate video link.");
+                                  }
+                                }}
+                                className="btn btn-sm btn-outline-success"
+                                title={
+                                  r.doctor_google_connected === false
+                                    ? "Generate Video Link (Doctor Google Calendar not yet synced)"
+                                    : "Generate Google Meet / Video Link"
+                                }
+                              >
+                                <i className="ph ph-video-camera-plus" />
+                              </button>
+                            );
+                          }
+                          return null;
+                        })()}
                         {r.encounter_id && (
                           <Link
                             href={`/app/encounter/encounter-detail-page/${r.encounter_id}`}

@@ -169,6 +169,19 @@ export default function PatientAppointmentListPage() {
                       </div>
 
                       <div className="d-flex flex-wrap gap-2 mt-auto pt-3 border-top">
+                        {Boolean(a.meet_link || a.join_video_link) && !["checkout", "cancelled"].includes(status) && (
+                          <a
+                            href={String(a.meet_link || a.join_video_link)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn btn-success btn-sm"
+                          >
+                            <i className="ph ph-video-camera me-1" />
+                            {a.meeting_type === "google_meet" || Boolean(a.meet_link) || String(a.join_video_link || "").includes("meet.google.com")
+                              ? "Join Google Meet"
+                              : "Join Video Call"}
+                          </a>
+                        )}
                         <Link href={`/appointment-details/${a.id}`} className="btn btn-primary btn-sm">
                           View Details
                         </Link>

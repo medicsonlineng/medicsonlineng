@@ -432,18 +432,29 @@ export default function PatientAppointmentDetailPage({
                   </div>
                 </div>
 
-                {Boolean(data.join_video_link) && (
-                  <div className="mt-3 pt-3 border-top">
-                    <a
-                      href={String(data.join_video_link)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn btn-success"
-                    >
-                      <i className="ph ph-video-camera me-2" /> Join Video Consultation
-                    </a>
-                  </div>
-                )}
+                {Boolean(data.meet_link || data.join_video_link) && !["cancelled", "checkout"].includes(apptStatus) && (() => {
+                  const joinUrl = String(data.meet_link || data.join_video_link);
+                  const isGMeet = data.meeting_type === "google_meet" || Boolean(data.meet_link) || joinUrl.includes("meet.google.com");
+                  return (
+                    <div className="mt-3 pt-3 border-top d-flex flex-wrap align-items-center justify-content-between gap-2">
+                      <div>
+                        <span className="badge bg-success-subtle text-success me-2">
+                          {isGMeet ? "Google Meet Ready" : "Zoom Video Ready"}
+                        </span>
+                        <small className="text-muted">Click to launch your online video consultation room.</small>
+                      </div>
+                      <a
+                        href={joinUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-success"
+                      >
+                        <i className="ph ph-video-camera me-2" />
+                        {isGMeet ? "Join Google Meet" : "Join Video Consultation"}
+                      </a>
+                    </div>
+                  );
+                })()}
 
                 {Boolean(data.appointment_extra_info) && (
                   <div className="mt-3 pt-3 border-top">

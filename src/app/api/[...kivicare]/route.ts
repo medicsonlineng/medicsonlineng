@@ -13,6 +13,7 @@ import {
   recordAppointmentCommissions,
 } from "@/lib/pricing";
 import { getSettingsMap, getPrimaryCurrency, isPluginActive, BRAND_NAME } from "@/lib/settings";
+import { provisionAppointmentTelemed } from "@/lib/telemed";
 import { getMediaMap } from "@/lib/media";
 import { dispatchNotification } from "@/lib/notifications";
 import {
@@ -135,6 +136,8 @@ async function handleRequest(
       currency,
       is_multi_vendor: settings.is_multi_vendor === "1",
       is_telemed_setting: settings.is_telemed_setting === "1",
+      google_meet_method: settings.google_meet_method === "1",
+      is_zoom: settings.is_zoom === "1",
       is_pharma_active: pharmaActive,
       is_cancellation_charge: settings.is_cancellation_charge === "1",
       cancellation_charge: Number(settings.cancellation_charge || 0),
@@ -156,6 +159,12 @@ async function handleRequest(
         sadad: settings.sadad_payment_method === "1",
       },
     });
+  }
+
+  if (endpoint === "google-key") {
+    const settings = await getSettingsMap();
+    const enabled = settings.google_meet_method === "1" || settings.is_zoom === "1" ? 1 : 0;
+    return NextResponse.json(enabled);
   }
 
   // ============ 2. PUBLIC CATALOGS (CLINICS, DOCTORS, SERVICES, CATEGORIES, SLOTS, WORLD, CMS) ============
@@ -313,16 +322,76 @@ async function handleRequest(
     const q: Record<string, unknown> = { deleted_at: null };
     if (user.roles.includes("user")) q.user_id = user.id;
     else if (user.roles.includes("doctor")) q.doctor_id = user.id;
-    const appts = await Appointment.find(q).sort({ id: -1 }).limit(100).lean();
-    return NextResponse.json({ status: true, data: appts });
+    const appts = await Appointment.find(q).sort({ id: -1 }).limit(100).lean<Array<Record<string, unknown>>>();
+    return NextResponse.json({
+      status: true,
+      data: appts.map((a) => ({
+        ...a,
+        google_link: a.meet_link || null,
+        zoom_link: a.start_video_link || null,
+      })),
+    });
   }
 
   if (endpoint === "appointment-detail") {
     const aid = Number(sp.get("appointment_id") || sp.get("id") || 0);
-    const appt = await Appointment.findOne({ id: aid, deleted_at: null }).lean();
+    const appt = await Appointment.findOne({ id: aid, deleted_at: null }).lean<Record<string, unknown>>();
     const tx = await AppointmentTransaction.findOne({ appointment_id: aid }).lean();
     const enc = await PatientEncounter.findOne({ appointment_id: aid, deleted_at: null }).lean();
-    return NextResponse.json({ status: Boolean(appt), data: appt ? { ...appt, transaction: tx, encounter: enc } : null });
+    return NextResponse.json({
+      status: Boolean(appt),
+      data: appt
+        ? {
+            ...appt,
+            google_link: appt.meet_link || null,
+            zoom_link: appt.start_video_link || null,
+            transaction: tx,
+            encounter: enc,
+          }
+        : null,
+    });
+  }
+
+  // PHP-parity Google Meet / Telemed mobile & controller endpoints
+  if (endpoint === "google_connect" || endpoint === "google-connect") {
+    const aid = Number(sp.get("id") || sp.get("appointment_id") || 0);
+    const appt = await Appointment.findOne({ id: aid, deleted_at: null }).lean<Record<string, unknown>>();
+    const url = appt?.meet_link || appt?.join_video_link || appt?.start_video_link;
+    if (!url) {
+      return NextResponse.json({ status: false, message: "No Google Meet link available." }, { status: 404 });
+    }
+    return NextResponse.redirect(String(url));
+  }
+
+  if (endpoint === "store-access-token" && method === "POST") {
+    await User.updateOne(
+      { id: user.id },
+      {
+        $set: {
+          google_access_token: JSON.stringify(body),
+          is_telmet: Number(body.is_telmet ?? 1),
+          updated_at: new Date(),
+        },
+      }
+    );
+    return NextResponse.json({ status: true, message: "Token stored successfully" });
+  }
+
+  if ((endpoint === "token-revoke" || endpoint === "revoke-token") && method === "POST") {
+    await User.updateOne(
+      { id: user.id },
+      { $set: { google_access_token: null, is_telmet: 0, updated_at: new Date() } }
+    );
+    return NextResponse.json({ status: true, message: "Logged out successfully" });
+  }
+
+  if (endpoint === "generate-meet-link" && method === "POST") {
+    const aid = Number(body.appointment_id || body.id || 0);
+    const res = await provisionAppointmentTelemed(aid, { force: true, cancelPrevious: true, sendEmail: true });
+    return NextResponse.json(
+      { status: res.ok, data: res.meeting || null, message: res.reason || "Google Meet link generated." },
+      { status: res.ok ? 200 : 422 }
+    );
   }
 
   if (endpoint === "save-booking" && method === "POST") {
@@ -359,7 +428,9 @@ async function handleRequest(
       variables: { id: Number(appt.id), user_id: user.id, doctor_id: doctorId },
       recipientUserIds: [user.id, doctorId].filter(Boolean),
     });
-    return NextResponse.json({ status: true, data: appt, message: "Booking saved." }, { status: 201 });
+    const telemedRes = await provisionAppointmentTelemed(Number(appt.id), { sendEmail: true }).catch(() => ({ ok: false }));
+    const freshAppt = telemedRes?.ok ? await Appointment.findOne({ id: Number(appt.id) }).lean() : appt;
+    return NextResponse.json({ status: true, data: freshAppt, message: "Booking saved." }, { status: 201 });
   }
 
   if (endpoint === "update-status" && method === "POST") {

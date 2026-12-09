@@ -123,6 +123,15 @@ export async function GET(request: NextRequest) {
       status: true,
       data: {
         ...appt,
+        meet_link: appt.meet_link || null,
+        google_link: appt.meet_link || null,
+        meeting_type:
+          appt.meeting_type ||
+          (String(appt.meet_link || appt.join_video_link || "").includes("meet.google.com")
+            ? "google_meet"
+            : appt.join_video_link
+            ? "zoom"
+            : null),
         transaction: tx,
         clinic,
         service,
@@ -190,6 +199,15 @@ export async function GET(request: NextRequest) {
     }
     return {
       ...a,
+      meet_link: a.meet_link || null,
+      google_link: a.meet_link || null,
+      meeting_type:
+        a.meeting_type ||
+        (String(a.meet_link || a.join_video_link || "").includes("meet.google.com")
+          ? "google_meet"
+          : a.join_video_link
+          ? "zoom"
+          : null),
       transaction: tx,
       refund_amount: refundAmount,
       clinic_name: String(cMap.get(Number(a.clinic_id))?.name || ""),

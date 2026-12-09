@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/db";
 import { getEnrichedClinics, getEnrichedDoctors, getEnrichedServices } from "@/lib/frontend-data";
 import { calculateServicePricing, generateAvailableTimeSlots } from "@/lib/pricing";
 import { finalizeAppointmentPayment } from "@/lib/payments";
+import { provisionAppointmentTelemed } from "@/lib/telemed";
 import { hashPassword } from "@/lib/auth";
 import {
   User,
@@ -129,6 +130,8 @@ export async function POST(request: NextRequest) {
       paidAmount: pricing.total_amount,
       isCash: true,
     });
+
+    await provisionAppointmentTelemed(Number(appt.id), { sendEmail: true }).catch(() => undefined);
 
     return NextResponse.json({
       status: true,
