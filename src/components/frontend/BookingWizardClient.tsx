@@ -72,7 +72,7 @@ export function BookingWizardClient({
 
   const [medicalHistory, setMedicalHistory] = useState("");
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
-  const [paymentMethod, setPaymentMethod] = useState("cash");
+  const [paymentMethod, setPaymentMethod] = useState("");
   const [pricing, setPricing] = useState<PricingState | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -212,9 +212,13 @@ export function BookingWizardClient({
       toast.error("Please select clinic, doctor, and an available time slot.");
       return;
     }
+    if (!paymentMethod) {
+      toast.error("No active payment option is currently enabled by administrator.");
+      return;
+    }
     if (paymentMethod.toLowerCase() === "wallet" && pricing && pricing.wallet_balance < payableNow) {
       toast.error(
-        `Insufficient wallet balance (${formatCurrency(pricing.wallet_balance)}). Please choose Paystack, Flutterwave, Cash, or top up your wallet.`
+        `Insufficient wallet balance (${formatCurrency(pricing.wallet_balance)}). Please select another active payment option or top up your wallet.`
       );
       return;
     }
@@ -652,38 +656,47 @@ export function BookingWizardClient({
                   </div>
                 )}
                 <div className="section-bg rounded p-3 d-flex flex-column gap-2">
-                  {(pricing?.payment_methods || ["cash", "Wallet"]).map(
-                    (method) => (
-                      <label
-                        key={method}
-                        className={`d-flex align-items-center justify-content-between p-3 rounded bg-body border cursor-pointer ${
-                          paymentMethod === method ? "border-primary border-2" : ""
-                        }`}
-                      >
-                        <span className="d-flex align-items-center gap-3">
-                          <img
-                            src={getGatewayIconUrl(method)}
-                            width={24}
-                            height={24}
-                            alt={getGatewayDisplayLabel(method)}
-                          />
-                          <span className="fw-semibold">
-                            {getGatewayDisplayLabel(method)}
-                            {method.toLowerCase() === "wallet" && pricing && (
-                              <small className="text-success ms-2">
-                                (Balance: {formatCurrency(pricing.wallet_balance)})
-                              </small>
-                            )}
+                  {!pricing ? (
+                    <div className="text-muted small py-2">Loading active payment options...</div>
+                  ) : pricing.payment_methods.length === 0 ? (
+                    <div className="alert alert-warning small mb-0">
+                      <i className="ph ph-warning-circle me-1" />
+                      No active payment methods are currently enabled by the administrator.
+                    </div>
+                  ) : (
+                    pricing.payment_methods.map(
+                      (method) => (
+                        <label
+                          key={method}
+                          className={`d-flex align-items-center justify-content-between p-3 rounded bg-body border cursor-pointer ${
+                            paymentMethod === method ? "border-primary border-2" : ""
+                          }`}
+                        >
+                          <span className="d-flex align-items-center gap-3">
+                            <img
+                              src={getGatewayIconUrl(method)}
+                              width={24}
+                              height={24}
+                              alt={getGatewayDisplayLabel(method)}
+                            />
+                            <span className="fw-semibold">
+                              {getGatewayDisplayLabel(method)}
+                              {method.toLowerCase() === "wallet" && pricing && (
+                                <small className="text-success ms-2">
+                                  (Balance: {formatCurrency(pricing.wallet_balance)})
+                                </small>
+                              )}
+                            </span>
                           </span>
-                        </span>
-                        <input
-                          type="radio"
-                          className="form-check-input"
-                          name="booking_payment_method"
-                          checked={paymentMethod === method}
-                          onChange={() => setPaymentMethod(method)}
-                        />
-                      </label>
+                          <input
+                            type="radio"
+                            className="form-check-input"
+                            name="booking_payment_method"
+                            checked={paymentMethod === method}
+                            onChange={() => setPaymentMethod(method)}
+                          />
+                        </label>
+                      )
                     )
                   )}
                 </div>
@@ -718,7 +731,7 @@ export function BookingWizardClient({
                 <button
                   type="button"
                   className="btn btn-secondary px-5"
-                  disabled={submitting}
+                  disabled={submitting || !pricing?.payment_methods?.length || !paymentMethod}
                   onClick={handleConfirmBooking}
                 >
                   {submitting ? "Processing..." : `Pay ${formatCurrency(payableNow)} & Confirm`}

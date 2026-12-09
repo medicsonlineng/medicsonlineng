@@ -21,9 +21,12 @@ export async function GET(request: NextRequest) {
 
   const baseUrl = resolveRequestOrigin(request);
   const entityId = purpose === "wallet_topup" ? userId : appointmentId;
+  const returnTo = sp.get("return_to") === "quick_booking" ? "quick_booking" : "";
   const failTarget =
     purpose === "wallet_topup"
       ? `${baseUrl}/wallet-history`
+      : returnTo === "quick_booking"
+      ? `${baseUrl}/quick-booking`
       : appointmentId > 0
       ? `${baseUrl}/appointment-details/${appointmentId}`
       : `${baseUrl}/appointment-list`;
@@ -89,6 +92,9 @@ export async function GET(request: NextRequest) {
         isAdvance,
         isCash: false,
       });
+    }
+    if (returnTo === "quick_booking") {
+      return NextResponse.redirect(`${baseUrl}/quick-booking?payment=success&appointment_id=${appointmentId}`);
     }
     return NextResponse.redirect(`${baseUrl}/appointment-details/${appointmentId}?payment=success`);
   }

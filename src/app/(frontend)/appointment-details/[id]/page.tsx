@@ -709,7 +709,9 @@ export default function PatientAppointmentDetailPage({
                 <div className="d-flex flex-column gap-2 font-size-14">
                   <div className="d-flex justify-content-between">
                     <span className="text-muted">Method</span>
-                    <span className="text-uppercase fw-semibold">{String(tx.transaction_type || "cash")}</span>
+                    <span className="fw-semibold">
+                      {tx.transaction_type ? getGatewayDisplayLabel(String(tx.transaction_type)) : "—"}
+                    </span>
                   </div>
                   <div className="d-flex justify-content-between">
                     <span className="text-muted">Payment Status</span>

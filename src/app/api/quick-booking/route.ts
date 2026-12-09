@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getEnrichedClinics, getEnrichedDoctors, getEnrichedServices } from "@/lib/frontend-data";
 import { calculateServicePricing, generateAvailableTimeSlots } from "@/lib/pricing";
-import { finalizeAppointmentPayment } from "@/lib/payments";
-import { provisionAppointmentTelemed } from "@/lib/telemed";
-import { hashPassword } from "@/lib/auth";
+import { initiatePaymentGateway } from "@/lib/payments";
+import { getApprovedPaymentGateways, resolveActiveBookingPaymentGateway, resolveRequestOrigin } from "@/lib/settings";
+import { getSessionUser, hashPassword } from "@/lib/auth";
 import {
   User,
   Role,
@@ -30,9 +30,24 @@ export async function GET(request: NextRequest) {
   const lng = lngParam !== null && lngParam !== "" ? Number(lngParam) : undefined;
   const radiusKm = radiusParam !== null && radiusParam !== "" ? Number(radiusParam) : undefined;
 
+  if (step === "payment_methods") {
+    const sessionUser = await getSessionUser();
+    const methods = await getApprovedPaymentGateways({
+      includeCash: true,
+      includeWallet: Boolean(sessionUser),
+    });
+    return NextResponse.json({ status: true, data: methods });
+  }
   if (step === "services") {
-    const services = await getEnrichedServices({ clinicId, categoryId, limit: 100 });
-    return NextResponse.json({ status: true, data: services });
+    const [services, sessionUser] = await Promise.all([
+      getEnrichedServices({ clinicId, categoryId, limit: 100 }),
+      getSessionUser(),
+    ]);
+    const paymentMethods = await getApprovedPaymentGateways({
+      includeCash: true,
+      includeWallet: Boolean(sessionUser),
+    });
+    return NextResponse.json({ status: true, data: services, payment_methods: paymentMethods });
   }
   if (step === "clinics") {
     let clinics = await getEnrichedClinics({ serviceId, categoryId, lat, lng, radiusKm });
@@ -96,9 +111,22 @@ export async function POST(request: NextRequest) {
     const appointmentDate = String(body.appointment_date);
     const appointmentTime = String(body.appointment_time);
 
+    const sessionUser = await getSessionUser();
+    const allowWallet = Boolean(sessionUser && Number(sessionUser.id) === Number(patient.id));
+    const requestedMethod = body.payment_method ? String(body.payment_method).trim() : null;
+    const resolvedGateway = await resolveActiveBookingPaymentGateway(requestedMethod, {
+      includeCash: true,
+      includeWallet: allowWallet,
+    });
+    if (!resolvedGateway.ok) {
+      return NextResponse.json({ status: false, message: resolvedGateway.message }, { status: 422 });
+    }
+    const paymentMethod = resolvedGateway.gateway.id;
+    const isCashMethod = paymentMethod.toLowerCase() === "cash";
+
     const pricing = await calculateServicePricing(serviceId, doctorId, clinicId);
     const appt = await createWithAutoId(Appointment, "appointments", {
-      status: "confirmed",
+      status: isCashMethod ? "confirmed" : "pending",
       start_date_time: `${appointmentDate} ${appointmentTime}:00`,
       user_id: Number(patient.id),
       clinic_id: clinicId,
@@ -113,9 +141,10 @@ export async function POST(request: NextRequest) {
       appointment_extra_info: String(body.note || "Quick Booking"),
     });
 
+    const apptId = Number(appt.id);
     await createWithAutoId(AppointmentTransaction, "appointment_transactions", {
-      appointment_id: Number(appt.id),
-      transaction_type: "cash",
+      appointment_id: apptId,
+      transaction_type: paymentMethod.toLowerCase(),
       total_amount: pricing.total_amount,
       tax_percentage: JSON.stringify(pricing.exclusive_tax_data),
       inclusive_tax: JSON.stringify(pricing.inclusive_tax_data),
@@ -123,21 +152,35 @@ export async function POST(request: NextRequest) {
       payment_status: 0,
     });
 
-    await finalizeAppointmentPayment({
-      appointmentId: Number(appt.id),
-      transactionType: "cash",
-      externalTransactionId: `QB-${appt.id}`,
-      paidAmount: pricing.total_amount,
-      isCash: true,
+    const payment = await initiatePaymentGateway({
+      appointmentId: apptId,
+      userId: Number(patient.id),
+      amount: pricing.total_amount,
+      method: paymentMethod,
+      isAdvance: false,
+      customerEmail: email,
+      customerName: `${firstName} ${lastName}`.trim() || "Patient",
+      customerPhone: mobile,
+      origin: resolveRequestOrigin(request),
+      returnTo: "quick_booking",
     });
 
-    await provisionAppointmentTelemed(Number(appt.id), { sendEmail: true }).catch(() => undefined);
+    if (!payment.status) {
+      return NextResponse.json(
+        { status: false, appointment_id: apptId, message: payment.message || "Payment initiation failed." },
+        { status: 400 }
+      );
+    }
 
     return NextResponse.json({
       status: true,
-      appointment_id: appt.id,
+      appointment_id: apptId,
       total_amount: pricing.total_amount,
-      message: "Quick booking confirmed!",
+      payment_method: paymentMethod,
+      payment,
+      message: payment.redirectUrl
+        ? `Redirecting to ${resolvedGateway.gateway.label} checkout...`
+        : payment.message || "Quick booking confirmed!",
     });
   } catch (err) {
     console.error("[Quick Booking POST]", err);

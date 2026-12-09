@@ -369,6 +369,74 @@ export async function getEnabledPaymentMethods(includeCash = true): Promise<stri
   return gateways.map((g) => g.id);
 }
 
+function normalizePaymentMethodKey(raw: string): string {
+  const low = raw.trim().toLowerCase();
+  if (low === "razorpay" || low === "razor_payment_method") return "razor";
+  if (low === "phonepe" || low === "phonepay_payment_method") return "phonepay";
+  if (low === "cinetpay" || low === "cinet_payment_method") return "cinet";
+  if (low === "str_payment_method") return "stripe";
+  if (low === "paystack_payment_method") return "paystack";
+  if (low === "flutterwave_payment_method") return "flutterwave";
+  if (low === "paypal_payment_method") return "paypal";
+  if (low === "airtel_payment_method") return "airtel";
+  if (low === "midtrans_payment_method") return "midtrans";
+  if (low === "sadad_payment_method") return "sadad";
+  return low;
+}
+
+export async function resolveActiveBookingPaymentGateway(
+  requestedMethod?: string | null,
+  opts?: {
+    includeCash?: boolean;
+    includeWallet?: boolean;
+    requireConfigured?: boolean;
+  }
+): Promise<
+  | { ok: true; gateway: ApprovedPaymentGateway; gateways: ApprovedPaymentGateway[] }
+  | { ok: false; message: string; gateways: ApprovedPaymentGateway[] }
+> {
+  const approved = await getApprovedPaymentGateways({
+    includeCash: opts?.includeCash ?? true,
+    includeWallet: opts?.includeWallet ?? true,
+  });
+  const gateways = opts?.requireConfigured
+    ? approved.filter((g) => !g.isDigital || g.configured)
+    : approved;
+
+  if (gateways.length === 0) {
+    return {
+      ok: false,
+      message: "No active payment option is currently enabled by the administrator.",
+      gateways,
+    };
+  }
+
+  const raw = String(requestedMethod || "").trim();
+  if (!raw) {
+    return { ok: true, gateway: gateways[0], gateways };
+  }
+
+  const targetNorm = normalizePaymentMethodKey(raw);
+  const matched = gateways.find(
+    (g) =>
+      normalizePaymentMethodKey(g.id) === targetNorm ||
+      g.label.toLowerCase() === raw.toLowerCase() ||
+      g.key.toLowerCase() === raw.toLowerCase()
+  );
+
+  if (!matched) {
+    return {
+      ok: false,
+      message: `"${raw}" payment option is disabled by administrator. Active option(s): ${gateways
+        .map((g) => g.label)
+        .join(", ")}.`,
+      gateways,
+    };
+  }
+
+  return { ok: true, gateway: matched, gateways };
+}
+
 export function resolveRequestOrigin(request?: {
   headers?: Headers;
   nextUrl?: { origin?: string };

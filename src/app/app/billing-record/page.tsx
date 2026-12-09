@@ -71,6 +71,7 @@ export default function BillingRecordsPage() {
   const [doctors, setDoctors] = useState<OptionItem[]>([]);
   const [patients, setPatients] = useState<OptionItem[]>([]);
   const [services, setServices] = useState<OptionItem[]>([]);
+  const [paymentMethods, setPaymentMethods] = useState<Array<{ id: string; label: string }>>([]);
 
   // Bulk select
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -163,11 +164,23 @@ export default function BillingRecordsPage() {
       fetchOpt("doctors", (r) => `Dr. ${String(r.first_name || "")} ${String(r.last_name || "")}`.trim()),
       fetchOpt("customers", (r) => `${String(r.first_name || "")} ${String(r.last_name || "")}`.trim()),
       fetchOpt("services", (r) => String(r.name || `Service #${r.id}`)),
-    ]).then(([cl, doc, pat, svc]) => {
+      fetch("/api/backend/select-options?resources=payment_methods", { credentials: "include" })
+        .then((r) => r.json())
+        .then((d) =>
+          Array.isArray(d?.data?.payment_methods)
+            ? d.data.payment_methods.map((g: { method_id?: string; label?: string }) => ({
+                id: String(g.method_id || "").toLowerCase(),
+                label: String(g.label || g.method_id || ""),
+              }))
+            : []
+        )
+        .catch(() => []),
+    ]).then(([cl, doc, pat, svc, pms]) => {
       setClinics(cl);
       setDoctors(doc);
       setPatients(pat);
       setServices(svc);
+      setPaymentMethods(pms);
     });
   }, []);
 
@@ -188,7 +201,7 @@ export default function BillingRecordsPage() {
       final_total_amount: 0,
       date: new Date().toISOString().slice(0, 10),
       payment_status: 0,
-      payment_method: "cash",
+      payment_method: paymentMethods[0]?.id || "",
     });
     setDrawerOpen(true);
   };
@@ -211,7 +224,7 @@ export default function BillingRecordsPage() {
       final_total_amount: totalAmt,
       date: row.date || new Date().toISOString().slice(0, 10),
       payment_status: Number(row.payment_status ?? 0),
-      payment_method: row.payment_method || "cash",
+      payment_method: row.payment_method || paymentMethods[0]?.id || "",
     });
     setDrawerOpen(true);
   };
@@ -488,6 +501,24 @@ export default function BillingRecordsPage() {
                     >
                       <option value="0">Pending</option>
                       <option value="1">Paid</option>
+                    </select>
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label small fw-semibold">Active Payment Method</label>
+                    <select
+                      className="form-select"
+                      value={String(formState.payment_method ?? "")}
+                      onChange={(e) => setFormState({ ...formState, payment_method: e.target.value })}
+                    >
+                      {paymentMethods.length === 0 ? (
+                        <option value="">No active payment methods enabled</option>
+                      ) : (
+                        paymentMethods.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))
+                      )}
                     </select>
                   </div>
                 </div>

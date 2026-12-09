@@ -4,7 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import { calculateServicePricing } from "@/lib/pricing";
 import { initiatePaymentGateway } from "@/lib/payments";
 import { provisionTelemedLink } from "@/lib/telemed";
-import { resolveRequestOrigin } from "@/lib/settings";
+import { resolveActiveBookingPaymentGateway, resolveRequestOrigin } from "@/lib/settings";
 import {
   Appointment,
   AppointmentTransaction,
@@ -31,7 +31,15 @@ export async function POST(request: NextRequest) {
     let doctorUserId = Number(body.doctor_id || 0);
     const appointmentDate = String(body.appointment_date || "");
     const appointmentTime = String(body.appointment_time || "");
-    const paymentMethod = String(body.payment_method || "cash");
+    const requestedMethod = body.payment_method ? String(body.payment_method).trim() : null;
+    const resolvedGateway = await resolveActiveBookingPaymentGateway(requestedMethod, {
+      includeCash: true,
+      includeWallet: true,
+    });
+    if (!resolvedGateway.ok) {
+      return NextResponse.json({ status: false, message: resolvedGateway.message }, { status: 422 });
+    }
+    const paymentMethod = resolvedGateway.gateway.id;
     const otherPatientId = body.otherpatient_id ? Number(body.otherpatient_id) : null;
     const description = String(body.description || body.appointment_extra_info || "");
 

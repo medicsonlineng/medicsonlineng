@@ -29,6 +29,7 @@ export interface PaymentInitRequest {
   customerName: string;
   customerPhone?: string;
   origin?: string;
+  returnTo?: "quick_booking";
 }
 
 export interface PaymentInitResponse {
@@ -519,6 +520,7 @@ async function initiateDigitalGatewayCheckout(opts: {
   customerName: string;
   customerPhone?: string;
   origin?: string;
+  returnTo?: "quick_booking";
 }): Promise<PaymentInitResponse> {
   const settings = await getSettingsMap();
   const currency = await getPrimaryCurrency();
@@ -533,15 +535,18 @@ async function initiateDigitalGatewayCheckout(opts: {
     advance: adv,
   });
 
+  const returnParam = opts.returnTo === "quick_booking" ? "&return_to=quick_booking" : "";
   const cancelUrl =
     opts.purpose === "wallet_topup"
       ? `${baseUrl}/wallet-history?payment=cancelled`
+      : opts.returnTo === "quick_booking"
+      ? `${baseUrl}/quick-booking?payment=cancelled&appointment_id=${opts.referenceEntityId}`
       : `${baseUrl}/appointment-details/${opts.referenceEntityId}?payment=cancelled`;
 
   const successBase =
     opts.purpose === "wallet_topup"
       ? `${baseUrl}/api/frontend/payment-success?purpose=wallet_topup&user_id=${opts.userId}&gateway=${encodeURIComponent(method)}&amount=${opts.amount.toFixed(2)}&sig=${sig}`
-      : `${baseUrl}/api/frontend/payment-success?purpose=appointment&appointment_id=${opts.referenceEntityId}&gateway=${encodeURIComponent(method)}&advance=${adv}&amount=${opts.amount.toFixed(2)}&sig=${sig}`;
+      : `${baseUrl}/api/frontend/payment-success?purpose=appointment&appointment_id=${opts.referenceEntityId}&gateway=${encodeURIComponent(method)}&advance=${adv}&amount=${opts.amount.toFixed(2)}&sig=${sig}${returnParam}`;
 
   const itemTitle =
     opts.purpose === "wallet_topup"
@@ -868,6 +873,7 @@ export async function initiatePaymentGateway(
     customerName: req.customerName,
     customerPhone: req.customerPhone,
     origin: req.origin,
+    returnTo: req.returnTo,
   });
 }
 

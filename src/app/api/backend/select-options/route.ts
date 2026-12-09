@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { getApprovedPaymentGateways } from "@/lib/settings";
 import { resolveTenantScope } from "@/lib/rbac";
 import {
   Appointment,
@@ -363,6 +364,20 @@ export async function GET(request: NextRequest) {
         case "blogs":
           out[resName] = await Blog.find({ status: 1, deleted_at: null }).select("id title").sort({ id: -1 }).limit(100).lean();
           break;
+        case "payment_methods": {
+          const gateways = await getApprovedPaymentGateways({ includeCash: true, includeWallet: true });
+          out[resName] = gateways.map((g, idx) => ({
+            id: idx + 1,
+            method_id: g.id,
+            key: g.key,
+            label: g.label,
+            description: g.description,
+            icon: g.icon,
+            isDigital: g.isDigital,
+            configured: g.configured,
+          }));
+          break;
+        }
         default:
           out[resName] = [];
       }

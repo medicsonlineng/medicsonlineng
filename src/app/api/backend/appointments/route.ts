@@ -21,8 +21,13 @@ import {
   cancelAppointmentTelemedEvent,
 } from "@/lib/telemed";
 import { dispatchNotification, logActivity } from "@/lib/notifications";
-import { getMediaMap } from "@/lib/media";
-import { getPrimaryCurrency } from "@/lib/settings";
+import { getMediaMap, getModelMediaList } from "@/lib/media";
+import { getGatewayDisplayLabel } from "@/lib/payment-gateways";
+import {
+  getApprovedPaymentGateways,
+  getPrimaryCurrency,
+  resolveActiveBookingPaymentGateway,
+} from "@/lib/settings";
 import { sortRecords, type SortDirection } from "@/lib/table-sort";
 import {
   Appointment,
@@ -32,12 +37,15 @@ import {
   Clinic,
   ClinicsService,
   Doctor,
+  OtherPatient,
   PatientEncounter,
   Receptionist,
   User,
   Wallet,
   WalletHistory,
   BedAllocation,
+  BedMaster,
+  BedType,
   AppointmentPatientRecord,
   EncounterMedicalHistory,
   EncounterPrescription,
@@ -69,13 +77,18 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
     }
 
-    const [patient, doctor, clinic, service, tx, encounter] = await Promise.all([
+    const [patient, doctor, clinic, service, tx, encounter, otherPatient, uploadedReports, activePaymentMethods] = await Promise.all([
       User.findOne({ id: appt.user_id }).lean<Record<string, unknown>>(),
       User.findOne({ id: appt.doctor_id }).lean<Record<string, unknown>>(),
       Clinic.findOne({ id: appt.clinic_id }).lean<Record<string, unknown>>(),
       ClinicsService.findOne({ id: appt.service_id }).lean<Record<string, unknown>>(),
       AppointmentTransaction.findOne({ appointment_id: singleId }).sort({ id: -1 }).lean<Record<string, unknown>>(),
       PatientEncounter.findOne({ appointment_id: singleId, deleted_at: null }).lean<Record<string, unknown>>(),
+      appt.otherpatient_id
+        ? OtherPatient.findOne({ id: Number(appt.otherpatient_id), deleted_at: null }).lean<Record<string, unknown>>()
+        : Promise.resolve(null),
+      getModelMediaList("Appointment", singleId, "file_url"),
+      getApprovedPaymentGateways({ includeCash: true, includeWallet: true }),
     ]);
 
     const encId = encounter ? Number(encounter.id) : 0;
@@ -106,12 +119,29 @@ export async function GET(request: NextRequest) {
         getMediaMap("Clinic", [Number(appt.clinic_id || 0)].filter(Boolean)),
       ]);
 
-    const [bcMedia, organizerSummary] = await Promise.all([
+    const [bcMedia, svcMedia, organizerSummary] = await Promise.all([
       bodycharts.length
         ? getMediaMap("AppointmentPatientBodychart", bodycharts.map((b) => Number(b.id)))
         : Promise.resolve(new Map<number, string>()),
+      appt.service_id
+        ? getMediaMap("ClinicsService", [Number(appt.service_id)], "file_url")
+        : Promise.resolve(new Map<number, string>()),
       getOrganizerFallbackSummary(Number(appt.clinic_id || 0)),
     ]);
+
+    const bedMasterIds = beds.map((b) => Number(b.bed_master_id || 0)).filter(Boolean);
+    const bedTypeIds = beds.map((b) => Number(b.bed_type_id || 0)).filter(Boolean);
+    const [bedMasters, bedTypes] = await Promise.all([
+      bedMasterIds.length ? BedMaster.find({ id: { $in: bedMasterIds } }).lean<Array<Record<string, unknown>>>() : [],
+      bedTypeIds.length ? BedType.find({ id: { $in: bedTypeIds } }).lean<Array<Record<string, unknown>>>() : [],
+    ]);
+    const bedMasterMap = new Map(bedMasters.map((m) => [Number(m.id), m]));
+    const bedTypeMap = new Map(bedTypes.map((t) => [Number(t.id), t]));
+    const enrichedBeds = beds.map((b) => ({
+      ...b,
+      bed_name: bedMasterMap.get(Number(b.bed_master_id))?.bed || `Bed #${b.bed_master_id || b.id}`,
+      bed_type_name: bedTypeMap.get(Number(b.bed_type_id))?.type || "",
+    }));
 
     const billingItems = billing
       ? await BillingItem.find({ billing_id: Number(billing.id), deleted_at: null }).lean<Array<Record<string, unknown>>>()
@@ -171,8 +201,20 @@ export async function GET(request: NextRequest) {
               charges: Number(service.charges || 0),
               duration_min: Number(service.duration_min || 30),
               is_video_consult: Number(service.is_video_consultancy ?? service.is_video_consult ?? 0),
+              file_url: svcMedia.get(Number(service.id)) || "/img/frontend/service-placeholder.jpg",
             }
           : null,
+        other_patient: otherPatient
+          ? {
+              id: Number(otherPatient.id),
+              full_name: `${otherPatient.first_name || ""} ${otherPatient.last_name || ""}`.trim(),
+              contactNumber: otherPatient.contactNumber || "",
+              relation: otherPatient.relation || "",
+            }
+          : null,
+        uploaded_reports: uploadedReports,
+        payment_methods: activePaymentMethods,
+        payment_method_label: tx?.transaction_type ? getGatewayDisplayLabel(String(tx.transaction_type)) : "",
         transaction: tx,
         encounter,
         soap,
@@ -191,9 +233,17 @@ export async function GET(request: NextRequest) {
           };
         }),
         billing: billing ? { ...billing, items: billingItems } : null,
-        bedAllocations: beds,
+        bedAllocations: enrichedBeds,
       },
     });
+  }
+
+  const otherPatientsUserId = Number(sp.get("other_patients_for") || 0);
+  if (otherPatientsUserId > 0) {
+    const others = await OtherPatient.find({ user_id: otherPatientsUserId, deleted_at: null })
+      .sort({ id: -1 })
+      .lean<Array<Record<string, unknown>>>();
+    return NextResponse.json({ status: true, data: others });
   }
 
   // List appointments with filters & role scoping
@@ -287,15 +337,24 @@ export async function GET(request: NextRequest) {
   const clinicIds = Array.from(new Set(appts.map((a) => Number(a.clinic_id || 0)).filter(Boolean)));
   const serviceIds = Array.from(new Set(appts.map((a) => Number(a.service_id || 0)).filter(Boolean)));
 
-  const [users, clinics, services, txs, encounters, userMedia, globalOrganizerSummary] = await Promise.all([
+  const [users, clinics, services, txs, encounters, userMedia, clinicMedia, globalOrganizerSummary] = await Promise.all([
     User.find({ id: { $in: userIds } }).lean<Array<Record<string, unknown>>>(),
     Clinic.find({ id: { $in: clinicIds } }).lean<Array<Record<string, unknown>>>(),
     ClinicsService.find({ id: { $in: serviceIds } }).lean<Array<Record<string, unknown>>>(),
     AppointmentTransaction.find({ appointment_id: { $in: apptIds } }).lean<Array<Record<string, unknown>>>(),
     PatientEncounter.find({ appointment_id: { $in: apptIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     getMediaMap("User", userIds),
+    getMediaMap("Clinic", clinicIds),
     getOrganizerFallbackSummary(),
   ]);
+
+  const encIds = encounters.map((e) => Number(e.id)).filter(Boolean);
+  const rxDocs = encIds.length
+    ? await EncounterPrescription.find({ encounter_id: { $in: encIds }, deleted_at: null })
+        .select("encounter_id")
+        .lean<Array<{ encounter_id?: number }>>()
+    : [];
+  const rxEncSet = new Set(rxDocs.map((r) => Number(r.encounter_id)));
 
   const userMap = new Map(users.map((u) => [Number(u.id), u]));
   const clinicMap = new Map(clinics.map((c) => [Number(c.id), c]));
@@ -323,19 +382,28 @@ export async function GET(request: NextRequest) {
       user_id: Number(a.user_id || 0),
       patient_name: pat ? `${pat.first_name || ""} ${pat.last_name || ""}`.trim() : `Patient #${a.user_id}`,
       patient_email: pat?.email || "",
+      patient_mobile: pat?.mobile || "",
       patient_image: userMedia.get(Number(a.user_id)) || "/img/avatar/avatar.webp",
       doctor_id: Number(a.doctor_id || 0),
       doctor_name: doc ? `${doc.first_name || ""} ${doc.last_name || ""}`.trim() : `Doctor #${a.doctor_id}`,
+      doctor_email: doc?.email || "",
       doctor_image: userMedia.get(Number(a.doctor_id)) || "/img/avatar/avatar.webp",
       clinic_id: Number(a.clinic_id || 0),
       clinic_name: cl?.name || `Clinic #${a.clinic_id}`,
+      clinic_image: clinicMedia.get(Number(a.clinic_id)) || "/img/clinic.png",
       service_id: Number(a.service_id || 0),
       service_name: svc?.name || `Service #${a.service_id}`,
+      service_price: Number(a.service_price ?? svc?.charges ?? 0),
+      duration: Number(a.duration || svc?.duration_min || 30),
       is_video_consult: Number(svc?.is_video_consultancy ?? svc?.is_video_consult ?? 0),
       payment_status: Number(tx?.payment_status ?? 0),
-      transaction_type: String(tx?.transaction_type || "cash"),
+      advance_payment_status: Number(tx?.advance_payment_status ?? 0),
+      transaction_type: String(tx?.transaction_type || ""),
+      payment_method_label: tx?.transaction_type ? getGatewayDisplayLabel(String(tx.transaction_type)) : "",
       encounter_id: enc ? Number(enc.id) : null,
       encounter_status: enc ? Number(enc.status) : null,
+      has_prescriptions: enc ? rxEncSet.has(Number(enc.id)) : false,
+      updated_at: a.updated_at || a.created_at || null,
       start_video_link: a.start_video_link || null,
       join_video_link: a.join_video_link || null,
       meet_link: a.meet_link || null,
@@ -391,7 +459,20 @@ export async function POST(request: NextRequest) {
   const appointmentTime = String(body.appointment_time || "09:00");
   const status = String(body.status || "confirmed");
   const paymentStatus = Number(body.payment_status ?? 0);
-  const transactionType = String(body.transaction_type || "cash");
+  const requestedTxType = body.transaction_type
+    ? String(body.transaction_type).trim()
+    : body.payment_method
+    ? String(body.payment_method).trim()
+    : null;
+  const resolvedGateway = await resolveActiveBookingPaymentGateway(requestedTxType, {
+    includeCash: true,
+    includeWallet: true,
+  });
+  if (!resolvedGateway.ok) {
+    return NextResponse.json({ status: false, message: resolvedGateway.message }, { status: 422 });
+  }
+  const transactionType = resolvedGateway.gateway.id.toLowerCase();
+  const otherPatientId = body.otherpatient_id ? Number(body.otherpatient_id) : null;
 
   if (!userId || !clinicId || !doctorId || !serviceId) {
     return NextResponse.json(
@@ -426,6 +507,7 @@ export async function POST(request: NextRequest) {
     clinic_id: clinicId,
     doctor_id: doctorUserId,
     service_id: serviceId,
+    otherpatient_id: otherPatientId,
     appointment_date: appointmentDate,
     appointment_time: appointmentTime,
     duration: pricing.duration,
@@ -768,21 +850,50 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
-  if (!hasResourcePermission(session, "appointments", "delete")) {
+  const isDoctorOnly =
+    session.roles.includes("doctor") &&
+    !session.roles.includes("admin") &&
+    !session.roles.includes("demo_admin") &&
+    !session.roles.includes("vendor");
+  if (!hasResourcePermission(session, "appointments", "delete") || isDoctorOnly) {
     return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
   }
 
-  const id = Number(request.nextUrl.searchParams.get("id") || 0);
-  if (!id) return NextResponse.json({ status: false, message: "Missing id" }, { status: 422 });
+  let ids: number[] = [];
+  const singleId = Number(request.nextUrl.searchParams.get("id") || 0);
+  if (singleId > 0) ids.push(singleId);
+  const idsParam = request.nextUrl.searchParams.get("ids") || "";
+  if (idsParam) {
+    ids.push(...idsParam.split(",").map(Number).filter((n) => Number.isFinite(n) && n > 0));
+  }
+  if (ids.length === 0) {
+    const body = await request.json().catch(() => ({}));
+    if (Array.isArray(body?.ids)) {
+      ids = body.ids.map(Number).filter((n: number) => Number.isFinite(n) && n > 0);
+    }
+  }
+  ids = Array.from(new Set(ids));
+  if (ids.length === 0) return NextResponse.json({ status: false, message: "Missing appointment id(s)" }, { status: 422 });
 
   await connectDB();
   const scope = await resolveTenantScope(session);
-  const appt = await Appointment.findOne({ id, deleted_at: null }).lean<Record<string, unknown>>();
-  if (!appt) return NextResponse.json({ status: false, message: "Appointment not found" }, { status: 404 });
-  if (!(await assertRecordTenantAccess("appointments", appt, scope, session))) {
-    return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+  const appts = await Appointment.find({ id: { $in: ids }, deleted_at: null }).lean<Array<Record<string, unknown>>>();
+  if (appts.length === 0) return NextResponse.json({ status: false, message: "Appointment not found" }, { status: 404 });
+
+  for (const appt of appts) {
+    if (!(await assertRecordTenantAccess("appointments", appt, scope, session))) {
+      return NextResponse.json({ status: false, message: "Forbidden" }, { status: 403 });
+    }
   }
-  await cancelAppointmentTelemedEvent(id).catch(() => undefined);
-  await Appointment.updateOne({ id }, { $set: { deleted_at: new Date(), deleted_by: session.id } });
-  return NextResponse.json({ status: true, message: "Appointment deleted." });
+  await Promise.all(
+    appts.map(async (appt) => {
+      const aid = Number(appt.id);
+      await cancelAppointmentTelemedEvent(aid).catch(() => undefined);
+      await Appointment.updateOne({ id: aid }, { $set: { deleted_at: new Date(), deleted_by: session.id } });
+    })
+  );
+  return NextResponse.json({
+    status: true,
+    message: ids.length > 1 ? `${appts.length} appointment(s) deleted.` : "Appointment deleted.",
+  });
 }

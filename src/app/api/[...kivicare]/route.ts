@@ -12,7 +12,7 @@ import {
   generateAvailableTimeSlots,
   recordAppointmentCommissions,
 } from "@/lib/pricing";
-import { getSettingsMap, getPrimaryCurrency, isPluginActive, BRAND_NAME } from "@/lib/settings";
+import { getApprovedPaymentGateways, getSettingsMap, getPrimaryCurrency, isPluginActive, resolveActiveBookingPaymentGateway, BRAND_NAME } from "@/lib/settings";
 import { provisionAppointmentTelemed } from "@/lib/telemed";
 import { getMediaMap } from "@/lib/media";
 import { dispatchNotification } from "@/lib/notifications";
@@ -423,9 +423,17 @@ async function handleRequest(
       appointment_extra_info: String(body.appointment_extra_info || body.description || ""),
       created_by: user.id,
     });
+    const requestedTxType = body.transaction_type ? String(body.transaction_type) : body.payment_method ? String(body.payment_method) : null;
+    const resolvedGateway = await resolveActiveBookingPaymentGateway(requestedTxType, {
+      includeCash: true,
+      includeWallet: true,
+    });
+    if (!resolvedGateway.ok) {
+      return NextResponse.json({ status: false, message: resolvedGateway.message }, { status: 422 });
+    }
     await createWithAutoId(AppointmentTransaction, "appointment_transactions", {
       appointment_id: Number(appt.id),
-      transaction_type: String(body.transaction_type || "cash"),
+      transaction_type: resolvedGateway.gateway.id.toLowerCase(),
       total_amount: pricing.total_amount,
       payment_status: Number(body.payment_status || 0),
     });

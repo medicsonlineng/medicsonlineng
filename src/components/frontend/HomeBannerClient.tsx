@@ -69,8 +69,16 @@ export function HomeBannerClient({
   const [selectedSlot, setSelectedSlot] = useState("");
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [showPayModal, setShowPayModal] = useState(false);
-  const [payMethod, setPayMethod] = useState("cash");
+  const [payMethod, setPayMethod] = useState(paymentMethods[0] || "");
   const [bookingBusy, setBookingBusy] = useState(false);
+
+  useEffect(() => {
+    if (paymentMethods.length > 0 && !paymentMethods.some((m) => m.toLowerCase() === payMethod.toLowerCase())) {
+      setPayMethod(paymentMethods[0]);
+    } else if (paymentMethods.length === 0 && payMethod) {
+      setPayMethod("");
+    }
+  }, [paymentMethods, payMethod]);
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [userAddressLabel, setUserAddressLabel] = useState("");
   const [showLocationLabel, setShowLocationLabel] = useState(false);
@@ -200,6 +208,10 @@ export function HomeBannerClient({
       router.push(`/login?redirect=/booking/${selectedServiceId}?clinic_id=${selectedClinicId}&date=${appointmentDate}`);
       return;
     }
+    if (!payMethod) {
+      toast.error("No active payment method is currently enabled by administrator.");
+      return;
+    }
     const selectedSvc = services.find((s) => String(s.id) === selectedServiceId);
     const estPrice = Number(selectedSvc?.payable_amount || selectedSvc?.charges || 0);
     if (payMethod.toLowerCase() === "wallet" && walletBalance < estPrice) {
@@ -279,41 +291,48 @@ export function HomeBannerClient({
                     />
                   </div>
                   <div className="modal-body">
-                    <div className="d-flex flex-column gap-2">
-                      {(paymentMethods.length ? paymentMethods : ["cash", "wallet", "paystack"]).map((m) => {
-                        const key = m.toLowerCase();
-                        return (
-                          <label
-                            key={m}
-                            className="d-flex align-items-center justify-content-between p-3 border rounded cursor-pointer"
-                          >
-                            <span className="d-flex align-items-center gap-2">
-                              <img
-                                src={getGatewayIconUrl(m)}
-                                width={22}
-                                height={22}
-                                alt={getGatewayDisplayLabel(m)}
-                              />
-                              <span className="fw-semibold">
-                                {GATEWAY_LABELS[key] || getGatewayDisplayLabel(m)}
-                                {key === "wallet" && user && (
-                                  <small className="text-success ms-2 fw-semibold">
-                                    (Balance: {formatCurrency(walletBalance)})
-                                  </small>
-                                )}
+                    {paymentMethods.length === 0 ? (
+                      <div className="alert alert-warning mb-0 small">
+                        <i className="ph ph-warning-circle me-1" />
+                        No payment methods are currently enabled by the administrator.
+                      </div>
+                    ) : (
+                      <div className="d-flex flex-column gap-2">
+                        {paymentMethods.map((m) => {
+                          const key = m.toLowerCase();
+                          return (
+                            <label
+                              key={m}
+                              className="d-flex align-items-center justify-content-between p-3 border rounded cursor-pointer"
+                            >
+                              <span className="d-flex align-items-center gap-2">
+                                <img
+                                  src={getGatewayIconUrl(m)}
+                                  width={22}
+                                  height={22}
+                                  alt={getGatewayDisplayLabel(m)}
+                                />
+                                <span className="fw-semibold">
+                                  {GATEWAY_LABELS[key] || getGatewayDisplayLabel(m)}
+                                  {key === "wallet" && user && (
+                                    <small className="text-success ms-2 fw-semibold">
+                                      (Balance: {formatCurrency(walletBalance)})
+                                    </small>
+                                  )}
+                                </span>
                               </span>
-                            </span>
-                            <input
-                              type="radio"
-                              className="form-check-input"
-                              name="quick_pay"
-                              checked={payMethod === m}
-                              onChange={() => setPayMethod(m)}
-                            />
-                          </label>
-                        );
-                      })}
-                    </div>
+                              <input
+                                type="radio"
+                                className="form-check-input"
+                                name="quick_pay"
+                                checked={payMethod === m}
+                                onChange={() => setPayMethod(m)}
+                              />
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                   <div className="modal-footer border-top">
                     <button type="button" className="btn btn-light" onClick={() => setShowPayModal(false)}>
@@ -322,7 +341,7 @@ export function HomeBannerClient({
                     <button
                       type="button"
                       className="btn btn-secondary px-4"
-                      disabled={bookingBusy}
+                      disabled={bookingBusy || paymentMethods.length === 0 || !payMethod}
                       onClick={handleQuickBookSubmit}
                     >
                       {bookingBusy ? "Booking..." : "Confirm & Pay"}

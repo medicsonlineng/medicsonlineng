@@ -29,7 +29,11 @@ import {
 } from "@/models";
 import { getMediaMap, getModelMediaList } from "@/lib/media";
 import { resolvePublicAssetUrl } from "@/lib/r2";
-import { getApprovedPaymentGateways, resolveRequestOrigin } from "@/lib/settings";
+import {
+  getApprovedPaymentGateways,
+  resolveActiveBookingPaymentGateway,
+  resolveRequestOrigin,
+} from "@/lib/settings";
 
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();
@@ -257,7 +261,15 @@ export async function POST(request: NextRequest) {
   // Pay Remaining Balance (/pay-now)
   if (action === "pay_now") {
     const appointmentId = Number(body.appointment_id || 0);
-    const method = String(body.payment_method || "Wallet");
+    const requestedMethod = body.payment_method ? String(body.payment_method).trim() : null;
+    const resolvedGateway = await resolveActiveBookingPaymentGateway(requestedMethod, {
+      includeCash: false,
+      includeWallet: true,
+    });
+    if (!resolvedGateway.ok) {
+      return NextResponse.json({ status: false, message: resolvedGateway.message }, { status: 422 });
+    }
+    const method = resolvedGateway.gateway.id;
     const appt = await Appointment.findOne({ id: appointmentId, user_id: user.id }).lean<Record<string, unknown>>();
     if (!appt) return NextResponse.json({ status: false, message: "Appointment not found" }, { status: 404 });
 

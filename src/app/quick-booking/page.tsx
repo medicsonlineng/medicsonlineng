@@ -4,6 +4,14 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
+import { getGatewayDisplayLabel, getGatewayIconUrl } from "@/lib/payment-gateways";
+
+interface QuickPaymentOption {
+  id: string;
+  label: string;
+  description?: string;
+  icon?: string;
+}
 
 export default function QuickBookingWidgetPage() {
   const { branding, theme, formatCurrency } = useApp();
@@ -26,13 +34,33 @@ export default function QuickBookingWidgetPage() {
     gender: "male",
     note: "",
   });
-  const [confirmed, setConfirmed] = useState<{ appointment_id: number; total_amount: number } | null>(null);
+  const [confirmed, setConfirmed] = useState<{ appointment_id: number; total_amount: number; payment_method?: string } | null>(null);
+  const [paymentMethods, setPaymentMethods] = useState<QuickPaymentOption[]>([]);
+  const [paymentMethod, setPaymentMethod] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const payStatus = sp.get("payment");
+    const retApptId = Number(sp.get("appointment_id") || 0);
+    if (payStatus === "success" && retApptId > 0) {
+      setConfirmed({ appointment_id: retApptId, total_amount: 0 });
+      setStep(6);
+      toast.success("Payment verified and appointment confirmed!");
+      window.history.replaceState({}, "", "/quick-booking");
+    } else if (payStatus === "failed" || payStatus === "cancelled") {
+      toast.error(sp.get("reason") || "Payment was cancelled or could not be verified.");
+      window.history.replaceState({}, "", "/quick-booking");
+    }
+
     fetch("/api/quick-booking?step=services")
       .then((r) => r.json())
-      .then((d) => setServices(d.data || []));
+      .then((d) => {
+        setServices(d.data || []);
+        const methods: QuickPaymentOption[] = Array.isArray(d.payment_methods) ? d.payment_methods : [];
+        setPaymentMethods(methods);
+        if (methods.length > 0) setPaymentMethod(methods[0].id);
+      });
   }, []);
 
   useEffect(() => {
@@ -61,6 +89,10 @@ export default function QuickBookingWidgetPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!paymentMethod) {
+      toast.error("Please select an active payment method.");
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch("/api/quick-booking", {
@@ -72,6 +104,7 @@ export default function QuickBookingWidgetPage() {
           doctor_id: doctorId,
           appointment_date: date,
           appointment_time: slot,
+          payment_method: paymentMethod,
           ...customer,
         }),
       });
@@ -80,9 +113,18 @@ export default function QuickBookingWidgetPage() {
         toast.error(data.message || "Quick booking failed.");
         return;
       }
-      setConfirmed({ appointment_id: data.appointment_id, total_amount: data.total_amount });
+      if (data.payment?.redirectUrl) {
+        toast.info(data.message || "Redirecting to payment gateway...");
+        window.location.href = data.payment.redirectUrl;
+        return;
+      }
+      setConfirmed({
+        appointment_id: data.appointment_id,
+        total_amount: data.total_amount,
+        payment_method: data.payment_method,
+      });
       setStep(6);
-      toast.success("Appointment confirmed!");
+      toast.success(data.message || "Appointment confirmed!");
     } finally {
       setBusy(false);
     }
@@ -259,11 +301,51 @@ export default function QuickBookingWidgetPage() {
                       <div className="col-12">
                         <textarea className="form-control" rows={2} placeholder="Notes (optional)" value={customer.note} onChange={(e) => setCustomer({ ...customer, note: e.target.value })} />
                       </div>
+                      <div className="col-12">
+                        <label className="form-label fw-semibold small mb-2">
+                          Active Payment Option <span className="text-danger">*</span>
+                        </label>
+                        {paymentMethods.length === 0 ? (
+                          <div className="alert alert-warning small mb-0">
+                            No active payment option is currently enabled by the administrator.
+                          </div>
+                        ) : (
+                          <div className="d-flex flex-column gap-2">
+                            {paymentMethods.map((m) => (
+                              <label
+                                key={m.id}
+                                className={`d-flex align-items-center justify-content-between p-2 px-3 border rounded cursor-pointer ${
+                                  paymentMethod === m.id ? "border-primary border-2 bg-primary-subtle bg-opacity-25" : ""
+                                }`}
+                              >
+                                <span className="d-flex align-items-center gap-2">
+                                  <img
+                                    src={m.icon || getGatewayIconUrl(m.id)}
+                                    width={22}
+                                    height={22}
+                                    alt={m.label || getGatewayDisplayLabel(m.id)}
+                                  />
+                                  <span className="fw-semibold small">
+                                    {m.label || getGatewayDisplayLabel(m.id)}
+                                  </span>
+                                </span>
+                                <input
+                                  type="radio"
+                                  className="form-check-input"
+                                  name="quick_booking_payment"
+                                  checked={paymentMethod === m.id}
+                                  onChange={() => setPaymentMethod(m.id)}
+                                />
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                     <div className="d-flex justify-content-between mt-4">
                       <button type="button" className="btn btn-light" onClick={() => setStep(4)}>Back</button>
-                      <button type="submit" disabled={busy} className="btn btn-primary">
-                        {busy ? "Booking..." : "Confirm Booking"}
+                      <button type="submit" disabled={busy || paymentMethods.length === 0 || !paymentMethod} className="btn btn-primary">
+                        {busy ? "Processing..." : "Confirm & Pay"}
                       </button>
                     </div>
                   </form>
@@ -277,9 +359,11 @@ export default function QuickBookingWidgetPage() {
                       Booking Reference <strong>#{confirmed.appointment_id}</strong> on <strong>{date}</strong> at{" "}
                       <strong>{slot}</strong>.
                     </p>
-                    <p className="fw-semibold text-primary fs-5">
-                      Total: {formatCurrency(confirmed.total_amount)}
-                    </p>
+                    {confirmed.total_amount > 0 && (
+                      <p className="fw-semibold text-primary fs-5">
+                        Total: {formatCurrency(confirmed.total_amount)}
+                      </p>
+                    )}
                     <div className="d-flex justify-content-center gap-2 mt-4">
                       <button type="button" className="btn btn-primary" onClick={() => { setStep(1); setConfirmed(null); }}>
                         Book Another
