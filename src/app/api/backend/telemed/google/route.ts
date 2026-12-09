@@ -190,10 +190,14 @@ export async function GET(request: NextRequest) {
     authUrl.searchParams.set("client_id", clientId);
     authUrl.searchParams.set("redirect_uri", callbackUri);
     authUrl.searchParams.set("response_type", "code");
-    authUrl.searchParams.set(
-      "scope",
-      "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/userinfo.email"
-    );
+    const scopes = [
+      "https://www.googleapis.com/auth/calendar.events",
+      "https://www.googleapis.com/auth/userinfo.email",
+      ...(settings.google_meet_open_access === "1"
+        ? ["https://www.googleapis.com/auth/meetings.space.settings"]
+        : []),
+    ];
+    authUrl.searchParams.set("scope", scopes.join(" "));
     authUrl.searchParams.set("access_type", "offline");
     authUrl.searchParams.set("prompt", "select_account consent");
     authUrl.searchParams.set(

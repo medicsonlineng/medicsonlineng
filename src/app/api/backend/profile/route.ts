@@ -124,6 +124,7 @@ export async function GET(request: NextRequest) {
       dribbble_link: String(profileDoc?.dribbble_link || ""),
       experience: String(doctorDoc?.experience || ""),
       signature: String(doctorDoc?.Signature || ""),
+      google_meet_invite_email: String(userDoc.google_meet_invite_email || ""),
       payout_method: String(userDoc.payout_method || "bank_transfer"),
       bank_name: String(userDoc.bank_name || ""),
       account_number: String(userDoc.account_number || ""),
@@ -228,6 +229,25 @@ export async function POST(request: NextRequest) {
       variables: { user_id: session.id, user_name: session.full_name },
     });
     return NextResponse.json({ status: true, message: "Password updated successfully." });
+  }
+
+  if (action === "save_meet_invite_email") {
+    const inviteEmail = String(body.google_meet_invite_email || "").trim().toLowerCase();
+    if (inviteEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail)) {
+      return NextResponse.json({ status: false, message: "Enter a valid Gmail / Google email address." }, { status: 422 });
+    }
+    await User.updateOne(
+      { id: session.id },
+      { $set: { google_meet_invite_email: inviteEmail || null, updated_at: new Date(), updated_by: session.id } }
+    );
+    clearAuthCache(session.id);
+    return NextResponse.json({
+      status: true,
+      google_meet_invite_email: inviteEmail,
+      message: inviteEmail
+        ? `Consultation Google invite email saved (${inviteEmail}).`
+        : "Consultation Google invite email cleared.",
+    });
   }
 
   if (action === "save_bank_details") {

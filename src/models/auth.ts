@@ -36,6 +36,7 @@ export const User = createKiviModel(
     "user_type": { type: String, default: null },
     "clinic_id": { type: Number, default: null },
     "google_access_token": { type: String, default: null },
+    "google_meet_invite_email": { type: String, default: null },
     "is_telmet": { type: Number, default: null },
     "remember_token": { type: String, default: null },
     "created_at": { type: Date, default: null },

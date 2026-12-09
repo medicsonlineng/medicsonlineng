@@ -175,6 +175,7 @@ export function TelemedTab({
         google_event: values.google_event || "",
         content: values.content || "",
         google_meet_organizer_fallback: values.google_meet_organizer_fallback === "0" ? "0" : "1",
+        google_meet_open_access: values.google_meet_open_access === "1" ? "1" : "0",
         is_zoom: zoomEnabled ? "1" : "0",
         account_id: values.account_id || "",
         client_id: values.client_id || "",
@@ -301,6 +302,50 @@ export function TelemedTab({
                 <strong>{organizerStatus.email || "Connected Admin Organizer"}</strong>.
               </div>
             )}
+
+            <div className="border rounded-3 p-3 mb-3 bg-body-tertiary d-flex flex-wrap justify-content-between align-items-center gap-3">
+              <div>
+                <label htmlFor="google_meet_open_access" className="fw-semibold small mb-0 d-block">
+                  Workspace Meet Open Access (<code>accessType: OPEN</code>)
+                </label>
+                <small className="text-muted">
+                  For Google Workspace organizers only: requests <code>meetings.space.settings</code> so unlinked doctors &amp; patients can join without knocking when Workspace Admin allows hostless entry.
+                </small>
+              </div>
+              <div className="form-check form-switch m-0">
+                <input
+                  id="google_meet_open_access"
+                  type="checkbox"
+                  className="form-check-input"
+                  checked={(values.google_meet_open_access || "0") === "1"}
+                  onChange={(e) => setVal("google_meet_open_access", e.target.checked ? "1" : "0")}
+                />
+              </div>
+            </div>
+
+            {organizerStatus?.connected &&
+              organizerStatus.email?.toLowerCase().endsWith("@gmail.com") && (
+                <div className="alert alert-secondary py-2 px-3 small mb-3">
+                  <div className="fw-semibold mb-1">
+                    <i className="ph ph-info me-1" />
+                    Important: Host Joining Rule on Personal <code>@gmail.com</code> Accounts ({organizerStatus.email})
+                  </div>
+                  <div>
+                    Google requires a personal <code>@gmail.com</code> organizer to join or admit guests if they aren&apos;t signed in as the host — free Gmail does not support disabling <em>&ldquo;Host must join first&rdquo;</em> via API. For completely host-free consultations by unlinked doctors:
+                    <ul className="mb-0 mt-1 ps-3">
+                      <li>
+                        Add each doctor&apos;s Gmail in <strong>Google Cloud Console → Test users</strong> so doctors connect Google directly (each doctor becomes host of their own meetings), <strong>OR</strong>
+                      </li>
+                      <li>
+                        Use a <strong>Google Workspace</strong> organizer account (with <em>Host must join before anyone else</em> turned OFF in Workspace Admin), <strong>OR</strong>
+                      </li>
+                      <li>
+                        Switch to <strong>Zoom</strong> below (uses <code>join_before_host: true</code> automatically and needs no per-doctor OAuth linking).
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              )}
 
             <div className="row g-3">
               <div className="col-md-6">

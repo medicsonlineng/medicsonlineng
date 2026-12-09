@@ -148,6 +148,13 @@ export default function DoctorsAdminPage() {
         { name: "first_name", label: "First Name", required: true, col: "col-md-6" },
         { name: "last_name", label: "Last Name", required: true, col: "col-md-6" },
         { name: "email", label: "Email", type: "email", required: true, col: "col-md-6" },
+        {
+          name: "google_meet_invite_email",
+          label: "Consultation Gmail (for Meet Invites, Optional)",
+          type: "email",
+          col: "col-md-6",
+          helpText: "Optional personal Gmail invited to Admin-generated Google Meet rooms if the doctor uses a different email in Chrome.",
+        },
         { name: "mobile", label: "Mobile", required: true, col: "col-md-6" },
         { name: "password", label: "Password (blank = unchanged)", type: "password", col: "col-md-6" },
         { name: "date_of_birth", label: "Date of Birth", type: "date", col: "col-md-6" },

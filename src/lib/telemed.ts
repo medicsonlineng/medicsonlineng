@@ -10,6 +10,27 @@ export interface TelemedMeetingResult {
   meet_link?: string | null;
   google_event_id?: string | null;
   google_organizer_user_id?: number | null;
+  open_access_applied?: boolean;
+}
+
+export interface ProvisionTelemedOptions {
+  appointmentId: number;
+  serviceName: string;
+  startTimeIso: string;
+  durationMinutes: number;
+  doctorId?: number;
+  clinicId?: number;
+  doctorAccessToken?: string;
+  patientName?: string;
+  patientEmail?: string;
+  doctorName?: string;
+  doctorEmail?: string;
+  doctorInviteEmail?: string;
+  clinicName?: string;
+  appointmentDate?: string;
+  appointmentTime?: string;
+  description?: string;
+  sendEmail?: boolean;
 }
 
 export interface TelemedProvisionAttempt {
@@ -508,6 +529,7 @@ export async function createGoogleMeetEventDetailed(opts: {
   endTimeIso: string;
   timeZone?: string;
   attendeeEmails?: string[];
+  openAccess?: boolean;
 }): Promise<{
   meeting: TelemedMeetingResult | null;
   errorCode?: string;
@@ -533,6 +555,8 @@ export async function createGoogleMeetEventDetailed(opts: {
           description: opts.description || opts.summary,
           start: { dateTime: opts.startTimeIso, timeZone: tz },
           end: { dateTime: opts.endTimeIso, timeZone: tz },
+          guestsCanInviteOthers: true,
+          guestsCanSeeOtherGuests: true,
           ...(attendees.length ? { attendees } : {}),
           conferenceData: {
             createRequest: {
@@ -580,11 +604,34 @@ export async function createGoogleMeetEventDetailed(opts: {
     const data = (await res.json()) as {
       id?: string;
       hangoutLink?: string;
-      conferenceData?: { entryPoints?: Array<{ uri?: string; entryPointType?: string }> };
+      conferenceData?: {
+        conferenceId?: string;
+        entryPoints?: Array<{ uri?: string; entryPointType?: string }>;
+      };
     };
     const videoEntry = data.conferenceData?.entryPoints?.find((e) => e.entryPointType === "video")?.uri;
     const link = data.hangoutLink || videoEntry || "";
     if (link) {
+      let openAccessApplied = false;
+      const confId = data.conferenceData?.conferenceId;
+      if (opts.openAccess && confId) {
+        try {
+          const patchRes = await fetch(
+            `https://meet.googleapis.com/v2/spaces/${encodeURIComponent(confId)}?updateMask=config.accessType`,
+            {
+              method: "PATCH",
+              headers: {
+                Authorization: `Bearer ${opts.accessToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ config: { accessType: "OPEN" } }),
+            }
+          );
+          openAccessApplied = patchRes.ok;
+        } catch {
+          // Consumer @gmail.com does not allow Meet REST v2 accessType override; non-fatal
+        }
+      }
       return {
         meeting: {
           provider: "google_meet",
@@ -592,6 +639,7 @@ export async function createGoogleMeetEventDetailed(opts: {
           join_video_link: link,
           meet_link: link,
           google_event_id: data.id || null,
+          open_access_applied: openAccessApplied,
         },
       };
     }
@@ -678,24 +726,9 @@ export async function cancelGoogleMeetEvent(opts: {
   }
 }
 
-export async function provisionTelemedLinkDetailed(opts: {
-  appointmentId: number;
-  serviceName: string;
-  startTimeIso: string;
-  durationMinutes: number;
-  doctorId?: number;
-  clinicId?: number;
-  doctorAccessToken?: string;
-  patientName?: string;
-  patientEmail?: string;
-  doctorName?: string;
-  doctorEmail?: string;
-  clinicName?: string;
-  appointmentDate?: string;
-  appointmentTime?: string;
-  description?: string;
-  sendEmail?: boolean;
-}): Promise<TelemedProvisionAttempt> {
+export async function provisionTelemedLinkDetailed(
+  opts: ProvisionTelemedOptions
+): Promise<TelemedProvisionAttempt> {
   const settings = await getSettingsMap();
   if (settings.is_telemed_setting === "0") {
     return { meeting: null, errorReason: "Telemedicine module is disabled in Module Settings." };
@@ -727,6 +760,17 @@ export async function provisionTelemedLinkDetailed(opts: {
       settings.content || "Telemedicine consultation with Dr. {{doctor_name}} at {{clinic_name}} on {{appointment_date}} {{appointment_time}}.",
       vars
     ) || `Online consultation for ${opts.serviceName}`;
+
+  let doctorInviteEmail = opts.doctorInviteEmail || "";
+  if (!doctorInviteEmail && opts.doctorId) {
+    await connectDB();
+    const docMeta = await User.findOne({ id: opts.doctorId })
+      .select("google_meet_invite_email")
+      .lean<{ google_meet_invite_email?: string }>();
+    if (docMeta?.google_meet_invite_email) {
+      doctorInviteEmail = String(docMeta.google_meet_invite_email).trim();
+    }
+  }
 
   let result: TelemedMeetingResult | null = null;
   let errorReason: string | undefined;
@@ -822,7 +866,8 @@ export async function provisionTelemedLinkDetailed(opts: {
         startTimeIso: window.startLocal,
         endTimeIso: window.endLocal,
         timeZone: tz,
-        attendeeEmails: [opts.patientEmail || "", opts.doctorEmail || ""].filter(Boolean),
+        attendeeEmails: [opts.patientEmail || "", opts.doctorEmail || "", doctorInviteEmail].filter(Boolean),
+        openAccess: settings.google_meet_open_access === "1",
       });
 
       if (attempt.meeting) {
@@ -873,12 +918,17 @@ export async function provisionTelemedLinkDetailed(opts: {
   // Match PHP Mail::to([$doctorEmail, $patientEmail])->send(new AppointmentConfirmation)
   if (result && opts.sendEmail !== false) {
     const providerLabel = result.provider === "google_meet" ? "Google Meet" : "Zoom Video";
-    const recipients = Array.from(
-      new Set([opts.patientEmail || "", opts.doctorEmail || ""].map((e) => e.trim()).filter(Boolean))
-    );
+    const recipients = filterValidEmails([
+      opts.patientEmail || "",
+      opts.doctorEmail || "",
+      doctorInviteEmail,
+    ]);
     await Promise.all(
       recipients.map((email) => {
-        const isDoc = opts.doctorEmail && email.toLowerCase() === opts.doctorEmail.toLowerCase();
+        const lowerEmail = email.toLowerCase();
+        const isDoc =
+          (opts.doctorEmail && lowerEmail === opts.doctorEmail.trim().toLowerCase()) ||
+          (doctorInviteEmail && lowerEmail === doctorInviteEmail.trim().toLowerCase());
         const url = isDoc ? result!.start_video_link : result!.join_video_link;
         return sendMail({
           to: email,
@@ -896,24 +946,9 @@ export async function provisionTelemedLinkDetailed(opts: {
   return { meeting: result, errorReason };
 }
 
-export async function provisionTelemedLink(opts: {
-  appointmentId: number;
-  serviceName: string;
-  startTimeIso: string;
-  durationMinutes: number;
-  doctorId?: number;
-  clinicId?: number;
-  doctorAccessToken?: string;
-  patientName?: string;
-  patientEmail?: string;
-  doctorName?: string;
-  doctorEmail?: string;
-  clinicName?: string;
-  appointmentDate?: string;
-  appointmentTime?: string;
-  description?: string;
-  sendEmail?: boolean;
-}): Promise<TelemedMeetingResult | null> {
+export async function provisionTelemedLink(
+  opts: ProvisionTelemedOptions
+): Promise<TelemedMeetingResult | null> {
   const attempt = await provisionTelemedLinkDetailed(opts);
   return attempt.meeting;
 }
@@ -988,6 +1023,7 @@ export async function provisionAppointmentTelemed(
     patientEmail: patient?.email ? String(patient.email) : undefined,
     doctorName: doctor ? `${doctor.first_name || ""} ${doctor.last_name || ""}`.trim() : undefined,
     doctorEmail: doctor?.email ? String(doctor.email) : undefined,
+    doctorInviteEmail: doctor?.google_meet_invite_email ? String(doctor.google_meet_invite_email) : undefined,
     clinicName: clinic?.name ? String(clinic.name) : undefined,
     appointmentDate: dateStr,
     appointmentTime: timeStr,

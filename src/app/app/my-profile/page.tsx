@@ -71,6 +71,8 @@ export default function StaffMyProfilePage() {
     has_client_config: boolean;
     google_email?: string | null;
   }>({ connected: false, calendar_scope_missing: false, has_client_config: false, google_email: null });
+  const [meetInviteEmail, setMeetInviteEmail] = useState("");
+  const [savingInviteEmail, setSavingInviteEmail] = useState(false);
   const [googleOAuthError, setGoogleOAuthError] = useState<string>("");
 
   useEffect(() => {
@@ -116,6 +118,7 @@ export default function StaffMyProfilePage() {
             bank_code: String(d.bank_code || ""),
             payout_notes: String(d.payout_notes || ""),
           });
+          setMeetInviteEmail(String(d.google_meet_invite_email || ""));
           setCountries(profRes.options?.countries || []);
           setStates(profRes.options?.states || []);
           setCities(profRes.options?.cities || []);
@@ -1057,6 +1060,51 @@ export default function StaffMyProfilePage() {
                       Google OAuth Client ID &amp; Secret must be configured under Super Admin Settings → Telemed Service or Integrations.
                     </small>
                   )}
+
+                  <hr className="my-4" />
+                  <div>
+                    <label className="form-label small fw-semibold mb-1">
+                      Personal Gmail for Calendar Invite (Optional — No Google OAuth Required)
+                    </label>
+                    <p className="small text-muted mb-2">
+                      If your login email (<code>{profile.email}</code>) differs from the Gmail you use in Chrome, enter that Gmail here so Organizer-generated Google Meet calendar invites are sent to the Google account you actually join with.
+                    </p>
+                    <div className="d-flex flex-wrap gap-2">
+                      <input
+                        type="email"
+                        className="form-control form-control-sm"
+                        style={{ maxWidth: 320 }}
+                        placeholder="e.g. dr.yourname@gmail.com"
+                        value={meetInviteEmail}
+                        onChange={(e) => setMeetInviteEmail(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        disabled={savingInviteEmail}
+                        className="btn btn-outline-primary btn-sm"
+                        onClick={async () => {
+                          setSavingInviteEmail(true);
+                          try {
+                            const res = await fetch("/api/backend/profile", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                action: "save_meet_invite_email",
+                                google_meet_invite_email: meetInviteEmail,
+                              }),
+                            });
+                            const d = await res.json();
+                            if (d.status) toast.success(d.message);
+                            else toast.error(d.message || "Failed to save email.");
+                          } finally {
+                            setSavingInviteEmail(false);
+                          }
+                        }}
+                      >
+                        {savingInviteEmail ? "Saving..." : "Save Consultation Gmail"}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
