@@ -8,10 +8,59 @@ import {
   resolveGoogleOAuthOrigin,
   resolveRequestOrigin,
   signOAuthState,
+  upsertSettings,
   verifyOAuthState,
 } from "@/lib/settings";
-import { provisionAppointmentTelemed, verifyZoomCredentials } from "@/lib/telemed";
+import {
+  getOrganizerFallbackSummary,
+  hasCalendarEventsScope,
+  inspectGoogleAccessTokenScope,
+  provisionAppointmentTelemed,
+  verifyZoomCredentials,
+} from "@/lib/telemed";
 import { Appointment, User } from "@/models";
+
+async function inspectAndSyncStoredTokenMeta(
+  userId: number,
+  rawToken?: string | null
+): Promise<{ googleEmail: string | null; scopeMissing: boolean }> {
+  if (!rawToken) return { googleEmail: null, scopeMissing: false };
+  let parsed: {
+    access_token?: string;
+    google_email?: string;
+    scope?: string;
+    calendar_scope_missing?: boolean;
+  } | null = null;
+  try {
+    parsed = JSON.parse(rawToken);
+  } catch {
+    return { googleEmail: null, scopeMissing: false };
+  }
+  if (!parsed || typeof parsed !== "object") return { googleEmail: null, scopeMissing: false };
+
+  const googleEmail = parsed.google_email || null;
+  if (parsed.calendar_scope_missing === true) {
+    return { googleEmail, scopeMissing: true };
+  }
+  if (typeof parsed.scope === "string") {
+    return { googleEmail, scopeMissing: !hasCalendarEventsScope(parsed.scope) };
+  }
+  // Legacy token saved before scope metadata: verify once via tokeninfo and persist
+  if (parsed.access_token) {
+    const inspected = await inspectGoogleAccessTokenScope(parsed.access_token);
+    if (inspected !== null) {
+      const missing = !hasCalendarEventsScope(inspected);
+      parsed.scope = inspected;
+      parsed.calendar_scope_missing = missing;
+      await User.updateOne(
+        { id: userId },
+        { $set: { google_access_token: JSON.stringify(parsed) } }
+      ).catch(() => undefined);
+      return { googleEmail, scopeMissing: missing };
+    }
+  }
+  return { googleEmail, scopeMissing: false };
+}
 
 export async function GET(request: NextRequest) {
   const session = await getSessionUser();
@@ -61,9 +110,23 @@ export async function GET(request: NextRequest) {
         access_token?: string;
         refresh_token?: string;
         expires_in?: number;
+        scope?: string;
       };
       if (!tokenRes.ok || !json.access_token) {
         return NextResponse.redirect(`${returnOrigin}/app/my-profile?tab=google&google_error=oauth_failed`);
+      }
+
+      const grantedScope = json.scope || (await inspectGoogleAccessTokenScope(json.access_token)) || "";
+      const targetUserId = Number(stateData?.uid || session.id);
+
+      if (!hasCalendarEventsScope(grantedScope)) {
+        await User.updateOne(
+          { id: targetUserId },
+          { $set: { google_access_token: null, is_telmet: 0, updated_at: new Date() } }
+        );
+        return NextResponse.redirect(
+          `${returnOrigin}/app/my-profile?tab=google&google_error=missing_calendar_scope`
+        );
       }
 
       // Fetch connected Google email so profile & telemed settings can display it clearly
@@ -80,8 +143,10 @@ export async function GET(request: NextRequest) {
         // Optional email info
       }
 
-      const targetUserId = Number(stateData?.uid || session.id);
-      const existingUser = await User.findOne({ id: targetUserId }).lean<{ google_access_token?: string }>();
+      const existingUser = await User.findOne({ id: targetUserId }).lean<{
+        google_access_token?: string;
+        user_type?: string;
+      }>();
       let prevRefresh: string | undefined;
       if (existingUser?.google_access_token) {
         try {
@@ -96,6 +161,8 @@ export async function GET(request: NextRequest) {
         refresh_token: json.refresh_token || prevRefresh,
         expires_in: Number(json.expires_in || 3600),
         created_at: Math.floor(Date.now() / 1000),
+        scope: grantedScope,
+        calendar_scope_missing: false,
         ...(googleEmail ? { google_email: googleEmail } : {}),
       });
 
@@ -103,6 +170,12 @@ export async function GET(request: NextRequest) {
         { id: targetUserId },
         { $set: { google_access_token: payload, is_telmet: 1, updated_at: new Date() } }
       );
+      if (
+        settings.google_meet_organizer_fallback === undefined &&
+        ["admin", "demo_admin", "vendor"].includes(String(existingUser?.user_type || ""))
+      ) {
+        await upsertSettings({ google_meet_organizer_fallback: "1" }, session.id);
+      }
       return NextResponse.redirect(`${returnOrigin}/app/my-profile?tab=google&google_connected=1`);
     } catch {
       return NextResponse.redirect(`${returnOrigin}/app/my-profile?tab=google&google_error=oauth_exception`);
@@ -122,7 +195,7 @@ export async function GET(request: NextRequest) {
       "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/userinfo.email"
     );
     authUrl.searchParams.set("access_type", "offline");
-    authUrl.searchParams.set("prompt", "consent");
+    authUrl.searchParams.set("prompt", "select_account consent");
     authUrl.searchParams.set(
       "state",
       signOAuthState({ ru: callbackUri, ret: origin, uid: session.id })
@@ -134,14 +207,8 @@ export async function GET(request: NextRequest) {
     google_access_token?: string;
     is_telmet?: number;
   }>();
-  let googleEmail: string | null = null;
-  if (uDoc?.google_access_token) {
-    try {
-      googleEmail = (JSON.parse(uDoc.google_access_token) as { google_email?: string }).google_email || null;
-    } catch {
-      googleEmail = null;
-    }
-  }
+  const selfMeta = await inspectAndSyncStoredTokenMeta(session.id, uDoc?.google_access_token);
+  const googleEmail = selfMeta.googleEmail;
 
   const scope = await resolveTenantScope(session);
   let doctorStatuses: Array<{
@@ -149,6 +216,7 @@ export async function GET(request: NextRequest) {
     name: string;
     email: string;
     connected: boolean;
+    scope_missing: boolean;
     google_email: string | null;
   }> = [];
 
@@ -163,32 +231,36 @@ export async function GET(request: NextRequest) {
       .limit(100)
       .lean<Array<Record<string, unknown>>>();
 
-    doctorStatuses = docs.map((d) => {
-      let gEmail: string | null = null;
-      if (d.google_access_token) {
-        try {
-          gEmail = (JSON.parse(String(d.google_access_token)) as { google_email?: string }).google_email || null;
-        } catch {
-          gEmail = null;
-        }
-      }
-      return {
-        id: Number(d.id),
-        name: `Dr. ${d.first_name || ""} ${d.last_name || ""}`.trim(),
-        email: String(d.email || ""),
-        connected: Boolean(Number(d.is_telmet) === 1 && d.google_access_token),
-        google_email: gEmail,
-      };
-    });
+    doctorStatuses = await Promise.all(
+      docs.map(async (d) => {
+        const docId = Number(d.id);
+        const isConn = Boolean(Number(d.is_telmet) === 1 && d.google_access_token);
+        const meta = isConn
+          ? await inspectAndSyncStoredTokenMeta(docId, String(d.google_access_token))
+          : { googleEmail: null, scopeMissing: false };
+        return {
+          id: docId,
+          name: `Dr. ${d.first_name || ""} ${d.last_name || ""}`.trim(),
+          email: String(d.email || ""),
+          connected: isConn,
+          scope_missing: meta.scopeMissing,
+          google_email: meta.googleEmail,
+        };
+      })
+    );
   }
 
+  const organizerSummary = await getOrganizerFallbackSummary();
   const hasClientConfig = Boolean(clientId && clientSecret);
   return NextResponse.json({
     status: true,
     connected: Boolean(uDoc?.is_telmet === 1 && uDoc?.google_access_token),
+    calendar_scope_missing: selfMeta.scopeMissing,
     google_email: googleEmail,
     has_client_config: hasClientConfig,
     google_meet_enabled: settings.google_meet_method === "1",
+    google_meet_organizer_fallback: organizerSummary.fallback_enabled,
+    organizer_status: organizerSummary,
     zoom_enabled: settings.is_zoom === "1",
     doctor_statuses: doctorStatuses,
   });

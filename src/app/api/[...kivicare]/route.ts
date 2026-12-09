@@ -364,11 +364,17 @@ async function handleRequest(
   }
 
   if (endpoint === "store-access-token" && method === "POST") {
+    const payload = {
+      ...body,
+      scope: body.scope || "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/userinfo.email",
+      calendar_scope_missing: false,
+      created_at: body.created_at || Math.floor(Date.now() / 1000),
+    };
     await User.updateOne(
       { id: user.id },
       {
         $set: {
-          google_access_token: JSON.stringify(body),
+          google_access_token: JSON.stringify(payload),
           is_telmet: Number(body.is_telmet ?? 1),
           updated_at: new Date(),
         },

@@ -20,7 +20,15 @@ interface DoctorGoogleSyncStatus {
   name: string;
   email: string;
   connected: boolean;
+  scope_missing?: boolean;
   google_email: string | null;
+}
+
+interface OrganizerStatusSummary {
+  connected: boolean;
+  scope_ok: boolean;
+  scope_missing: boolean;
+  email: string | null;
 }
 
 export function TelemedTab({
@@ -39,10 +47,16 @@ export function TelemedTab({
   const [testingZoom, setTestingZoom] = useState(false);
   const [zoomResult, setZoomResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [doctorStatuses, setDoctorStatuses] = useState<DoctorGoogleSyncStatus[]>([]);
-  const [myGoogleStatus, setMyGoogleStatus] = useState<{ connected: boolean; google_email?: string | null }>({
+  const [myGoogleStatus, setMyGoogleStatus] = useState<{
+    connected: boolean;
+    calendar_scope_missing?: boolean;
+    google_email?: string | null;
+  }>({
     connected: false,
+    calendar_scope_missing: false,
     google_email: null,
   });
+  const [organizerStatus, setOrganizerStatus] = useState<OrganizerStatusSummary | null>(null);
 
   useEffect(() => {
     fetch("/api/backend/telemed/google", { cache: "no-store" })
@@ -50,7 +64,12 @@ export function TelemedTab({
       .then((d) => {
         if (d?.status) {
           setDoctorStatuses(Array.isArray(d.doctor_statuses) ? d.doctor_statuses : []);
-          setMyGoogleStatus({ connected: Boolean(d.connected), google_email: d.google_email || null });
+          setMyGoogleStatus({
+            connected: Boolean(d.connected),
+            calendar_scope_missing: Boolean(d.calendar_scope_missing),
+            google_email: d.google_email || null,
+          });
+          if (d.organizer_status) setOrganizerStatus(d.organizer_status);
         }
       })
       .catch(() => undefined);
@@ -155,7 +174,7 @@ export function TelemedTab({
         google_appname: values.google_appname || "",
         google_event: values.google_event || "",
         content: values.content || "",
-        google_meet_organizer_fallback: values.google_meet_organizer_fallback === "1" ? "1" : "0",
+        google_meet_organizer_fallback: values.google_meet_organizer_fallback === "0" ? "0" : "1",
         is_zoom: zoomEnabled ? "1" : "0",
         account_id: values.account_id || "",
         client_id: values.client_id || "",
@@ -255,11 +274,33 @@ export function TelemedTab({
                   id="google_meet_organizer_fallback"
                   type="checkbox"
                   className="form-check-input"
-                  checked={(values.google_meet_organizer_fallback || "0") === "1"}
+                  checked={(values.google_meet_organizer_fallback ?? "1") !== "0"}
                   onChange={(e) => setVal("google_meet_organizer_fallback", e.target.checked ? "1" : "0")}
                 />
               </div>
             </div>
+
+            {organizerStatus?.connected && organizerStatus.scope_missing && (
+              <div className="alert alert-danger py-2 px-3 small mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                  <i className="ph ph-warning-circle me-1" />
+                  <strong>Organizer Calendar Permission Missing:</strong> Admin/Clinic account (
+                  <strong>{organizerStatus.email || "Connected Google Account"}</strong>) connected without ticking the{" "}
+                  <code>calendar.events</code> permission box, so Google Meet creation for unlinked doctors will fail until reconnected.
+                </div>
+                <Link href="/app/my-profile?tab=google" className="btn btn-sm btn-danger">
+                  Reconnect &amp; Grant Calendar Box
+                </Link>
+              </div>
+            )}
+
+            {organizerStatus?.connected && organizerStatus.scope_ok && (
+              <div className="alert alert-success py-2 px-3 small mb-3">
+                <i className="ph ph-check-circle me-1" />
+                <strong>Organizer Fallback Ready:</strong> Unlinked doctors will auto-generate Google Meet links using{" "}
+                <strong>{organizerStatus.email || "Connected Admin Organizer"}</strong>.
+              </div>
+            )}
 
             <div className="row g-3">
               <div className="col-md-6">
@@ -480,8 +521,16 @@ export function TelemedTab({
                     </td>
                     <td className="small">{doc.google_email || (doc.connected ? "Connected" : "-")}</td>
                     <td>
-                      <span className={`badge ${doc.connected ? "bg-success-subtle text-success" : "bg-warning-subtle text-warning"}`}>
-                        {doc.connected ? "Connected" : "Not Connected"}
+                      <span
+                        className={`badge ${
+                          doc.scope_missing
+                            ? "bg-danger-subtle text-danger"
+                            : doc.connected
+                            ? "bg-success-subtle text-success"
+                            : "bg-warning-subtle text-warning"
+                        }`}
+                      >
+                        {doc.scope_missing ? "Missing Calendar Scope" : doc.connected ? "Connected" : "Not Connected"}
                       </span>
                     </td>
                     <td className="text-end">

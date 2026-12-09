@@ -20,6 +20,7 @@ import { resolvePublicAssetUrl } from "@/lib/r2";
 import { syncAllInclusiveTaxServices } from "@/lib/pricing";
 import { clearFrontendDataCache } from "@/lib/frontend-data";
 import { clearSettingsCache, getPrimaryCurrency, getSetting } from "@/lib/settings";
+import { isGoogleCalendarTokenConnected } from "@/lib/telemed";
 import { logActivity } from "@/lib/notifications";
 import { buildExportBuffer } from "@/lib/excel";
 import { sortRecords, type SortDirection } from "@/lib/table-sort";
@@ -515,7 +516,7 @@ export async function GET(
   let sanitized: Array<Record<string, unknown>> = rows.map((r) => {
     if ("password" in r || "google_access_token" in r || "google2fa_secret" in r) {
       const copy: Record<string, unknown> = { ...r };
-      copy.google_meet_connected = Boolean(Number(r.is_telmet) === 1 && r.google_access_token);
+      copy.google_meet_connected = isGoogleCalendarTokenConnected(r);
       delete copy.password;
       delete copy.google2fa_secret;
       delete copy.google_access_token;

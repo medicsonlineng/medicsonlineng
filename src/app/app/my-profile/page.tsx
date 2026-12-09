@@ -67,9 +67,10 @@ export default function StaffMyProfilePage() {
   });
   const [googleStatus, setGoogleStatus] = useState<{
     connected: boolean;
+    calendar_scope_missing: boolean;
     has_client_config: boolean;
     google_email?: string | null;
-  }>({ connected: false, has_client_config: false, google_email: null });
+  }>({ connected: false, calendar_scope_missing: false, has_client_config: false, google_email: null });
   const [googleOAuthError, setGoogleOAuthError] = useState<string>("");
 
   useEffect(() => {
@@ -122,6 +123,7 @@ export default function StaffMyProfilePage() {
         if (gRes?.status) {
           setGoogleStatus({
             connected: Boolean(gRes.connected),
+            calendar_scope_missing: Boolean(gRes.calendar_scope_missing),
             has_client_config: Boolean(gRes.has_client_config),
             google_email: gRes.google_email || null,
           });
@@ -143,6 +145,10 @@ export default function StaffMyProfilePage() {
         setActiveTab("google");
         setGoogleOAuthError("missing_credentials");
         toast.error("Google OAuth Client ID & Secret are not configured in Admin Telemed Settings yet.");
+      } else if (qs.get("google_error") === "missing_calendar_scope") {
+        setActiveTab("google");
+        setGoogleOAuthError("missing_calendar_scope");
+        toast.error("Google Calendar permission was not ticked on the Google consent screen. Click Reconnect and check the Calendar permission box.");
       } else if (qs.get("google_error")) {
         const errCode = String(qs.get("google_error") || "");
         setActiveTab("google");
@@ -954,8 +960,20 @@ export default function StaffMyProfilePage() {
                     <i className="ph ph-google-logo text-primary fs-5" />
                     Google Calendar &amp; Meet Sync
                   </span>
-                  <span className={`badge ${googleStatus.connected ? "bg-success" : "bg-secondary"}`}>
-                    {googleStatus.connected ? "Connected" : "Not Connected"}
+                  <span
+                    className={`badge ${
+                      googleStatus.calendar_scope_missing
+                        ? "bg-danger"
+                        : googleStatus.connected
+                        ? "bg-success"
+                        : "bg-secondary"
+                    }`}
+                  >
+                    {googleStatus.calendar_scope_missing
+                      ? "Missing Calendar Scope"
+                      : googleStatus.connected
+                      ? "Connected"
+                      : "Not Connected"}
                   </span>
                 </div>
                 <div className="card-body">
@@ -968,25 +986,50 @@ export default function StaffMyProfilePage() {
                         <i className="ph ph-warning-circle me-1" />
                         Google OAuth returned: <code>{googleOAuthError}</code>
                       </div>
+                      {googleOAuthError === "missing_calendar_scope" ? (
+                        <div>
+                          You signed into Google, but did <strong>not tick the Google Calendar permission checkbox</strong> (
+                          <code>calendar.events</code>). Click <strong>Connect Google Account</strong> again, and on Google&apos;s permission screen check{" "}
+                          <strong>&ldquo;See, edit, share, and permanently delete all the calendars you can access using Google Calendar&rdquo;</strong>{" "}
+                          before clicking <strong>Continue</strong>.
+                        </div>
+                      ) : (
+                        <div>
+                          If Google displays <em>&ldquo;Access blocked: medicsonline.ng has not completed the Google verification process&rdquo;</em>, the Super Admin must either add your Gmail under{" "}
+                          <strong>Google Cloud Console → Google Auth Platform → Audience → Test users</strong>, set Google Cloud app type to <strong>Internal</strong> (for organization emails), complete Google OAuth App Verification for <code>calendar.events</code>, or enable{" "}
+                          <strong>Clinic / Admin Organizer Fallback</strong> in Telemed Settings.
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {googleStatus.connected && googleStatus.calendar_scope_missing && (
+                    <div className="alert alert-danger py-2 px-3 small mb-3">
+                      <div className="fw-semibold mb-1">
+                        <i className="ph ph-warning me-1" />
+                        Action Required: Google Calendar Permission Missing ({googleStatus.google_email || "Connected Account"})
+                      </div>
                       <div>
-                        If Google displays <em>&ldquo;Access blocked: medicsonline.ng has not completed the Google verification process&rdquo;</em>, the Super Admin must either add your Gmail under{" "}
-                        <strong>Google Cloud Console → Google Auth Platform → Audience → Test users</strong>, set Google Cloud app type to <strong>Internal</strong> (for organization emails), complete Google OAuth App Verification for <code>calendar.events</code>, or enable{" "}
-                        <strong>Clinic / Admin Organizer Fallback</strong> in Telemed Settings.
+                        This account was authorized with profile email only and <strong>cannot create Google Meet links</strong> (<code>insufficientPermissions</code>). Click{" "}
+                        <strong>Reconnect &amp; Grant Calendar Permission</strong> below and tick the Google Calendar checkbox on Google&apos;s consent screen.
                       </div>
                     </div>
                   )}
-                  {googleStatus.connected && googleStatus.google_email && (
+                  {googleStatus.connected && !googleStatus.calendar_scope_missing && googleStatus.google_email && (
                     <div className="alert alert-success py-2 px-3 small mb-3 d-flex align-items-center gap-2">
                       <i className="ph ph-check-circle fs-5" />
                       <span>
-                        Synced Calendar Account: <strong>{googleStatus.google_email}</strong>
+                        Synced Calendar Account: <strong>{googleStatus.google_email}</strong> (Calendar &amp; Meet Ready)
                       </span>
                     </div>
                   )}
                   <div className="d-flex flex-wrap gap-2">
                     <a href="/api/backend/telemed/google?redirect=1" className="btn btn-primary btn-sm">
                       <i className="ph ph-google-logo me-1" />{" "}
-                      {googleStatus.connected ? "Reconnect Google Account" : "Connect Google Account"}
+                      {googleStatus.calendar_scope_missing
+                        ? "Reconnect & Grant Calendar Permission"
+                        : googleStatus.connected
+                        ? "Reconnect Google Account"
+                        : "Connect Google Account"}
                     </a>
                     {googleStatus.connected && (
                       <button

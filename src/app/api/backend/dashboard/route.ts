@@ -8,6 +8,7 @@ import {
 } from "@/lib/rbac";
 import { getMediaMap } from "@/lib/media";
 import { getSettingsMap } from "@/lib/settings";
+import { isGoogleCalendarTokenConnected, isGoogleTokenMissingScope } from "@/lib/telemed";
 import {
   Appointment,
   AppointmentTransaction,
@@ -562,7 +563,11 @@ export async function GET(request: NextRequest) {
   };
 
   const availableMedicines = Math.max(0, medicinesList.length - expiredMedicines - lowStockMedicines);
-  let telemedStatus: { google_meet_enabled: boolean; doctor_google_connected: boolean } | undefined;
+  let telemedStatus: {
+    google_meet_enabled: boolean;
+    doctor_google_connected: boolean;
+    doctor_google_scope_missing?: boolean;
+  } | undefined;
   if (effectiveRole === "doctor") {
     const [settings, docUser] = await Promise.all([
       getSettingsMap(),
@@ -570,7 +575,8 @@ export async function GET(request: NextRequest) {
     ]);
     telemedStatus = {
       google_meet_enabled: settings.google_meet_method === "1",
-      doctor_google_connected: Boolean(docUser?.is_telmet === 1 && docUser?.google_access_token),
+      doctor_google_connected: isGoogleCalendarTokenConnected(docUser),
+      doctor_google_scope_missing: Boolean(docUser?.is_telmet === 1 && isGoogleTokenMissingScope(docUser?.google_access_token)),
     };
   }
 

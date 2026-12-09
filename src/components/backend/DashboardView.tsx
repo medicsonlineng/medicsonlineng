@@ -14,6 +14,7 @@ interface DashboardPayload {
   telemed_status?: {
     google_meet_enabled: boolean;
     doctor_google_connected: boolean;
+    doctor_google_scope_missing?: boolean;
   };
   kpis: Record<string, number>;
   charts: {
@@ -303,18 +304,25 @@ export function DashboardView({
       {isDoctor &&
         data?.telemed_status?.google_meet_enabled &&
         !data?.telemed_status?.doctor_google_connected && (
-          <div className="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+          <div className={`alert ${data.telemed_status.doctor_google_scope_missing ? "alert-danger" : "alert-warning"} d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4`}>
             <div className="d-flex align-items-center gap-2">
               <i className="ph ph-google-logo fs-4 text-primary" />
               <div>
-                <div className="fw-semibold">Connect Google Calendar for Google Meet</div>
+                <div className="fw-semibold">
+                  {data.telemed_status.doctor_google_scope_missing
+                    ? "Reconnect Google & Grant Calendar Permission"
+                    : "Connect Google Calendar for Google Meet"}
+                </div>
                 <small className="text-muted">
-                  Google Meet telemed is enabled. Sync your Google account once to auto-generate Google Meet links for your online consultations.
+                  {data.telemed_status.doctor_google_scope_missing
+                    ? "Your connected Google account lacks calendar.events permission. Reconnect and tick the Google Calendar permission checkbox on Google's screen."
+                    : "Google Meet telemed is enabled. Sync your Google account once to auto-generate Google Meet links for your online consultations."}
                 </small>
               </div>
             </div>
             <Link href="/app/my-profile?tab=google" className="btn btn-sm btn-primary">
-              <i className="ph ph-plugs-connected me-1" /> Connect Google Calendar
+              <i className="ph ph-plugs-connected me-1" />{" "}
+              {data.telemed_status.doctor_google_scope_missing ? "Reconnect & Grant Calendar" : "Connect Google Calendar"}
             </Link>
           </div>
         )}

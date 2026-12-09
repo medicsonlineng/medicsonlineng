@@ -33,6 +33,8 @@ interface AppointmentRow {
   meet_link?: string | null;
   meeting_type?: string | null;
   doctor_google_connected?: boolean;
+  organizer_fallback_ready?: boolean;
+  organizer_scope_missing?: boolean;
 }
 
 const STATUS_BADGE: Record<string, string> = {
@@ -484,9 +486,13 @@ export default function AppointmentsPage() {
                                 }}
                                 className="btn btn-sm btn-outline-success"
                                 title={
-                                  r.doctor_google_connected === false
-                                    ? "Generate Video Link (Doctor Google Calendar not yet synced)"
-                                    : "Generate Google Meet / Video Link"
+                                  r.doctor_google_connected
+                                    ? "Generate Google Meet / Video Link"
+                                    : r.organizer_fallback_ready
+                                    ? "Generate Google Meet Link (via Admin/Clinic Organizer Fallback)"
+                                    : r.organizer_scope_missing
+                                    ? "Admin Google Account Missing Calendar Permission — Reconnect in My Profile"
+                                    : "Generate Video Link (Doctor Google Calendar not yet synced)"
                                 }
                               >
                                 <i className="ph ph-video-camera-plus" />

@@ -218,11 +218,27 @@ export default function ClinicAppointmentDetailPage() {
                         <strong>Video Consultation Enabled</strong> — no meeting link generated yet.
                         {data.doctor_google_connected === false && (
                           <div className="small text-muted mt-1">
-                            If using Google Meet, the doctor must connect Google Calendar under{" "}
-                            <Link href="/app/my-profile?tab=google" className="fw-semibold">
-                              My Profile → Google Calendar &amp; Meet
-                            </Link>
-                            .
+                            {data.organizer_fallback_ready ? (
+                              <span>
+                                Doctor has not linked Google Calendar — click <strong>Generate Meeting Link</strong> to create the Google Meet room via the connected Admin / Clinic Organizer account.
+                              </span>
+                            ) : data.organizer_scope_missing ? (
+                              <span className="text-danger">
+                                Admin Organizer ({data.organizer_email || "Google Account"}) is connected without Calendar permission (<code>calendar.events</code>). Reconnect under{" "}
+                                <Link href="/app/my-profile?tab=google" className="fw-semibold">
+                                  My Profile → Google Calendar &amp; Meet
+                                </Link>{" "}
+                                and tick the Google Calendar permission checkbox.
+                              </span>
+                            ) : (
+                              <span>
+                                If using Google Meet, either the doctor or Admin Organizer must connect Google Calendar under{" "}
+                                <Link href="/app/my-profile?tab=google" className="fw-semibold">
+                                  My Profile → Google Calendar &amp; Meet
+                                </Link>
+                                .
+                              </span>
+                            )}
                           </div>
                         )}
                       </div>

@@ -13,6 +13,8 @@ import {
 } from "@/lib/pricing";
 import { processAppointmentCancellation } from "@/lib/payments";
 import {
+  getOrganizerFallbackSummary,
+  isGoogleCalendarTokenConnected,
   provisionTelemedLink,
   provisionAppointmentTelemed,
   syncAppointmentTelemedReschedule,
@@ -104,9 +106,12 @@ export async function GET(request: NextRequest) {
         getMediaMap("Clinic", [Number(appt.clinic_id || 0)].filter(Boolean)),
       ]);
 
-    const bcMedia = bodycharts.length
-      ? await getMediaMap("AppointmentPatientBodychart", bodycharts.map((b) => Number(b.id)))
-      : new Map<number, string>();
+    const [bcMedia, organizerSummary] = await Promise.all([
+      bodycharts.length
+        ? getMediaMap("AppointmentPatientBodychart", bodycharts.map((b) => Number(b.id)))
+        : Promise.resolve(new Map<number, string>()),
+      getOrganizerFallbackSummary(Number(appt.clinic_id || 0)),
+    ]);
 
     const billingItems = billing
       ? await BillingItem.find({ billing_id: Number(billing.id), deleted_at: null }).lean<Array<Record<string, unknown>>>()
@@ -125,7 +130,10 @@ export async function GET(request: NextRequest) {
             : appt.join_video_link
             ? "zoom"
             : null),
-        doctor_google_connected: Boolean(Number(doctor?.is_telmet) === 1 && doctor?.google_access_token),
+        doctor_google_connected: isGoogleCalendarTokenConnected(doctor),
+        organizer_fallback_ready: organizerSummary.fallback_enabled && organizerSummary.scope_ok,
+        organizer_scope_missing: organizerSummary.connected && organizerSummary.scope_missing,
+        organizer_email: organizerSummary.email,
         patient: patient
           ? {
               id: Number(patient.id),
@@ -279,13 +287,14 @@ export async function GET(request: NextRequest) {
   const clinicIds = Array.from(new Set(appts.map((a) => Number(a.clinic_id || 0)).filter(Boolean)));
   const serviceIds = Array.from(new Set(appts.map((a) => Number(a.service_id || 0)).filter(Boolean)));
 
-  const [users, clinics, services, txs, encounters, userMedia] = await Promise.all([
+  const [users, clinics, services, txs, encounters, userMedia, globalOrganizerSummary] = await Promise.all([
     User.find({ id: { $in: userIds } }).lean<Array<Record<string, unknown>>>(),
     Clinic.find({ id: { $in: clinicIds } }).lean<Array<Record<string, unknown>>>(),
     ClinicsService.find({ id: { $in: serviceIds } }).lean<Array<Record<string, unknown>>>(),
     AppointmentTransaction.find({ appointment_id: { $in: apptIds } }).lean<Array<Record<string, unknown>>>(),
     PatientEncounter.find({ appointment_id: { $in: apptIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     getMediaMap("User", userIds),
+    getOrganizerFallbackSummary(),
   ]);
 
   const userMap = new Map(users.map((u) => [Number(u.id), u]));
@@ -337,7 +346,9 @@ export async function GET(request: NextRequest) {
           : a.join_video_link
           ? "zoom"
           : null),
-      doctor_google_connected: Boolean(Number(doc?.is_telmet) === 1 && doc?.google_access_token),
+      doctor_google_connected: isGoogleCalendarTokenConnected(doc),
+      organizer_fallback_ready: globalOrganizerSummary.fallback_enabled && globalOrganizerSummary.scope_ok,
+      organizer_scope_missing: globalOrganizerSummary.connected && globalOrganizerSummary.scope_missing,
     };
   });
 
