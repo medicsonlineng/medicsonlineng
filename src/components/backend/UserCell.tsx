@@ -34,7 +34,7 @@ export function UserCell({ name, email, image, href, size = 40 }: UserCellProps)
       />
       <div className="text-start min-w-0">
         {href ? (
-          <Link href={href} className="fw-semibold text-body text-decoration-none d-block text-truncate">
+          <Link href={href} prefetch={false} className="fw-semibold text-body text-decoration-none d-block text-truncate">
             {name || "--"}
           </Link>
         ) : (

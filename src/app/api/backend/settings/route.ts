@@ -4,6 +4,8 @@ import { getSessionUser } from "@/lib/auth";
 import { hasPermission, isSuperAdminRole } from "@/lib/rbac";
 import { getSettingsMap, upsertSettings, invalidateSettingsCache, BRAND_NAME } from "@/lib/settings";
 import { clearFrontendDataCache } from "@/lib/frontend-data";
+import { cachedStaticLookup, clearBackendCaches, clearStaticLookupCache } from "@/lib/backend-cache";
+import { clearOrganizerFallbackCache } from "@/lib/telemed";
 import { sendMailDetailed } from "@/lib/mail";
 import { logActivity } from "@/lib/notifications";
 import {
@@ -23,30 +25,40 @@ export async function GET() {
     return NextResponse.json({ status: false, message: "Forbidden: System settings are restricted to Super Admin." }, { status: 403 });
   }
 
-  await connectDB();
-  const [settings, holidays, doctorHolidays, bodychart, clinics, doctors, languages] = await Promise.all([
-    getSettingsMap(),
-    Holiday.find({}).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
-    DoctorHoliday.find({}).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
-    BodychartSetting.findOne({}).lean<Record<string, unknown>>(),
-    Clinic.find({ deleted_at: null }).lean<Array<Record<string, unknown>>>(),
-    User.find({ user_type: "doctor", deleted_at: null }).lean<Array<Record<string, unknown>>>(),
-    Language.find({}).sort({ id: -1 }).limit(300).lean<Array<Record<string, unknown>>>(),
-  ]);
+  const payload = await cachedStaticLookup(
+    "backend:settings_workspace",
+    async () => {
+      await connectDB();
+      const [settings, holidays, doctorHolidays, bodychart, clinics, doctors, languages] = await Promise.all([
+        getSettingsMap(),
+        Holiday.find({}).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
+        DoctorHoliday.find({}).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
+        BodychartSetting.findOne({}).lean<Record<string, unknown>>(),
+        Clinic.find({ deleted_at: null }).select("id name").lean<Array<{ id: number; name?: string }>>(),
+        User.find({ user_type: "doctor", deleted_at: null })
+          .select("id first_name last_name")
+          .lean<Array<{ id: number; first_name?: string; last_name?: string }>>(),
+        Language.find({}).sort({ id: -1 }).limit(300).lean<Array<Record<string, unknown>>>(),
+      ]);
 
-  return NextResponse.json({
-    status: true,
-    settings,
-    holidays,
-    doctorHolidays,
-    bodychart: bodychart || { full_name: 1, image_handling: "auto", default_width: 760, default_height: 480 },
-    clinics: clinics.map((c) => ({ id: Number(c.id), name: String(c.name) })),
-    doctors: doctors.map((d) => ({
-      id: Number(d.id),
-      name: `${d.first_name || ""} ${d.last_name || ""}`.trim(),
-    })),
-    languages,
-  });
+      return {
+        status: true,
+        settings,
+        holidays,
+        doctorHolidays,
+        bodychart: bodychart || { full_name: 1, image_handling: "auto", default_width: 760, default_height: 480 },
+        clinics: clinics.map((c) => ({ id: Number(c.id), name: String(c.name) })),
+        doctors: doctors.map((d) => ({
+          id: Number(d.id),
+          name: `${d.first_name || ""} ${d.last_name || ""}`.trim(),
+        })),
+        languages,
+      };
+    },
+    20_000
+  );
+
+  return NextResponse.json(payload);
 }
 
 export async function POST(request: NextRequest) {
@@ -84,6 +96,8 @@ export async function POST(request: NextRequest) {
   if (action === "clear_cache") {
     invalidateSettingsCache();
     clearFrontendDataCache();
+    clearBackendCaches();
+    clearOrganizerFallbackCache();
     return NextResponse.json({ status: true, message: "Application & settings cache cleared." });
   }
 
@@ -169,11 +183,13 @@ export async function POST(request: NextRequest) {
       start_time: String(body.start_time || "00:00"),
       end_time: String(body.end_time || "23:59"),
     });
+    clearStaticLookupCache("backend:settings_workspace");
     return NextResponse.json({ status: true, message: "Clinic holiday added." });
   }
 
   if (action === "delete_holiday") {
     await Holiday.deleteOne({ id: Number(body.id) });
+    clearStaticLookupCache("backend:settings_workspace");
     return NextResponse.json({ status: true, message: "Holiday deleted." });
   }
 
@@ -184,11 +200,13 @@ export async function POST(request: NextRequest) {
       start_time: String(body.start_time || "00:00"),
       end_time: String(body.end_time || "23:59"),
     });
+    clearStaticLookupCache("backend:settings_workspace");
     return NextResponse.json({ status: true, message: "Doctor holiday added." });
   }
 
   if (action === "delete_doctor_holiday") {
     await DoctorHoliday.deleteOne({ id: Number(body.id) });
+    clearStaticLookupCache("backend:settings_workspace");
     return NextResponse.json({ status: true, message: "Doctor holiday deleted." });
   }
 
@@ -206,6 +224,7 @@ export async function POST(request: NextRequest) {
         value: String(value || ""),
       });
     }
+    clearStaticLookupCache("backend:settings_workspace");
     return NextResponse.json({ status: true, message: "Translation override saved." });
   }
 
@@ -213,6 +232,8 @@ export async function POST(request: NextRequest) {
   const pairs: Record<string, string | number | boolean> = body.settings || {};
   await upsertSettings(pairs, session.id);
   clearFrontendDataCache();
+  clearBackendCaches();
+  clearOrganizerFallbackCache();
   await logActivity({
     logName: "settings",
     event: "updated",

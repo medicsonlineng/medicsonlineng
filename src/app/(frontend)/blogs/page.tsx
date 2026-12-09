@@ -2,16 +2,35 @@ import React from "react";
 import Link from "next/link";
 import { connectDB } from "@/lib/db";
 import { Blog, User } from "@/models";
+import { cachedStaticLookup } from "@/lib/backend-cache";
 import { Breadcrumb } from "@/components/frontend/Cards";
 
 export const dynamic = "force-dynamic";
 
 export default async function BlogsPage() {
-  await connectDB();
-  const blogs = await Blog.find({ status: 1, deleted_at: null }).sort({ id: -1 }).lean<Array<Record<string, unknown>>>();
-  const authorIds = blogs.map((b) => Number(b.author_id)).filter(Boolean);
-  const authors = await User.find({ id: { $in: authorIds } }).lean<Array<Record<string, unknown>>>();
-  const aMap = new Map(authors.map((a) => [Number(a.id), `${a.first_name || ""} ${a.last_name || ""}`.trim()]));
+  const { blogs, authorMapObj } = await cachedStaticLookup(
+    "blogs:active_list",
+    async () => {
+      await connectDB();
+      const rows = await Blog.find({ status: 1, deleted_at: null })
+        .select("id title image total_views author_id")
+        .sort({ id: -1 })
+        .lean<Array<Record<string, unknown>>>();
+      const authorIds = Array.from(new Set(rows.map((b) => Number(b.author_id)).filter(Boolean)));
+      const authors = authorIds.length
+        ? await User.find({ id: { $in: authorIds } })
+            .select("id first_name last_name")
+            .lean<Array<Record<string, unknown>>>()
+        : [];
+      const mapObj: Record<number, string> = {};
+      for (const a of authors) {
+        mapObj[Number(a.id)] = `${a.first_name || ""} ${a.last_name || ""}`.trim();
+      }
+      return { blogs: rows, authorMapObj: mapObj };
+    },
+    60_000
+  );
+  const aMap = new Map<number, string>(Object.entries(authorMapObj).map(([k, v]) => [Number(k), v]));
 
   return (
     <div>
@@ -36,9 +55,9 @@ export default async function BlogsPage() {
                       <i className="ph ph-eye me-1" /> {Number(blog.total_views || 0)} views
                     </div>
                     <h5 className="fw-semibold line-count-2 mb-3">
-                      <Link href={`/blog-details/${blog.id}`}>{String(blog.title || "")}</Link>
+                      <Link href={`/blog-details/${blog.id}`} prefetch={false}>{String(blog.title || "")}</Link>
                     </h5>
-                    <Link href={`/blog-details/${blog.id}`} className="text-secondary fw-semibold mt-auto">
+                    <Link href={`/blog-details/${blog.id}`} prefetch={false} className="text-secondary fw-semibold mt-auto">
                       Read Article <i className="ph ph-arrow-right align-middle" />
                     </Link>
                   </div>

@@ -77,7 +77,7 @@ export function FrontendFooter({
                       <li key={svc.id}>
                         <div className="d-flex gap-4 services-option">
                           <div className="services-option-image">
-                            <Link href={`/service-details/${svc.id}`}>
+                            <Link href={`/service-details/${svc.id}`} prefetch={false}>
                               <img
                                 src={svc.file_url}
                                 alt={svc.name}
@@ -89,7 +89,7 @@ export function FrontendFooter({
                           </div>
                           <div className="services-option-content">
                             <h6 className="service-title line-count-1 mt-0 mb-2">
-                              <Link href={`/service-details/${svc.id}`}>{svc.name}</Link>
+                              <Link href={`/service-details/${svc.id}`} prefetch={false}>{svc.name}</Link>
                             </h6>
                             <p className="font-size-12 text-white-50 mb-0">{svc.duration_min} Minutes</p>
                           </div>
@@ -104,13 +104,13 @@ export function FrontendFooter({
                 <div className="col-xxl-3 col-xl-3 col-md-6 mt-xl-0 mt-5">
                   <h4 className="footer-title">Quick Links</h4>
                   <ul className="list-inline m-0 footer-menu column-count-2">
-                    <li><Link href="/contact-us">Contact Us</Link></li>
-                    <li><Link href="/faq">FAQ</Link></li>
-                    <li><Link href="/blogs">Blogs</Link></li>
-                    <li><Link href="/quick-booking">Quick Booking</Link></li>
+                    <li><Link href="/contact-us" prefetch={false}>Contact Us</Link></li>
+                    <li><Link href="/faq" prefetch={false}>FAQ</Link></li>
+                    <li><Link href="/blogs" prefetch={false}>Blogs</Link></li>
+                    <li><Link href="/quick-booking" prefetch={false}>Quick Booking</Link></li>
                     {pages.map((p) => (
                       <li key={p.id}>
-                        <Link href={`/page/${p.slug}`}>{p.name}</Link>
+                        <Link href={`/page/${p.slug}`} prefetch={false}>{p.name}</Link>
                       </li>
                     ))}
                   </ul>
@@ -123,7 +123,7 @@ export function FrontendFooter({
                   <ul className="list-inline m-0 footer-menu">
                     {topCategories.slice(0, 5).map((cat) => (
                       <li key={cat.id}>
-                        <Link href={`/services?category_id=${cat.id}`}>{cat.name}</Link>
+                        <Link href={`/services?category_id=${cat.id}`} prefetch={false}>{cat.name}</Link>
                       </li>
                     ))}
                   </ul>
@@ -149,7 +149,7 @@ export function FrontendFooter({
               </div>
             </div>
             <div className="col-sm-6 text-center text-sm-end mt-2 mt-sm-0">
-              <Link href="/admin/login" className="text-white-50 font-size-13 text-decoration-none">
+              <Link href="/admin/login" prefetch={false} className="text-white-50 font-size-13 text-decoration-none">
                 Staff / Clinic Admin Login
               </Link>
             </div>

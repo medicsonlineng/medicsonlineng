@@ -4,8 +4,7 @@ import { getSessionUser, LOCALE_COOKIE_NAME } from "@/lib/auth";
 import { getSettingsMap, getPrimaryCurrency, isMultiVendor, isPluginActive } from "@/lib/settings";
 import { normalizeLocale, isRtlLocale } from "@/lib/i18n";
 import { parseCustomizationFromSettings } from "@/lib/theme-customization";
-import { connectDB } from "@/lib/db";
-import { Notification, Wallet } from "@/models";
+import { getCachedUserExtras } from "@/lib/bootstrap";
 
 export async function GET() {
   try {
@@ -23,14 +22,10 @@ export async function GET() {
     let walletBalance = 0;
 
     if (user) {
-      await connectDB();
       const isAdmin = user.roles.includes("admin") || user.roles.includes("demo_admin");
-      const [unread, wallet] = await Promise.all([
-        Notification.countDocuments(isAdmin ? { read_at: null } : { notifiable_id: user.id, read_at: null }),
-        Wallet.findOne({ user_id: user.id, deleted_at: null }).lean<{ amount?: number }>(),
-      ]);
-      unreadNotifications = unread;
-      walletBalance = Number(wallet?.amount || 0);
+      const extras = await getCachedUserExtras(user.id, isAdmin);
+      unreadNotifications = extras.unreadNotifications;
+      walletBalance = extras.walletBalance;
     }
 
     return NextResponse.json({

@@ -10,6 +10,7 @@ import {
   type ThemeCustomizationConfig,
 } from "@/lib/theme-customization";
 import { translate, type LocaleCode, AVAILABLE_LOCALES } from "@/lib/i18n";
+import { RouterProgressBar } from "@/components/common/RouterProgressBar";
 
 export interface AppBranding {
   app_name: string;
@@ -253,6 +254,7 @@ export function AppProvider({
         hasRole,
       }}
     >
+      <RouterProgressBar />
       {children}
     </AppContext.Provider>
   );

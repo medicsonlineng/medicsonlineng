@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
 import { AVAILABLE_LOCALES, type LocaleCode } from "@/lib/i18n";
 import { PortalDropdown } from "@/components/common/PortalDropdown";
+import { clearAllClientDataCaches } from "@/lib/client-select-cache";
 
 interface HeaderNotif {
   id: string;
@@ -150,6 +151,7 @@ export function FrontendHeader({
 
   const handleLogout = async () => {
     setLoggingOut(true);
+    clearAllClientDataCaches();
     try {
       await fetch("/api/auth/logout", { method: "POST" });
       await refreshAuth();

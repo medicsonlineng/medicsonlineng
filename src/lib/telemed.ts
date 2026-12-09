@@ -354,81 +354,113 @@ async function markUserCalendarScopeMissing(userId: number): Promise<void> {
   return saveUserTokenScopeMeta(userId, { calendar_scope_missing: true });
 }
 
-export async function getOrganizerFallbackSummary(clinicId?: number): Promise<{
+export interface OrganizerFallbackSummary {
   fallback_enabled: boolean;
   connected: boolean;
   scope_ok: boolean;
   scope_missing: boolean;
   email: string | null;
   user_id: number | null;
-}> {
-  const settings = await getSettingsMap();
-  const fallbackEnabled = settings.google_meet_organizer_fallback !== "0";
-  await connectDB();
+}
 
-  const candidateIds: number[] = [];
-  if (clinicId) {
-    const clinicDoc = await Clinic.findOne({ id: clinicId }).select("vendor_id").lean<{ vendor_id?: number }>();
-    if (clinicDoc?.vendor_id) candidateIds.push(Number(clinicDoc.vendor_id));
-  }
-  const admins = await User.find({
-    is_telmet: 1,
-    google_access_token: { $ne: null },
-    user_type: { $in: ["admin", "demo_admin", "vendor"] },
-    deleted_at: null,
-  })
-    .select("id")
-    .sort({ id: 1 })
-    .limit(10)
-    .lean<Array<{ id: number }>>();
-  for (const a of admins) {
-    if (!candidateIds.includes(Number(a.id))) candidateIds.push(Number(a.id));
-  }
+const ORGANIZER_SUMMARY_TTL_MS = 45_000;
+const organizerSummaryCache = new Map<string, { val: OrganizerFallbackSummary; expiresAt: number }>();
+const organizerSummaryInFlight = new Map<string, Promise<OrganizerFallbackSummary>>();
 
-  let firstBroken: { userId: number; email: string | null } | null = null;
-  for (const uid of candidateIds) {
-    const det = await resolveGoogleTokenDetails(uid);
-    if (!det.token) continue;
-    let scopeMissing = det.scopeMissing;
-    if (!scopeMissing && det.scope === undefined) {
-      const inspected = await inspectGoogleAccessTokenScope(det.token);
-      if (inspected !== null) {
-        scopeMissing = !hasCalendarEventsScope(inspected);
-        await saveUserTokenScopeMeta(uid, { scope: inspected, calendar_scope_missing: scopeMissing });
-      }
+export function clearOrganizerFallbackCache(): void {
+  organizerSummaryCache.clear();
+  organizerSummaryInFlight.clear();
+}
+
+export async function getOrganizerFallbackSummary(clinicId?: number): Promise<OrganizerFallbackSummary> {
+  const key = String(clinicId || 0);
+  const now = Date.now();
+  const hit = organizerSummaryCache.get(key);
+  if (hit && hit.expiresAt > now) {
+    return hit.val;
+  }
+  const existing = organizerSummaryInFlight.get(key);
+  if (existing) return existing;
+
+  const compute = (async (): Promise<OrganizerFallbackSummary> => {
+    const settings = await getSettingsMap();
+    const fallbackEnabled = settings.google_meet_organizer_fallback !== "0";
+    await connectDB();
+
+    const candidateIds: number[] = [];
+    if (clinicId) {
+      const clinicDoc = await Clinic.findOne({ id: clinicId }).select("vendor_id").lean<{ vendor_id?: number }>();
+      if (clinicDoc?.vendor_id) candidateIds.push(Number(clinicDoc.vendor_id));
     }
-    if (!scopeMissing) {
+    const admins = await User.find({
+      is_telmet: 1,
+      google_access_token: { $ne: null },
+      user_type: { $in: ["admin", "demo_admin", "vendor"] },
+      deleted_at: null,
+    })
+      .select("id")
+      .sort({ id: 1 })
+      .limit(10)
+      .lean<Array<{ id: number }>>();
+    for (const a of admins) {
+      if (!candidateIds.includes(Number(a.id))) candidateIds.push(Number(a.id));
+    }
+
+    let firstBroken: { userId: number; email: string | null } | null = null;
+    for (const uid of candidateIds) {
+      const det = await resolveGoogleTokenDetails(uid);
+      if (!det.token) continue;
+      let scopeMissing = det.scopeMissing;
+      if (!scopeMissing && det.scope === undefined) {
+        const inspected = await inspectGoogleAccessTokenScope(det.token);
+        if (inspected !== null) {
+          scopeMissing = !hasCalendarEventsScope(inspected);
+          await saveUserTokenScopeMeta(uid, { scope: inspected, calendar_scope_missing: scopeMissing });
+        }
+      }
+      if (!scopeMissing) {
+        return {
+          fallback_enabled: fallbackEnabled,
+          connected: true,
+          scope_ok: true,
+          scope_missing: false,
+          email: det.googleEmail || null,
+          user_id: uid,
+        };
+      }
+      if (!firstBroken) firstBroken = { userId: uid, email: det.googleEmail || null };
+    }
+
+    if (firstBroken) {
       return {
         fallback_enabled: fallbackEnabled,
         connected: true,
-        scope_ok: true,
-        scope_missing: false,
-        email: det.googleEmail || null,
-        user_id: uid,
+        scope_ok: false,
+        scope_missing: true,
+        email: firstBroken.email,
+        user_id: firstBroken.userId,
       };
     }
-    if (!firstBroken) firstBroken = { userId: uid, email: det.googleEmail || null };
-  }
 
-  if (firstBroken) {
     return {
       fallback_enabled: fallbackEnabled,
-      connected: true,
+      connected: false,
       scope_ok: false,
-      scope_missing: true,
-      email: firstBroken.email,
-      user_id: firstBroken.userId,
+      scope_missing: false,
+      email: null,
+      user_id: null,
     };
-  }
+  })()
+    .then((val) => {
+      organizerSummaryCache.set(key, { val, expiresAt: Date.now() + ORGANIZER_SUMMARY_TTL_MS });
+      return val;
+    })
+    .finally(() => {
+      organizerSummaryInFlight.delete(key);
+    });
 
-  return {
-    fallback_enabled: fallbackEnabled,
-    connected: false,
-    scope_ok: false,
-    scope_missing: false,
-    email: null,
-    user_id: null,
-  };
+  organizerSummaryInFlight.set(key, compute);
+  return compute;
 }
 
 /**

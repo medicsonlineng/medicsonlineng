@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
 import { Notification, User } from "@/models";
+import { clearUserExtrasCache } from "@/lib/bootstrap";
 
 export async function GET() {
   const session = await getSessionUser();
@@ -84,20 +85,24 @@ export async function POST(request: NextRequest) {
 
   if (action === "mark_read" && body.id) {
     await Notification.updateOne({ id: String(body.id) }, { $set: { read_at: new Date() } });
+    clearUserExtrasCache();
     return NextResponse.json({ status: true, message: "Marked as read." });
   }
 
   if (action === "mark_all_read") {
     await Notification.updateMany({ ...scope, read_at: null }, { $set: { read_at: new Date() } });
+    clearUserExtrasCache();
     return NextResponse.json({ status: true, message: "All notifications marked as read." });
   }
 
   if (action === "delete" && body.id) {
     await Notification.deleteOne({ id: String(body.id) });
+    clearUserExtrasCache();
     return NextResponse.json({ status: true, message: "Notification removed." });
   }
 
   if (action === "delete_all") {
+    clearUserExtrasCache();
     await Notification.deleteMany(scope);
     return NextResponse.json({ status: true, message: "All notifications cleared." });
   }

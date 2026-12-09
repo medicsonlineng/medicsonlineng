@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
+import { clearSwrClientCache, fetchCachedSelectResources } from "@/lib/client-select-cache";
 
 interface SelectCustomer {
   id: number;
@@ -126,25 +127,27 @@ export function GlobalBookingOffcanvas({
   useEffect(() => {
     if (!open) return;
     setLoadingOptions(true);
-    fetch(
-      "/api/backend/select-options?resources=customers,clinics,doctors,services,payment_methods",
-      { credentials: "include" }
+    fetchCachedSelectResources(
+      ["customers", "clinics", "doctors", "services", "payment_methods"],
+      user?.id || "anon"
     )
-      .then((r) => r.json())
-      .then((d) => {
-        if (!d.status) return;
-        const custs: SelectCustomer[] = d.data.customers || [];
-        const clins: SelectClinic[] = d.data.clinics || [];
-        const docs: SelectDoctor[] = d.data.doctors || [];
-        const svcs: SelectService[] = d.data.services || [];
-        const pms: PaymentMethodOption[] = Array.isArray(d.data.payment_methods)
-          ? d.data.payment_methods.map((g: { method_id?: string; label?: string; description?: string; icon?: string }) => ({
-              method_id: String(g.method_id || "").toLowerCase(),
-              label: String(g.label || g.method_id || ""),
-              description: g.description,
-              icon: g.icon,
-            }))
-          : [];
+      .then((dataByRes) => {
+        const custs = (dataByRes.customers || []) as unknown as SelectCustomer[];
+        const clins = (dataByRes.clinics || []) as unknown as SelectClinic[];
+        const docs = (dataByRes.doctors || []) as unknown as SelectDoctor[];
+        const svcs = (dataByRes.services || []) as unknown as SelectService[];
+        const rawPms = (dataByRes.payment_methods || []) as Array<{
+          method_id?: string;
+          label?: string;
+          description?: string;
+          icon?: string;
+        }>;
+        const pms: PaymentMethodOption[] = rawPms.map((g) => ({
+          method_id: String(g.method_id || "").toLowerCase(),
+          label: String(g.label || g.method_id || ""),
+          description: g.description,
+          icon: g.icon,
+        }));
 
         setCustomers(custs);
         setClinics(clins);
@@ -283,6 +286,7 @@ export function GlobalBookingOffcanvas({
         return;
       }
       toast.success("Appointment created successfully!");
+      clearSwrClientCache();
       setForm({
         user_id: "",
         clinic_id: clinics.length === 1 ? String(clinics[0].id) : "",

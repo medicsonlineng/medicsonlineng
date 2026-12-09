@@ -55,6 +55,23 @@ function ensureHotIndexesOnce(db: mongoose.mongo.Db): void {
     ["pages", { status: 1, deleted_at: 1, sequence: 1 }],
     ["settings", { name: 1 }],
     ["frontend_settings", { type: 1 }],
+    ["patient_encounters", { appointment_id: 1, deleted_at: 1 }],
+    ["patient_encounters", { user_id: 1, deleted_at: 1, id: -1 }],
+    ["patient_encounters", { doctor_id: 1, deleted_at: 1 }],
+    ["patient_encounters", { clinic_id: 1, deleted_at: 1 }],
+    ["appointment_transactions", { appointment_id: 1 }],
+    ["billing_record", { appointment_id: 1, deleted_at: 1 }],
+    ["billing_record", { encounter_id: 1, deleted_at: 1 }],
+    ["encounter_prescription", { encounter_id: 1, deleted_at: 1 }],
+    ["encounter_prescription_billing_details", { encounter_id: 1 }],
+    ["other_patients", { user_id: 1, deleted_at: 1 }],
+    ["doctors_session", { doctor_id: 1, deleted_at: 1 }],
+    ["clinic_session", { clinic_id: 1 }],
+    ["cities", { state_id: 1, deleted_at: 1 }],
+    ["states", { country_id: 1, deleted_at: 1 }],
+    ["wallet_histories", { user_id: 1, id: -1 }],
+    ["appointments", { user_id: 1, deleted_at: 1, id: -1 }],
+    ["appointments", { doctor_id: 1, deleted_at: 1, id: -1 }],
   ];
   for (const [col, keys] of specs) {
     db.collection(col)

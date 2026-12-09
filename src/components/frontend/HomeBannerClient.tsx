@@ -459,7 +459,7 @@ export function HomeBannerClient({
                             if (!meta) return null;
                             return (
                               <li key={lnk}>
-                                <Link href={meta.href} className="btn btn-secondary rounded-pill">
+                                <Link href={meta.href} prefetch={false} className="btn btn-secondary rounded-pill">
                                   <span className="d-flex align-items-center gap-2">
                                     <i className={`ph ${meta.icon}`} />
                                     {meta.label}

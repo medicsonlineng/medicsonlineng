@@ -81,6 +81,25 @@ export interface TenantScope {
   serviceIds: number[];
 }
 
+const TENANT_SCOPE_TTL_MS = 30_000;
+const tenantScopeCache = new Map<string, { val: TenantScope; expiresAt: number }>();
+const tenantScopeInFlight = new Map<string, Promise<TenantScope>>();
+
+export function clearTenantScopeCache(userId?: number): void {
+  if (typeof userId === "number") {
+    const prefix = `${userId}:`;
+    for (const k of tenantScopeCache.keys()) {
+      if (k.startsWith(prefix)) tenantScopeCache.delete(k);
+    }
+    for (const k of tenantScopeInFlight.keys()) {
+      if (k.startsWith(prefix)) tenantScopeInFlight.delete(k);
+    }
+  } else {
+    tenantScopeCache.clear();
+    tenantScopeInFlight.clear();
+  }
+}
+
 export async function resolveTenantScope(session: AuthSessionUser): Promise<TenantScope> {
   const isAdmin = session.roles.includes("admin");
   const isDemoAdmin = session.roles.includes("demo_admin");
@@ -94,6 +113,17 @@ export async function resolveTenantScope(session: AuthSessionUser): Promise<Tena
 
   const settings = await getSettingsMap();
   const multiVendorEnabled = String(settings.view_clinic_admin ?? settings.multi_vendor ?? "1") !== "0";
+
+  const cacheKey = `${session.id}:${session.roles.join(",")}:${multiVendorEnabled ? 1 : 0}`;
+  const now = Date.now();
+  const cached = tenantScopeCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.val;
+  }
+  const inFlight = tenantScopeInFlight.get(cacheKey);
+  if (inFlight) return inFlight;
+
+  const computePromise = (async (): Promise<TenantScope> => {
 
   let clinicIds: number[] = [];
   let doctorIds: number[] = [];
@@ -113,7 +143,7 @@ export async function resolveTenantScope(session: AuthSessionUser): Promise<Tena
       .lean<Array<{ id: number }>>();
     clinicIds = ownClinics.map((c) => Number(c.id));
 
-    const [vendorDoctors, mappedDoctors, recs, pharmas, mappedServices, vendorServices] = await Promise.all([
+    const [vendorDoctors, mappedDoctors, recs, pharmas, mappedServices] = await Promise.all([
       Doctor.find({ vendor_id: session.id, deleted_at: null })
         .select({ doctor_id: 1 })
         .lean<Array<{ doctor_id?: number }>>(),
@@ -144,9 +174,7 @@ export async function resolveTenantScope(session: AuthSessionUser): Promise<Tena
             .select({ service_id: 1 })
             .lean<Array<{ service_id?: number }>>()
         : [],
-      User.find({ id: session.id }).select({ id: 1 }).lean(), // unused placeholder
     ]);
-    void vendorServices;
 
     doctorIds = Array.from(
       new Set(
@@ -175,8 +203,8 @@ export async function resolveTenantScope(session: AuthSessionUser): Promise<Tena
   } else if (isReceptionist) {
     receptionistIds = [session.id];
     const [recRow, userRow] = await Promise.all([
-      Receptionist.findOne({ receptionist_id: session.id, deleted_at: null }).lean<{ clinic_id?: number }>(),
-      User.findOne({ id: session.id }).lean<{ clinic_id?: number }>(),
+      Receptionist.findOne({ receptionist_id: session.id, deleted_at: null }).select("clinic_id").lean<{ clinic_id?: number }>(),
+      User.findOne({ id: session.id }).select("clinic_id").lean<{ clinic_id?: number }>(),
     ]);
     const cid = Number(recRow?.clinic_id || userRow?.clinic_id || 0);
     if (cid) {
@@ -198,13 +226,13 @@ export async function resolveTenantScope(session: AuthSessionUser): Promise<Tena
     }
   } else if (isPharma) {
     pharmaIds = [session.id];
-    const userRow = await User.findOne({ id: session.id }).lean<{ clinic_id?: number }>();
+    const userRow = await User.findOne({ id: session.id }).select("clinic_id").lean<{ clinic_id?: number }>();
     if (userRow?.clinic_id) {
       clinicIds = [Number(userRow.clinic_id)];
     }
   }
 
-  return {
+  const scopeVal: TenantScope = {
     isAdmin,
     isDemoAdmin,
     isSuperAdmin,
@@ -219,6 +247,14 @@ export async function resolveTenantScope(session: AuthSessionUser): Promise<Tena
     pharmaIds,
     serviceIds,
   };
+  tenantScopeCache.set(cacheKey, { val: scopeVal, expiresAt: Date.now() + TENANT_SCOPE_TTL_MS });
+  return scopeVal;
+  })().finally(() => {
+    tenantScopeInFlight.delete(cacheKey);
+  });
+
+  tenantScopeInFlight.set(cacheKey, computePromise);
+  return computePromise;
 }
 
 export async function buildResourceTenantFilter(

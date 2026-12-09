@@ -5,6 +5,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { Breadcrumb } from "@/components/frontend/Cards";
 import { useApp } from "@/components/providers/AppProvider";
+import { clearSwrClientCache, getSwrClientCache, setSwrClientCache } from "@/lib/client-select-cache";
 
 interface CancelPreviewState {
   totalAmount: number;
@@ -19,7 +20,7 @@ interface CancelPreviewState {
 }
 
 export default function PatientAppointmentListPage() {
-  const { formatCurrency, refreshAuth } = useApp();
+  const { user, formatCurrency, refreshAuth } = useApp();
   const [tab, setTab] = useState<"all" | "upcoming" | "completed">("all");
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
@@ -47,16 +48,24 @@ export default function PatientAppointmentListPage() {
     }
   };
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (forceFresh = false) => {
+    const swrKey = `pat_appts:${user?.id || 0}:${tab}`;
+    const cached = !forceFresh ? getSwrClientCache<Array<Record<string, unknown>>>(swrKey) : null;
+    if (cached) {
+      setRows(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const res = await fetch(`/api/frontend/appointments?tab=${tab}`);
       const d = await res.json();
       setRows(d.data || []);
+      if (d.status) setSwrClientCache(swrKey, d.data || [], 15_000);
     } finally {
       setLoading(false);
     }
-  }, [tab]);
+  }, [tab, user?.id]);
 
   useEffect(() => {
     load();
@@ -81,7 +90,8 @@ export default function PatientAppointmentListPage() {
         toast.success(d.message);
         setCancelTargetId(null);
         setCancelReason("");
-        await Promise.all([load(), refreshAuth()]);
+        clearSwrClientCache();
+        await Promise.all([load(true), refreshAuth()]);
       } else {
         toast.error(d.message);
       }

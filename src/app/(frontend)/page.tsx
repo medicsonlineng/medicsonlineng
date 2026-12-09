@@ -124,7 +124,7 @@ export default async function HomePage() {
                   <h5 className="m-0 title">{String(s2.subtitle || "Discover Our Premier Specialties")}</h5>
                 </div>
                 <div>
-                  <Link href="/categories" className="btn btn-secondary">
+                  <Link href="/categories" prefetch={false} className="btn btn-secondary">
                     View All
                   </Link>
                 </div>
@@ -146,7 +146,7 @@ export default async function HomePage() {
                   <h5 className="m-0 title">{String(s3.subtitle || "Our Popular Service")}</h5>
                 </div>
                 <div>
-                  <Link href="/services" className="btn btn-secondary">
+                  <Link href="/services" prefetch={false} className="btn btn-secondary">
                     View All
                   </Link>
                 </div>
@@ -242,7 +242,7 @@ export default async function HomePage() {
                   <h5 className="m-0 title">{String(s5.subtitle || "Find Your Perfect Clinic")}</h5>
                 </div>
                 <div>
-                  <Link href="/clinics" className="btn btn-secondary">
+                  <Link href="/clinics" prefetch={false} className="btn btn-secondary">
                     View All
                   </Link>
                 </div>
@@ -270,7 +270,7 @@ export default async function HomePage() {
                   <h5 className="m-0 title">{String(s6.subtitle || "Our Popular Doctors")}</h5>
                 </div>
                 <div>
-                  <Link href="/doctors" className="btn btn-secondary">
+                  <Link href="/doctors" prefetch={false} className="btn btn-secondary">
                     View All
                   </Link>
                 </div>
@@ -306,7 +306,7 @@ export default async function HomePage() {
                           )}
                         </p>
                       </div>
-                      <Link href="/faq" className="text-secondary font-size-14 fw-bold">
+                      <Link href="/faq" prefetch={false} className="text-secondary font-size-14 fw-bold">
                         View All
                       </Link>
                     </div>
@@ -344,7 +344,7 @@ export default async function HomePage() {
                   <h5 className="m-0 title">{String(s9.subtitle || "Daily Tips to Remember")}</h5>
                 </div>
                 <div>
-                  <Link href="/blogs" className="btn btn-secondary">
+                  <Link href="/blogs" prefetch={false} className="btn btn-secondary">
                     View All
                   </Link>
                 </div>
@@ -352,7 +352,7 @@ export default async function HomePage() {
               <div className="row row-cols-1 row-cols-md-3 g-4">
                 {featuredBlogs.map((blog) => (
                   <div key={blog.id} className="col">
-                    <Link href={`/blog-details/${blog.id}`} className="card-link text-decoration-none d-block h-100">
+                    <Link href={`/blog-details/${blog.id}`} prefetch={false} className="card-link text-decoration-none d-block h-100">
                       <div className="blog-card rounded overflow-hidden h-100 d-flex flex-column">
                         <div className="blog-img d-flex justify-content-center align-items-center" style={{ height: 240, overflow: "hidden" }}>
                           <img

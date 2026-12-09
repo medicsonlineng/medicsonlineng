@@ -3,8 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getEnrichedClinics, getEnrichedDoctors, getEnrichedServices } from "@/lib/frontend-data";
 import { getPrimaryCurrency } from "@/lib/settings";
-import { connectDB } from "@/lib/db";
-import { DoctorRating, DoctorSession, User } from "@/models";
+import { getDoctorDetailExtras } from "@/lib/backend-cache";
 import { Breadcrumb, ClinicCard, ServiceCard } from "@/components/frontend/Cards";
 import { getRequestUserGeo } from "@/lib/server-geo";
 import { sortClinicsByDistance, sortServicesByDistance } from "@/lib/location";
@@ -22,22 +21,17 @@ export default async function DoctorDetailsPage({
   const doctor = doctors[0];
   if (!doctor) notFound();
 
-  await connectDB();
-  const [rawClinics, rawServices, currency, sessions, ratingsRaw, userGeo] = await Promise.all([
+  const [rawClinics, rawServices, currency, extras, userGeo] = await Promise.all([
     doctor.clinic_ids.length ? getEnrichedClinics({ ids: doctor.clinic_ids }) : Promise.resolve([]),
     getEnrichedServices({ doctorId: doctor.doctor_id }),
     getPrimaryCurrency(),
-    DoctorSession.find({ doctor_id: doctor.doctor_id, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
-    DoctorRating.find({ doctor_id: doctor.doctor_id }).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
+    getDoctorDetailExtras(doctor.doctor_id),
     getRequestUserGeo(),
   ]);
 
   const clinics = userGeo ? sortClinicsByDistance(rawClinics, userGeo.lat, userGeo.lng) : rawClinics;
   const services = userGeo ? sortServicesByDistance(rawServices, userGeo.lat, userGeo.lng) : rawServices;
-
-  const rUserIds = ratingsRaw.map((r) => Number(r.user_id)).filter(Boolean);
-  const rUsers = await User.find({ id: { $in: rUserIds } }).lean<Array<Record<string, unknown>>>();
-  const rMap = new Map(rUsers.map((u) => [Number(u.id), `${u.first_name || ""} ${u.last_name || ""}`.trim()]));
+  const { sessions, ratings: ratingsRaw } = extras;
 
   return (
     <div>
@@ -152,7 +146,7 @@ export default async function DoctorDetailsPage({
                 {ratingsRaw.map((r) => (
                   <div key={Number(r.id)} className="section-bg rounded p-4">
                     <div className="d-flex justify-content-between mb-2">
-                      <strong>{rMap.get(Number(r.user_id)) || "Patient"}</strong>
+                      <strong>{r.reviewer_name || "Patient"}</strong>
                       <div>
                         {[1, 2, 3, 4, 5].map((st) => (
                           <i

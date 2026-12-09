@@ -224,7 +224,7 @@ export function ServicesFilterBar({
             <button type="submit" className="btn btn-secondary">
               Apply Filters
             </button>
-            <Link href="/services" className="btn btn-outline-secondary">
+            <Link href="/services" prefetch={false} className="btn btn-outline-secondary">
               Reset
             </Link>
           </div>
