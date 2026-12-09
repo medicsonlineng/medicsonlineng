@@ -123,7 +123,7 @@ export interface EnrichedDoctor {
 
 const frontendDataCache = new Map<string, { val: unknown; expiresAt: number }>();
 const frontendDataInFlight = new Map<string, Promise<unknown>>();
-const CATALOG_TTL_MS = 300_000;
+const CATALOG_TTL_MS = 120_000;
 
 export function clearFrontendDataCache(): void {
   frontendDataCache.clear();
@@ -393,7 +393,7 @@ export const getLocationFilterOptions = cache(async (): Promise<{
   states: Array<{ id: number; name: string }>;
   cities: Array<{ id: number; name: string; state_id?: number }>;
 }> => {
-  return cachedCatalog("location_filter_options", CATALOG_TTL_MS, async () => {
+  return cachedCatalog("location_filter_options", 30_000, async () => {
     await connectDB();
     const clinics = await Clinic.find({ status: 1, deleted_at: null })
       .select("state city")
@@ -427,35 +427,8 @@ export const getEnrichedClinics = cache(async (opts?: {
   limit?: number;
   includeDetails?: boolean;
 }): Promise<EnrichedClinic[]> => {
-  const isIdFilterOnly =
-    Boolean(opts?.ids?.length) &&
-    !opts?.search &&
-    !opts?.categoryId &&
-    !opts?.serviceId &&
-    !opts?.cityId &&
-    !opts?.stateId &&
-    !opts?.includeDetails;
-  if (isIdFilterOnly) {
-    const idSet = new Set(opts!.ids!.map(Number));
-    const baseAll = await getEnrichedClinics({
-      lat: opts?.lat,
-      lng: opts?.lng,
-      radiusKm: opts?.radiusKm,
-    });
-    const matched = baseAll.filter((c) => idSet.has(c.id));
-    return opts?.limit ? matched.slice(0, opts.limit) : matched;
-  }
-
-  const key = opts?.search
-    ? null
-    : `clinics:${JSON.stringify({
-        ids: opts?.ids,
-        categoryId: opts?.categoryId,
-        serviceId: opts?.serviceId,
-        cityId: opts?.cityId,
-        stateId: opts?.stateId,
-        includeDetails: Boolean(opts?.includeDetails),
-      })}`;
+  const hasGeo = opts?.lat !== undefined || opts?.lng !== undefined;
+  const key = opts?.search || hasGeo ? null : `clinics:${JSON.stringify(opts || {})}`;
   const run = async (): Promise<EnrichedClinic[]> => {
   await connectDB();
   const filter: Record<string, unknown> = { status: 1, deleted_at: null };
@@ -510,7 +483,8 @@ export const getEnrichedClinics = cache(async (opts?: {
     filter.id = { $in: allowedClinicIds };
   }
 
-  const q = Clinic.find(filter).sort({ id: 1 });
+  let q = Clinic.find(filter).sort({ id: 1 });
+  if (opts?.limit && (opts?.lat === undefined || opts?.lng === undefined)) q = q.limit(opts.limit);
   const clinics = await q.lean<Array<Record<string, unknown>>>();
   if (clinics.length === 0) return [];
   const ids = clinics.map((c) => Number(c.id));
@@ -623,18 +597,14 @@ export const getEnrichedClinics = cache(async (opts?: {
     return item;
   });
 
+  if (opts?.lat !== undefined && opts?.lng !== undefined && Number.isFinite(opts.lat) && Number.isFinite(opts.lng)) {
+    const sorted = sortClinicsByDistance(results, opts.lat, opts.lng, opts.radiusKm);
+    return opts.limit ? sorted.slice(0, opts.limit) : sorted;
+  }
+
   return results;
   };
-  const base = await (key ? cachedCatalog(key, CATALOG_TTL_MS, run) : run());
-  const hasGeo =
-    opts?.lat !== undefined &&
-    opts?.lng !== undefined &&
-    Number.isFinite(opts.lat) &&
-    Number.isFinite(opts.lng);
-  const ordered = hasGeo
-    ? sortClinicsByDistance(base, opts!.lat!, opts!.lng!, opts?.radiusKm)
-    : base;
-  return opts?.limit ? ordered.slice(0, opts.limit) : ordered;
+  return key ? cachedCatalog(key, 20_000, run) : run();
 });
 
 export const getEnrichedDoctors = cache(async (opts?: {
@@ -644,19 +614,7 @@ export const getEnrichedDoctors = cache(async (opts?: {
   search?: string;
   limit?: number;
 }): Promise<EnrichedDoctor[]> => {
-  const isIdFilterOnly =
-    Boolean(opts?.ids?.length) &&
-    !opts?.clinicId &&
-    !opts?.serviceId &&
-    !opts?.search;
-  if (isIdFilterOnly) {
-    const idSet = new Set(opts!.ids!.map(Number));
-    const baseAll = await getEnrichedDoctors();
-    const matched = baseAll.filter((d) => idSet.has(d.id) || idSet.has(d.doctor_id));
-    return opts?.limit ? matched.slice(0, opts.limit) : matched;
-  }
-
-  const key = opts?.search ? null : `doctors:${JSON.stringify({ ids: opts?.ids, clinicId: opts?.clinicId, serviceId: opts?.serviceId })}`;
+  const key = opts?.search ? null : `doctors:${JSON.stringify(opts || {})}`;
   const run = async (): Promise<EnrichedDoctor[]> => {
   await connectDB();
   const filter: Record<string, unknown> = { status: 1, deleted_at: null };

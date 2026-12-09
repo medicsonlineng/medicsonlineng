@@ -45,18 +45,11 @@ export function BookingWizardClient({
   const steps = ["Choose Clinic", "Choose Doctor", "Choose Date & Time", "Review & Pay"];
   const [step, setStep] = useState<number>(initialClinicId ? (initialDoctorId ? 2 : 1) : 0);
 
-  const initialClinic = clinics.find((c) => c.id === initialClinicId) || clinics[0] || null;
-  const [selectedClinic, setSelectedClinic] = useState<EnrichedClinic | null>(initialClinic);
+  const [selectedClinic, setSelectedClinic] = useState<EnrichedClinic | null>(
+    clinics.find((c) => c.id === initialClinicId) || clinics[0] || null
+  );
   const [selectedDoctor, setSelectedDoctor] = useState<EnrichedDoctor | null>(
-    doctors.find((d) => d.id === initialDoctorId || d.doctor_id === initialDoctorId) ||
-      doctors.find(
-        (d) =>
-          !initialClinic ||
-          d.clinic_ids.length === 0 ||
-          d.clinic_ids.includes(initialClinic.id)
-      ) ||
-      doctors[0] ||
-      null
+    doctors.find((d) => d.id === initialDoctorId || d.doctor_id === initialDoctorId) || null
   );
   const [appointmentDate, setAppointmentDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [slots, setSlots] = useState<string[]>([]);

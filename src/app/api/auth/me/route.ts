@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getSessionUser, LOCALE_COOKIE_NAME } from "@/lib/auth";
-import { clearUserBootstrapCache } from "@/lib/bootstrap";
 import { getSettingsMap, getPrimaryCurrency, isMultiVendor, isPluginActive } from "@/lib/settings";
 import { normalizeLocale, isRtlLocale } from "@/lib/i18n";
 import { parseCustomizationFromSettings } from "@/lib/theme-customization";
@@ -24,7 +23,6 @@ export async function GET() {
     let walletBalance = 0;
 
     if (user) {
-      clearUserBootstrapCache(user.id);
       await connectDB();
       const isAdmin = user.roles.includes("admin") || user.roles.includes("demo_admin");
       const [unread, wallet] = await Promise.all([

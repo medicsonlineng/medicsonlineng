@@ -8,13 +8,6 @@ import { useApp } from "@/components/providers/AppProvider";
 import { RESOURCE_PERMISSIONS } from "@/lib/rbac-shared";
 import { LocationPickerMap } from "@/components/common/LocationPickerMap";
 import { SortableTh } from "@/components/backend/SortableTh";
-import {
-  clearClientSelectResourcesCache,
-  clearSwrClientCache,
-  fetchCachedSelectResources,
-  getSwrClientCache,
-  setSwrClientCache,
-} from "@/lib/client-select-cache";
 import type { SortDirection } from "@/lib/table-sort";
 
 export interface CrudColumn {
@@ -163,10 +156,6 @@ function formatOptionLabel(item: Record<string, unknown>, field: CrudField): str
   return String(item.name || item.title || item.type || `#${item.id}`);
 }
 
-export function clearCrudSelectClientCache(): void {
-  clearClientSelectResourcesCache();
-}
-
 export function KiviCrudModule({
   resource,
   title,
@@ -280,40 +269,23 @@ export function KiviCrudModule({
   );
 
   const loadData = useCallback(async () => {
-    const qs = buildFilterQueryParams(true);
-    const cacheKey = `crud:${resource}?${qs.toString()}`;
-    const cached = getSwrClientCache<{
-      data: Array<Record<string, unknown>>;
-      total: number;
-      pages: number;
-    }>(cacheKey);
-    if (cached) {
-      setRows(cached.data);
-      setTotal(cached.total);
-      setPages(cached.pages);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
+    setLoading(true);
     try {
+      const qs = buildFilterQueryParams(true);
       const res = await fetch(`/api/backend/crud/${resource}?${qs.toString()}`, {
         credentials: "include",
         cache: "no-store",
       });
       const d = await res.json();
       if (d.status) {
-        const nextRows = d.data || [];
-        const nextTotal = d.pagination?.total || 0;
-        const nextPages = Math.max(1, d.pagination?.pages || 1);
-        setRows(nextRows);
-        setTotal(nextTotal);
-        setPages(nextPages);
-        setSwrClientCache(cacheKey, { data: nextRows, total: nextTotal, pages: nextPages }, 25_000);
+        setRows(d.data || []);
+        setTotal(d.pagination?.total || 0);
+        setPages(Math.max(1, d.pagination?.pages || 1));
       } else {
         toast.error(d.message || `Failed to load ${title.toLowerCase()}.`);
       }
     } catch {
-      if (!cached) toast.error(`Network error loading ${title.toLowerCase()}.`);
+      toast.error(`Network error loading ${title.toLowerCase()}.`);
     } finally {
       setLoading(false);
     }
@@ -377,11 +349,19 @@ export function KiviCrudModule({
     setLoadingFields((prev) => ({ ...prev, ...loadingPatch }));
 
     try {
-      const dataByRes = await fetchCachedSelectResources(resourceNames);
+      const res = await fetch(
+        `/api/backend/select-options?resources=${encodeURIComponent(resourceNames.join(","))}`,
+        { credentials: "include", cache: "no-store" }
+      );
+      const json = await res.json();
+      if (!json?.status || !json?.data) {
+        for (const s of pending) fetchedKeysRef.current.delete(`${s.storeKey}:${s.resName}`);
+        return;
+      }
       const nextOpts: CrudDynamicOptionsMap = {};
       const nextByRes: CrudDynamicOptionsMap = {};
       for (const s of pending) {
-        const rawList = dataByRes[s.resName] || [];
+        const rawList = (json.data[s.resName] || []) as Array<Record<string, unknown>>;
         const mapped = rawList.map((item) => ({
           value:
             s.fieldObj.optionValueKey && item[s.fieldObj.optionValueKey] !== undefined
@@ -475,8 +455,6 @@ export function KiviCrudModule({
         return;
       }
       toast.success(d.message || "Saved!");
-      clearCrudSelectClientCache();
-      clearSwrClientCache();
       setDrawerOpen(false);
       loadData();
     } catch {
@@ -497,8 +475,6 @@ export function KiviCrudModule({
     const d = await res.json();
     if (d.status) {
       toast.success("Status updated.");
-      clearCrudSelectClientCache();
-      clearSwrClientCache();
       loadData();
     } else {
       toast.error(d.message || "Failed to update status.");
@@ -523,8 +499,6 @@ export function KiviCrudModule({
     const d = await res.json();
     if (d.status) {
       toast.success("Deleted.");
-      clearCrudSelectClientCache();
-      clearSwrClientCache();
       loadData();
     } else {
       toast.error(d.message || "Delete failed.");
@@ -546,8 +520,6 @@ export function KiviCrudModule({
     const d = await res.json();
     if (d.status) {
       toast.success(d.message);
-      clearCrudSelectClientCache();
-      clearSwrClientCache();
       setSelectedIds([]);
       setBulkAction("");
       loadData();

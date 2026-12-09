@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { clearUserBootstrapCache } from "@/lib/bootstrap";
-import { clearDashboardCache } from "@/lib/backend-cache";
 import {
   assertRecordTenantAccess,
   buildResourceTenantFilter,
@@ -64,12 +62,10 @@ export async function GET(request: NextRequest) {
   }
 
   await connectDB();
-  const [scope, currency] = await Promise.all([
-    resolveTenantScope(session),
-    getPrimaryCurrency(),
-  ]);
+  const scope = await resolveTenantScope(session);
   const sp = request.nextUrl.searchParams;
   const singleId = Number(sp.get("id") || 0);
+  const currency = await getPrimaryCurrency();
 
   // Single detailed appointment view
   if (singleId > 0) {
@@ -324,19 +320,10 @@ export async function GET(request: NextRequest) {
   const [totalRaw, appts] = await Promise.all([
     Appointment.countDocuments(query),
     isComputedSort
-      ? Appointment.find(query)
-          .select("id appointment_date appointment_time status total_amount service_amount service_price advance_paid_amount cancellation_charge_amount user_id doctor_id clinic_id service_id duration updated_at created_at start_date_time start_video_link join_video_link meet_link meeting_type")
-          .sort({ id: -1 })
-          .limit(1500)
-          .lean<Array<Record<string, unknown>>>()
+      ? Appointment.find(query).sort({ id: -1 }).limit(1500).lean<Array<Record<string, unknown>>>()
       : paymentStatus !== ""
-      ? Appointment.find(query)
-          .select("id appointment_date appointment_time status total_amount service_amount service_price advance_paid_amount cancellation_charge_amount user_id doctor_id clinic_id service_id duration updated_at created_at start_date_time start_video_link join_video_link meet_link meeting_type")
-          .sort(nativeSortField as Record<string, 1 | -1>)
-          .limit(1500)
-          .lean<Array<Record<string, unknown>>>()
+      ? Appointment.find(query).sort(nativeSortField as Record<string, 1 | -1>).limit(1500).lean<Array<Record<string, unknown>>>()
       : Appointment.find(query)
-          .select("id appointment_date appointment_time status total_amount service_amount service_price advance_paid_amount cancellation_charge_amount user_id doctor_id clinic_id service_id duration updated_at created_at start_date_time start_video_link join_video_link meet_link meeting_type")
           .sort(nativeSortField as Record<string, 1 | -1>)
           .skip((page - 1) * limit)
           .limit(limit)
@@ -351,33 +338,13 @@ export async function GET(request: NextRequest) {
   const serviceIds = Array.from(new Set(appts.map((a) => Number(a.service_id || 0)).filter(Boolean)));
 
   const [users, clinics, services, txs, encounters, userMedia, clinicMedia, globalOrganizerSummary] = await Promise.all([
-    userIds.length
-      ? User.find({ id: { $in: userIds } })
-          .select("id first_name last_name email mobile is_telmet google_access_token")
-          .lean<Array<Record<string, unknown>>>()
-      : Promise.resolve([]),
-    clinicIds.length
-      ? Clinic.find({ id: { $in: clinicIds } })
-          .select("id name")
-          .lean<Array<Record<string, unknown>>>()
-      : Promise.resolve([]),
-    serviceIds.length
-      ? ClinicsService.find({ id: { $in: serviceIds } })
-          .select("id name charges duration_min is_video_consultancy is_video_consult")
-          .lean<Array<Record<string, unknown>>>()
-      : Promise.resolve([]),
-    apptIds.length
-      ? AppointmentTransaction.find({ appointment_id: { $in: apptIds } })
-          .select("appointment_id payment_status advance_payment_status transaction_type total_amount")
-          .lean<Array<Record<string, unknown>>>()
-      : Promise.resolve([]),
-    apptIds.length
-      ? PatientEncounter.find({ appointment_id: { $in: apptIds }, deleted_at: null })
-          .select("id appointment_id status")
-          .lean<Array<Record<string, unknown>>>()
-      : Promise.resolve([]),
-    userIds.length ? getMediaMap("User", userIds) : Promise.resolve(new Map<number, string>()),
-    clinicIds.length ? getMediaMap("Clinic", clinicIds) : Promise.resolve(new Map<number, string>()),
+    User.find({ id: { $in: userIds } }).lean<Array<Record<string, unknown>>>(),
+    Clinic.find({ id: { $in: clinicIds } }).lean<Array<Record<string, unknown>>>(),
+    ClinicsService.find({ id: { $in: serviceIds } }).lean<Array<Record<string, unknown>>>(),
+    AppointmentTransaction.find({ appointment_id: { $in: apptIds } }).lean<Array<Record<string, unknown>>>(),
+    PatientEncounter.find({ appointment_id: { $in: apptIds }, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
+    getMediaMap("User", userIds),
+    getMediaMap("Clinic", clinicIds),
     getOrganizerFallbackSummary(),
   ]);
 
@@ -682,8 +649,6 @@ export async function POST(request: NextRequest) {
     subjectId: apptId,
     causerId: session.id,
   });
-  clearDashboardCache();
-  clearUserBootstrapCache();
 
   return NextResponse.json({ status: true, data: appt, message: "Appointment created." }, { status: 201 });
 }
@@ -874,8 +839,6 @@ export async function PATCH(request: NextRequest) {
     subjectId: id,
     causerId: session.id,
   });
-  clearDashboardCache();
-  clearUserBootstrapCache();
 
   return NextResponse.json({
     status: true,
@@ -929,8 +892,6 @@ export async function DELETE(request: NextRequest) {
       await Appointment.updateOne({ id: aid }, { $set: { deleted_at: new Date(), deleted_by: session.id } });
     })
   );
-  clearDashboardCache();
-  clearUserBootstrapCache();
   return NextResponse.json({
     status: true,
     message: ids.length > 1 ? `${appts.length} appointment(s) deleted.` : "Appointment deleted.",

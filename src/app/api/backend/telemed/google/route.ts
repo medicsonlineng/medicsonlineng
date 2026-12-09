@@ -12,7 +12,6 @@ import {
   verifyOAuthState,
 } from "@/lib/settings";
 import {
-  clearOrganizerFallbackCache,
   getOrganizerFallbackSummary,
   hasCalendarEventsScope,
   inspectGoogleAccessTokenScope,
@@ -171,7 +170,6 @@ export async function GET(request: NextRequest) {
         { id: targetUserId },
         { $set: { google_access_token: payload, is_telmet: 1, updated_at: new Date() } }
       );
-      clearOrganizerFallbackCache();
       if (
         settings.google_meet_organizer_fallback === undefined &&
         ["admin", "demo_admin", "vendor"].includes(String(existingUser?.user_type || ""))
@@ -287,7 +285,6 @@ export async function POST(request: NextRequest) {
       { id: session.id },
       { $set: { google_access_token: null, is_telmet: 0, updated_at: new Date() } }
     );
-    clearOrganizerFallbackCache();
     return NextResponse.json({ status: true, message: "Google account disconnected." });
   }
 
@@ -304,7 +301,6 @@ export async function POST(request: NextRequest) {
       { id: doctorId },
       { $set: { google_access_token: null, is_telmet: 0, updated_at: new Date() } }
     );
-    clearOrganizerFallbackCache();
     return NextResponse.json({ status: true, message: "Doctor Google Calendar disconnected." });
   }
 

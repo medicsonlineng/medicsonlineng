@@ -5,12 +5,6 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
 import { SortableTh, useClientTableSort } from "@/components/backend/SortableTh";
-import {
-  clearClientSelectResourcesCache,
-  clearSwrClientCache,
-  getSwrClientCache,
-  setSwrClientCache,
-} from "@/lib/client-select-cache";
 import { useApp } from "@/components/providers/AppProvider";
 import { CustomizationTab } from "@/components/backend/settings/CustomizationTab";
 import { TelemedTab } from "@/components/backend/settings/TelemedTab";
@@ -111,40 +105,8 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
   const docHolidaySort = useClientTableSort(doctorHolidays);
   const langSort = useClientTableSort(languages);
 
-  interface SettingsPayload {
-    settings?: Record<string, string>;
-    holidays?: Array<Record<string, unknown>>;
-    doctorHolidays?: Array<Record<string, unknown>>;
-    clinics?: Array<{ id: number; name: string }>;
-    doctors?: Array<{ id: number; name: string }>;
-    languages?: Array<Record<string, unknown>>;
-    bodychart?: { full_name: number; image_handling: string; default_width: number; default_height: number };
-  }
-
-  const applySettingsPayload = useCallback((d: SettingsPayload) => {
-    setValues(d.settings || {});
-    setHolidays(d.holidays || []);
-    setDoctorHolidays(d.doctorHolidays || []);
-    setClinics(d.clinics || []);
-    setDoctors(d.doctors || []);
-    setLanguages(d.languages || []);
-    if (d.bodychart) setBodychart(d.bodychart);
-    if (d.clinics?.length) {
-      setNewHoliday((p) => ({ ...p, clinic_id: p.clinic_id || String(d.clinics![0].id) }));
-    }
-    if (d.doctors?.length) {
-      setNewDocHoliday((p) => ({ ...p, doctor_id: p.doctor_id || String(d.doctors![0].id) }));
-    }
-  }, []);
-
   const loadSettings = useCallback(async () => {
-    const cached = getSwrClientCache<SettingsPayload>("settings:workspace");
-    if (cached) {
-      applySettingsPayload(cached);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
+    setLoading(true);
     try {
       const res = await fetch("/api/backend/settings", {
         credentials: "include",
@@ -152,15 +114,26 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
       });
       const d = await res.json();
       if (d.status) {
-        applySettingsPayload(d);
-        setSwrClientCache("settings:workspace", d, 45_000);
+        setValues(d.settings || {});
+        setHolidays(d.holidays || []);
+        setDoctorHolidays(d.doctorHolidays || []);
+        setClinics(d.clinics || []);
+        setDoctors(d.doctors || []);
+        setLanguages(d.languages || []);
+        if (d.bodychart) setBodychart(d.bodychart);
+        if (d.clinics?.length) {
+          setNewHoliday((p) => ({ ...p, clinic_id: p.clinic_id || String(d.clinics[0].id) }));
+        }
+        if (d.doctors?.length) {
+          setNewDocHoliday((p) => ({ ...p, doctor_id: p.doctor_id || String(d.doctors[0].id) }));
+        }
       } else {
         toast.error(d.message || "Unable to load settings.");
       }
     } finally {
       setLoading(false);
     }
-  }, [applySettingsPayload]);
+  }, []);
 
   useEffect(() => {
     loadSettings();
@@ -186,8 +159,6 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
       const d = await res.json();
       if (d.status) {
         toast.success(successMsg);
-        clearSwrClientCache("settings:");
-        clearClientSelectResourcesCache();
         await refreshAuth();
       } else {
         toast.error(d.message || "Save failed.");
@@ -209,8 +180,6 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
       const d = await res.json();
       if (d.status) {
         toast.success(d.message || "Updated.");
-        clearSwrClientCache("settings:");
-        clearClientSelectResourcesCache();
         resetFn?.();
         loadSettings();
       } else {

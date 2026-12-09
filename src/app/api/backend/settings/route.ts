@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { hasPermission, isSuperAdminRole, clearTenantScopeCache } from "@/lib/rbac";
+import { hasPermission, isSuperAdminRole } from "@/lib/rbac";
 import { getSettingsMap, upsertSettings, invalidateSettingsCache, BRAND_NAME } from "@/lib/settings";
 import { clearFrontendDataCache } from "@/lib/frontend-data";
-import { clearBackendCaches } from "@/lib/backend-cache";
-import { clearOrganizerFallbackCache } from "@/lib/telemed";
 import { sendMailDetailed } from "@/lib/mail";
 import { logActivity } from "@/lib/notifications";
 import {
@@ -31,8 +29,8 @@ export async function GET() {
     Holiday.find({}).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
     DoctorHoliday.find({}).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
     BodychartSetting.findOne({}).lean<Record<string, unknown>>(),
-    Clinic.find({ deleted_at: null }).select("id name").lean<Array<Record<string, unknown>>>(),
-    User.find({ user_type: "doctor", deleted_at: null }).select("id first_name last_name").lean<Array<Record<string, unknown>>>(),
+    Clinic.find({ deleted_at: null }).lean<Array<Record<string, unknown>>>(),
+    User.find({ user_type: "doctor", deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     Language.find({}).sort({ id: -1 }).limit(300).lean<Array<Record<string, unknown>>>(),
   ]);
 
@@ -215,9 +213,6 @@ export async function POST(request: NextRequest) {
   const pairs: Record<string, string | number | boolean> = body.settings || {};
   await upsertSettings(pairs, session.id);
   clearFrontendDataCache();
-  clearBackendCaches();
-  clearTenantScopeCache();
-  clearOrganizerFallbackCache();
   await logActivity({
     logName: "settings",
     event: "updated",

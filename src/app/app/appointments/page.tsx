@@ -9,12 +9,6 @@ import { GlobalBookingOffcanvas } from "@/components/backend/GlobalBookingOffcan
 import { UserCell } from "@/components/backend/UserCell";
 import { SortableTh } from "@/components/backend/SortableTh";
 import { useApp } from "@/components/providers/AppProvider";
-import {
-  clearSwrClientCache,
-  fetchCachedSelectResources,
-  getSwrClientCache,
-  setSwrClientCache,
-} from "@/lib/client-select-cache";
 import { getGatewayDisplayLabel } from "@/lib/payment-gateways";
 import type { SortDirection } from "@/lib/table-sort";
 
@@ -175,14 +169,19 @@ export default function AppointmentsListPage() {
 
   useEffect(() => {
     setMounted(true);
-    fetchCachedSelectResources(["clinics", "doctors", "customers", "services"])
-      .then((data) => {
-        setFilterOpts({
-          clinics: (data.clinics || []) as FilterOptions["clinics"],
-          doctors: (data.doctors || []) as FilterOptions["doctors"],
-          customers: (data.customers || []) as FilterOptions["customers"],
-          services: (data.services || []) as FilterOptions["services"],
-        });
+    fetch("/api/backend/select-options?resources=clinics,doctors,customers,services", {
+      credentials: "include",
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.status && d.data) {
+          setFilterOpts({
+            clinics: d.data.clinics || [],
+            doctors: d.data.doctors || [],
+            customers: d.data.customers || [],
+            services: d.data.services || [],
+          });
+        }
       })
       .catch(() => undefined);
   }, []);
@@ -204,61 +203,35 @@ export default function AppointmentsListPage() {
   const activeAdvCount = Object.values(advApplied).filter(Boolean).length;
 
   const loadData = useCallback(async () => {
-    const sp = new URLSearchParams({ page: String(page), limit: "15" });
-    if (search.trim()) sp.set("search", search.trim());
-    if (statusFilter) sp.set("status", statusFilter);
-    if (paymentFilter !== "") sp.set("payment_status", paymentFilter);
-    if (advApplied.clinic_id) sp.set("clinic_id", advApplied.clinic_id);
-    if (advApplied.doctor_id && showDoctorColumn) sp.set("doctor_id", advApplied.doctor_id);
-    if (advApplied.user_id) sp.set("user_id", advApplied.user_id);
-    if (advApplied.service_id) sp.set("service_id", advApplied.service_id);
-    if (advApplied.consultation_type) sp.set("consultation_type", advApplied.consultation_type);
-    if (advApplied.date_from) sp.set("date_from", advApplied.date_from);
-    if (advApplied.date_to) sp.set("date_to", advApplied.date_to);
-    if (sortBy && sortDir) {
-      sp.set("sortBy", sortBy);
-      sp.set("sortDir", sortDir);
-    }
-
-    const cacheKey = `appts:${sp.toString()}`;
-    const cached = getSwrClientCache<{
-      data: ApptRow[];
-      currency: string;
-      total: number;
-      pages: number;
-    }>(cacheKey);
-    if (cached) {
-      setRows(cached.data);
-      setCurrency(cached.currency);
-      setTotal(cached.total);
-      setPages(cached.pages);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
-
+    setLoading(true);
     try {
+      const sp = new URLSearchParams({ page: String(page), limit: "15" });
+      if (search.trim()) sp.set("search", search.trim());
+      if (statusFilter) sp.set("status", statusFilter);
+      if (paymentFilter !== "") sp.set("payment_status", paymentFilter);
+      if (advApplied.clinic_id) sp.set("clinic_id", advApplied.clinic_id);
+      if (advApplied.doctor_id && showDoctorColumn) sp.set("doctor_id", advApplied.doctor_id);
+      if (advApplied.user_id) sp.set("user_id", advApplied.user_id);
+      if (advApplied.service_id) sp.set("service_id", advApplied.service_id);
+      if (advApplied.consultation_type) sp.set("consultation_type", advApplied.consultation_type);
+      if (advApplied.date_from) sp.set("date_from", advApplied.date_from);
+      if (advApplied.date_to) sp.set("date_to", advApplied.date_to);
+      if (sortBy && sortDir) {
+        sp.set("sortBy", sortBy);
+        sp.set("sortDir", sortDir);
+      }
+
       const res = await fetch(`/api/backend/appointments?${sp.toString()}`, {
         credentials: "include",
         cache: "no-store",
       });
       const d = await res.json();
       if (d.status) {
-        const nextRows = d.data || [];
-        const nextCurr = d.currency?.currency_symbol || "₦";
-        const nextTotal = d.pagination?.total || 0;
-        const nextPages = d.pagination?.pages || 1;
-        setRows(nextRows);
-        setCurrency(nextCurr);
-        setTotal(nextTotal);
-        setPages(nextPages);
+        setRows(d.data || []);
+        setCurrency(d.currency?.currency_symbol || "₦");
+        setTotal(d.pagination?.total || 0);
+        setPages(d.pagination?.pages || 1);
         setSelectedIds([]);
-        setSwrClientCache(cacheKey, {
-          data: nextRows,
-          currency: nextCurr,
-          total: nextTotal,
-          pages: nextPages,
-        }, 25_000);
       } else {
         toast.error(d.message || "Failed to load appointments.");
       }
@@ -316,8 +289,6 @@ export default function AppointmentsListPage() {
         ? `Cancelled — ${currency}${d.refund_amount.toFixed(2)} refunded to wallet!`
         : `Status updated to ${STATUS_BADGE_MAP[newStatus]?.label || newStatus}.`
     );
-    clearSwrClientCache("appts:");
-    clearSwrClientCache("dash:");
     loadData();
   };
 
@@ -331,8 +302,6 @@ export default function AppointmentsListPage() {
     const d = await res.json();
     if (!d.status) return toast.error(d.message);
     toast.success(payStatus === 1 ? "Payment marked as Paid." : "Payment set to Pending.");
-    clearSwrClientCache("appts:");
-    clearSwrClientCache("dash:");
     loadData();
   };
 
@@ -353,8 +322,6 @@ export default function AppointmentsListPage() {
     const d = await res.json();
     if (d.status) {
       toast.success("Appointment deleted.");
-      clearSwrClientCache("appts:");
-      clearSwrClientCache("dash:");
       loadData();
     } else {
       toast.error(d.message || "Delete failed.");
@@ -379,8 +346,6 @@ export default function AppointmentsListPage() {
     const d = await res.json();
     if (d.status) {
       toast.success(d.message || "Selected appointments deleted.");
-      clearSwrClientCache("appts:");
-      clearSwrClientCache("dash:");
       setBulkAction("");
       setSelectedIds([]);
       loadData();
@@ -777,7 +742,6 @@ export default function AppointmentsListPage() {
                                   const j = await res.json();
                                   if (j.status) {
                                     toast.success(j.message);
-                                    clearSwrClientCache("appts:");
                                     loadData();
                                   } else {
                                     toast.error(j.message || "Unable to generate video link.");
@@ -833,7 +797,6 @@ export default function AppointmentsListPage() {
 
                           <Link
                             href={`/app/appointments/clinicAppointmentDetail/${r.id}`}
-                            prefetch={false}
                             className="btn btn-sm btn-outline-info"
                             title="View Details"
                           >
@@ -888,11 +851,7 @@ export default function AppointmentsListPage() {
       <GlobalBookingOffcanvas
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        onCreated={() => {
-          clearSwrClientCache("appts:");
-          clearSwrClientCache("dash:");
-          loadData();
-        }}
+        onCreated={loadData}
       />
 
       {filterDrawerOpen &&

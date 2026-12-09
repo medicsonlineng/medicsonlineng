@@ -190,7 +190,7 @@ export function FrontendHeader({
       enabled: Number(headerConfig.doctors ?? 1) === 1,
     },
     incidence: {
-      label: t("frontend.incidence", "Incidence Report"),
+      label: t("messages.incidence", "Incidence"),
       href: "/incidence",
       enabled: isPatient && Number(headerConfig.incidence ?? 1) === 1,
     },
@@ -207,10 +207,10 @@ export function FrontendHeader({
 
   return (
     <>
-      <header className="header-center-home header-default header-sticky header-one kivi-frontend-header border-bottom">
-        <nav className="nav navbar navbar-expand-xl navbar-light iq-navbar header-hover-menu py-2 py-xl-1">
+      <header className="header-center-home header-default header-sticky header-one kivi-frontend-header">
+        <nav className="nav navbar navbar-expand-xl iq-navbar header-hover-menu py-xl-0">
           <div className="container-fluid navbar-inner">
-            <div className="d-flex align-items-center justify-content-between w-100 landing-header gap-2 gap-xl-3">
+            <div className="d-flex align-items-center justify-content-between w-100 landing-header gap-2">
               {/* Left: Mobile Drawer Trigger + MedicsOnline Logo */}
               <div className="d-flex gap-2 gap-md-3 gap-xl-0 align-items-center flex-shrink-0">
                 <button
@@ -230,7 +230,7 @@ export function FrontendHeader({
                 <Link className="navbar-brand text-primary m-0 p-0 d-flex align-items-center" href="/">
                   <img
                     src={theme === "dark" ? branding.dark_logo : branding.logo}
-                    height={32}
+                    height={38}
                     className="kivi-brand-logo"
                     alt={branding.app_name}
                   />
@@ -352,39 +352,39 @@ export function FrontendHeader({
                   )}
 
                   <ul className="navbar-nav flex-row align-items-center mb-0 ps-0 gap-2">
-                    {/* Theme Toggle (PHP header change-mode pill) */}
+                    {/* Theme Toggle */}
                     {Number(headerConfig.enable_darknight_mode ?? 1) === 1 && (
-                      <li className="nav-item theme-scheme-switch p-0">
+                      <li className="nav-item theme-scheme-switch">
                         <button
                           type="button"
                           onClick={toggleTheme}
-                          className="nav-link btn btn-link bg-body text-body d-flex align-items-center justify-content-center change-mode p-0 border"
-                          style={{ width: 40, height: 40, borderRadius: "var(--bs-border-radius)" }}
+                          className="nav-link btn btn-link d-flex align-items-center justify-content-center change-mode p-1"
+                          style={{ width: 34, height: 34 }}
                           title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
                           aria-label="Toggle Light/Dark Mode"
                         >
                           {theme === "dark" ? (
-                            <i className="ph ph-sun font-size-18" />
+                            <i className="ph ph-sun font-size-20" />
                           ) : (
-                            <i className="ph ph-moon font-size-18" />
+                            <i className="ph ph-moon font-size-20" />
                           )}
                         </button>
                       </li>
                     )}
 
-                    {/* Patient Notification Bell Popover (PHP header-notification pill) */}
+                    {/* Patient Notification Bell Popover */}
                     {isPatient && (
-                      <li className="nav-item header-notification position-relative p-0">
+                      <li className="nav-item header-notification position-relative">
                         <button
                           ref={notifBtnRef}
                           type="button"
                           onClick={openNotifMenu}
-                          className="nav-link btn btn-link btn-action bg-body text-body position-relative p-0 d-flex align-items-center justify-content-center border"
-                          style={{ width: 40, height: 40, borderRadius: "var(--bs-border-radius)" }}
+                          className="nav-link btn btn-link btn-action position-relative p-1 d-flex align-items-center justify-content-center"
+                          style={{ width: 34, height: 34 }}
                           aria-label="Notifications"
                           aria-expanded={notifOpen}
                         >
-                          <i className="ph ph-bell font-size-18" />
+                          <i className="ph ph-bell font-size-20" />
                           {unreadNotifications > 0 && (
                             <span className="notification-alert">
                               {unreadNotifications > 99 ? "99+" : unreadNotifications}
@@ -470,7 +470,7 @@ export function FrontendHeader({
 
                     {/* Language Switcher */}
                     {Number(headerConfig.enable_language ?? 1) === 1 && (
-                      <li className="nav-item dropdown-language-wrapper position-relative p-0">
+                      <li className="nav-item dropdown-language-wrapper position-relative">
                         <button
                           ref={langBtnRef}
                           type="button"
@@ -480,7 +480,7 @@ export function FrontendHeader({
                             setUserMenuOpen(false);
                           }}
                           className="btn bg-body text-body gap-1 gap-md-2 px-2 px-md-3 dropdown-toggle d-flex align-items-center border"
-                          style={{ height: 40, borderRadius: "var(--bs-border-radius)" }}
+                          style={{ height: 36 }}
                           aria-expanded={langOpen}
                         >
                           <img
@@ -524,7 +524,7 @@ export function FrontendHeader({
 
                     {/* Logged-in User Profile Menu (Portaled, Viewport-Clamped, 100% Tappable) */}
                     {user ? (
-                      <li className="nav-item flex-shrink-0 dropdown-user-wrapper position-relative d-flex align-items-center gap-2 p-0">
+                      <li className="nav-item flex-shrink-0 dropdown-user-wrapper position-relative d-flex align-items-center gap-2">
                         {isStaff && (
                           <Link href="/dashboard" className="btn btn-primary btn-sm px-3 d-none d-sm-inline-flex align-items-center">
                             Dashboard
@@ -545,7 +545,7 @@ export function FrontendHeader({
                           <img
                             src={user.profile_image || "/img/avatar/avatar.webp"}
                             className="img-fluid user-image rounded-circle border"
-                            style={{ width: 40, height: 40, objectFit: "cover" }}
+                            style={{ width: 38, height: 38, objectFit: "cover" }}
                             alt={user.full_name}
                           />
                         </button>

@@ -362,45 +362,6 @@ export async function getOrganizerFallbackSummary(clinicId?: number): Promise<{
   email: string | null;
   user_id: number | null;
 }> {
-  const key = clinicId ? `c:${clinicId}` : "global";
-  const now = Date.now();
-  const cached = organizerFallbackCache.get(key);
-  if (cached && cached.expiresAt > now) {
-    return cached.val;
-  }
-  const existing = organizerFallbackInFlight.get(key);
-  if (existing) return existing;
-
-  const p = computeOrganizerFallbackSummary(clinicId)
-    .then((val) => {
-      organizerFallbackCache.set(key, { val, expiresAt: Date.now() + ORGANIZER_FALLBACK_TTL_MS });
-      return val;
-    })
-    .finally(() => {
-      organizerFallbackInFlight.delete(key);
-    });
-  organizerFallbackInFlight.set(key, p);
-  return p;
-}
-
-const ORGANIZER_FALLBACK_TTL_MS = 45_000;
-type OrganizerSummaryVal = {
-  fallback_enabled: boolean;
-  connected: boolean;
-  scope_ok: boolean;
-  scope_missing: boolean;
-  email: string | null;
-  user_id: number | null;
-};
-const organizerFallbackCache = new Map<string, { val: OrganizerSummaryVal; expiresAt: number }>();
-const organizerFallbackInFlight = new Map<string, Promise<OrganizerSummaryVal>>();
-
-export function clearOrganizerFallbackCache(): void {
-  organizerFallbackCache.clear();
-  organizerFallbackInFlight.clear();
-}
-
-async function computeOrganizerFallbackSummary(clinicId?: number): Promise<OrganizerSummaryVal> {
   const settings = await getSettingsMap();
   const fallbackEnabled = settings.google_meet_organizer_fallback !== "0";
   await connectDB();
