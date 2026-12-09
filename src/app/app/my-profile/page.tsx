@@ -70,6 +70,7 @@ export default function StaffMyProfilePage() {
     has_client_config: boolean;
     google_email?: string | null;
   }>({ connected: false, has_client_config: false, google_email: null });
+  const [googleOAuthError, setGoogleOAuthError] = useState<string>("");
 
   useEffect(() => {
     setLoading(true);
@@ -136,13 +137,21 @@ export default function StaffMyProfilePage() {
       }
       if (qs.get("google_connected") === "1") {
         setActiveTab("google");
+        setGoogleOAuthError("");
         toast.success("Google Calendar connected for Google Meet consultations!");
       } else if (qs.get("google_error") === "missing_credentials") {
         setActiveTab("google");
+        setGoogleOAuthError("missing_credentials");
         toast.error("Google OAuth Client ID & Secret are not configured in Admin Telemed Settings yet.");
       } else if (qs.get("google_error")) {
+        const errCode = String(qs.get("google_error") || "");
         setActiveTab("google");
-        toast.error("Google Calendar authorization failed.");
+        setGoogleOAuthError(errCode);
+        toast.error(
+          errCode === "access_denied"
+            ? "Google blocked authorization (unverified / Testing mode restriction)."
+            : "Google Calendar authorization failed."
+        );
       }
     }
   }, []);
@@ -953,6 +962,19 @@ export default function StaffMyProfilePage() {
                   <p className="small text-muted">
                     Connect your Google account to automatically generate Google Meet consultation links when confirming or booking online telemed appointments.
                   </p>
+                  {googleOAuthError && (
+                    <div className="alert alert-danger py-2 px-3 small mb-3">
+                      <div className="fw-semibold mb-1">
+                        <i className="ph ph-warning-circle me-1" />
+                        Google OAuth returned: <code>{googleOAuthError}</code>
+                      </div>
+                      <div>
+                        If Google displays <em>&ldquo;Access blocked: medicsonline.ng has not completed the Google verification process&rdquo;</em>, the Super Admin must either add your Gmail under{" "}
+                        <strong>Google Cloud Console → Google Auth Platform → Audience → Test users</strong>, set Google Cloud app type to <strong>Internal</strong> (for organization emails), complete Google OAuth App Verification for <code>calendar.events</code>, or enable{" "}
+                        <strong>Clinic / Admin Organizer Fallback</strong> in Telemed Settings.
+                      </div>
+                    </div>
+                  )}
                   {googleStatus.connected && googleStatus.google_email && (
                     <div className="alert alert-success py-2 px-3 small mb-3 d-flex align-items-center gap-2">
                       <i className="ph ph-check-circle fs-5" />

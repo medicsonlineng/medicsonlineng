@@ -9,6 +9,7 @@ export interface TelemedMeetingResult {
   join_video_link: string;
   meet_link?: string | null;
   google_event_id?: string | null;
+  google_organizer_user_id?: number | null;
 }
 
 interface StoredGoogleToken {
@@ -159,6 +160,57 @@ export async function resolveGoogleAccessTokenForDoctor(doctorId?: number): Prom
   } catch {
     return parsed.access_token || null;
   }
+}
+
+/**
+ * Resolves Doctor's Google Calendar token first, or falls back to Clinic Admin / Super Admin organizer calendar
+ * when `google_meet_organizer_fallback === "1"` is enabled in Admin Telemed Settings.
+ */
+export async function resolveGoogleCalendarTokenWithFallback(opts: {
+  doctorId?: number;
+  clinicId?: number;
+}): Promise<{ token: string | null; organizerUserId: number | null }> {
+  if (opts.doctorId) {
+    const docToken = await resolveGoogleAccessTokenForDoctor(opts.doctorId);
+    if (docToken) {
+      return { token: docToken, organizerUserId: opts.doctorId };
+    }
+  }
+
+  const settings = await getSettingsMap();
+  if (settings.google_meet_organizer_fallback !== "1") {
+    return { token: null, organizerUserId: null };
+  }
+
+  await connectDB();
+  if (opts.clinicId) {
+    const clinicDoc = await Clinic.findOne({ id: opts.clinicId }).select("vendor_id").lean<{ vendor_id?: number }>();
+    if (clinicDoc?.vendor_id) {
+      const vendorToken = await resolveGoogleAccessTokenForDoctor(Number(clinicDoc.vendor_id));
+      if (vendorToken) {
+        return { token: vendorToken, organizerUserId: Number(clinicDoc.vendor_id) };
+      }
+    }
+  }
+
+  const organizer = await User.findOne({
+    is_telmet: 1,
+    google_access_token: { $ne: null },
+    user_type: { $in: ["admin", "demo_admin", "vendor"] },
+    deleted_at: null,
+  })
+    .select("id")
+    .sort({ id: 1 })
+    .lean<{ id: number }>();
+
+  if (organizer?.id) {
+    const orgToken = await resolveGoogleAccessTokenForDoctor(Number(organizer.id));
+    if (orgToken) {
+      return { token: orgToken, organizerUserId: Number(organizer.id) };
+    }
+  }
+
+  return { token: null, organizerUserId: null };
 }
 
 /**
@@ -346,6 +398,7 @@ export async function provisionTelemedLink(opts: {
   startTimeIso: string;
   durationMinutes: number;
   doctorId?: number;
+  clinicId?: number;
   doctorAccessToken?: string;
   patientName?: string;
   patientEmail?: string;
@@ -390,7 +443,16 @@ export async function provisionTelemedLink(opts: {
   let result: TelemedMeetingResult | null = null;
 
   if (settings.google_meet_method === "1") {
-    const token = opts.doctorAccessToken || (await resolveGoogleAccessTokenForDoctor(opts.doctorId));
+    let token = opts.doctorAccessToken || null;
+    let organizerUserId: number | null = opts.doctorId || null;
+    if (!token) {
+      const resolved = await resolveGoogleCalendarTokenWithFallback({
+        doctorId: opts.doctorId,
+        clinicId: opts.clinicId,
+      });
+      token = resolved.token;
+      organizerUserId = resolved.organizerUserId;
+    }
     if (token) {
       result = await createGoogleMeetEvent({
         accessToken: token,
@@ -401,6 +463,9 @@ export async function provisionTelemedLink(opts: {
         timeZone: tz,
         attendeeEmails: [opts.patientEmail || "", opts.doctorEmail || ""].filter(Boolean),
       });
+      if (result) {
+        result.google_organizer_user_id = organizerUserId;
+      }
     }
   }
 
@@ -488,9 +553,9 @@ export async function provisionAppointmentTelemed(
     return { ok: false, reason: "Selected service does not have Video Consultancy enabled." };
   }
 
-  if (options?.cancelPrevious && appt.google_event_id && appt.doctor_id) {
+  if (options?.cancelPrevious && appt.google_event_id && (appt.google_organizer_user_id || appt.doctor_id)) {
     await cancelGoogleMeetEvent({
-      doctorId: Number(appt.doctor_id),
+      doctorId: Number(appt.google_organizer_user_id || appt.doctor_id),
       eventId: String(appt.google_event_id),
     });
   }
@@ -505,6 +570,7 @@ export async function provisionAppointmentTelemed(
     startTimeIso: startIso,
     durationMinutes: Number(appt.duration || service?.duration_min || 30),
     doctorId: Number(appt.doctor_id || 0),
+    clinicId: Number(appt.clinic_id || 0),
     patientName: patient ? `${patient.first_name || ""} ${patient.last_name || ""}`.trim() : undefined,
     patientEmail: patient?.email ? String(patient.email) : undefined,
     doctorName: doctor ? `${doctor.first_name || ""} ${doctor.last_name || ""}`.trim() : undefined,
@@ -520,9 +586,13 @@ export async function provisionAppointmentTelemed(
     if (settings.google_meet_method === "1") {
       const hasToken = Boolean(doctor?.is_telmet === 1 && doctor?.google_access_token);
       if (!hasToken) {
+        const docName = doctor ? `${doctor.first_name || ""} ${doctor.last_name || ""}`.trim() : `#${appt.doctor_id}`;
         return {
           ok: false,
-          reason: `Dr. ${doctor ? `${doctor.first_name || ""} ${doctor.last_name || ""}`.trim() : `#${appt.doctor_id}`} has not connected Google Calendar in My Profile -> Google Calendar & Meet.`,
+          reason:
+            settings.google_meet_organizer_fallback === "1"
+              ? `Neither Dr. ${docName} nor any Clinic/Admin Organizer account has connected Google Calendar yet. Connect an approved Test User/Organizer Google account in My Profile -> Google Calendar & Meet.`
+              : `Dr. ${docName} has not connected Google Calendar in My Profile -> Google Calendar & Meet (or enable Clinic/Admin Organizer Fallback in Telemed Settings).`,
         };
       }
       return {
@@ -545,6 +615,7 @@ export async function provisionAppointmentTelemed(
         meet_link: meeting.provider === "google_meet" ? (meeting.meet_link || meeting.join_video_link) : null,
         meeting_type: meeting.provider,
         google_event_id: meeting.google_event_id || null,
+        google_organizer_user_id: meeting.google_organizer_user_id || null,
         updated_at: new Date(),
       },
     }
@@ -557,7 +628,8 @@ export async function syncAppointmentTelemedReschedule(appointmentId: number): P
   try {
     await connectDB();
     const appt = await Appointment.findOne({ id: appointmentId, deleted_at: null }).lean<Record<string, unknown>>();
-    if (!appt?.google_event_id || !appt?.doctor_id) return;
+    const ownerUserId = Number(appt?.google_organizer_user_id || appt?.doctor_id || 0);
+    if (!appt?.google_event_id || !ownerUserId) return;
     const settings = await getSettingsMap();
     const tz = settings.default_time_zone || "Africa/Lagos";
     const dateStr = String(appt.appointment_date || "").slice(0, 10);
@@ -565,7 +637,7 @@ export async function syncAppointmentTelemedReschedule(appointmentId: number): P
     if (!dateStr) return;
     const win = buildCalendarWindow(dateStr, timeStr, Number(appt.duration || 30));
     await updateGoogleMeetEvent({
-      doctorId: Number(appt.doctor_id),
+      doctorId: ownerUserId,
       eventId: String(appt.google_event_id),
       startLocal: win.startLocal,
       endLocal: win.endLocal,
@@ -580,9 +652,10 @@ export async function cancelAppointmentTelemedEvent(appointmentId: number): Prom
   try {
     await connectDB();
     const appt = await Appointment.findOne({ id: appointmentId }).lean<Record<string, unknown>>();
-    if (!appt?.google_event_id || !appt?.doctor_id) return;
+    const ownerUserId = Number(appt?.google_organizer_user_id || appt?.doctor_id || 0);
+    if (!appt?.google_event_id || !ownerUserId) return;
     await cancelGoogleMeetEvent({
-      doctorId: Number(appt.doctor_id),
+      doctorId: ownerUserId,
       eventId: String(appt.google_event_id),
     });
   } catch (err) {

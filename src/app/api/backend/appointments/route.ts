@@ -437,6 +437,7 @@ export async function POST(request: NextRequest) {
       startTimeIso: new Date(`${appointmentDate}T${appointmentTime.slice(0, 5)}:00Z`).toISOString(),
       durationMinutes: pricing.duration,
       doctorId: doctorUserId,
+      clinicId,
       patientName: patientDoc ? `${patientDoc.first_name || ""} ${patientDoc.last_name || ""}`.trim() : undefined,
       patientEmail: patientDoc?.email ? String(patientDoc.email) : undefined,
       doctorName: doctorDoc ? `${doctorDoc.first_name || ""} ${doctorDoc.last_name || ""}`.trim() : undefined,
@@ -456,6 +457,7 @@ export async function POST(request: NextRequest) {
             meet_link: meeting.provider === "google_meet" ? (meeting.meet_link || meeting.join_video_link) : null,
             meeting_type: meeting.provider,
             google_event_id: meeting.google_event_id || null,
+            google_organizer_user_id: meeting.google_organizer_user_id || null,
           },
         }
       );

@@ -155,6 +155,7 @@ export function TelemedTab({
         google_appname: values.google_appname || "",
         google_event: values.google_event || "",
         content: values.content || "",
+        google_meet_organizer_fallback: values.google_meet_organizer_fallback === "1" ? "1" : "0",
         is_zoom: zoomEnabled ? "1" : "0",
         account_id: values.account_id || "",
         client_id: values.client_id || "",
@@ -224,6 +225,40 @@ export function TelemedTab({
               >
                 <i className="ph ph-copy me-1" /> Copy URI
               </button>
+            </div>
+
+            <div className="alert alert-warning py-2 px-3 small mb-3">
+              <strong>Google OAuth Consent &amp; Verification Note:</strong> Google Calendar (<code>calendar.events</code>) is a sensitive scope. If doctors see{" "}
+              <em>&ldquo;Access blocked: medicsonline.ng has not completed the Google verification process&rdquo;</em>, open{" "}
+              <strong>Google Cloud Console → Google Auth Platform → Audience</strong> and either:
+              <ul className="mb-0 mt-1 ps-3">
+                <li>
+                  Add each connecting doctor&apos;s Google email under <strong>Test users</strong> while Publishing Status is <strong>Testing</strong>, or switch User Type to <strong>Internal</strong> if all staff use Workspace emails.
+                </li>
+                <li>
+                  Enable the <strong>Clinic / Admin Organizer Fallback</strong> below and connect one Test User / Organizer Google account in My Profile so all doctors receive real Google Meet rooms (with Doctor &amp; Patient invited as attendees) while public App Verification completes.
+                </li>
+              </ul>
+            </div>
+
+            <div className="border rounded-3 p-3 mb-3 bg-body-tertiary d-flex flex-wrap justify-content-between align-items-center gap-3">
+              <div>
+                <label htmlFor="google_meet_organizer_fallback" className="fw-semibold small mb-0 d-block">
+                  Use Clinic / Admin Organizer Calendar Fallback
+                </label>
+                <small className="text-muted">
+                  If an individual doctor hasn&apos;t connected Google Calendar yet, auto-create the Google Meet event via the Clinic Admin or Platform Admin&apos;s connected Google account (inviting both Doctor &amp; Patient as attendees).
+                </small>
+              </div>
+              <div className="form-check form-switch m-0">
+                <input
+                  id="google_meet_organizer_fallback"
+                  type="checkbox"
+                  className="form-check-input"
+                  checked={(values.google_meet_organizer_fallback || "0") === "1"}
+                  onChange={(e) => setVal("google_meet_organizer_fallback", e.target.checked ? "1" : "0")}
+                />
+              </div>
             </div>
 
             <div className="row g-3">
