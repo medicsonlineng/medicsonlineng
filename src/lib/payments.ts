@@ -368,6 +368,7 @@ export async function processAppointmentCancellation(opts: {
   await dispatchNotification({
     type: "cancel_appointment",
     recipientUserIds: [patientId, Number(appt.doctor_id || 0)].filter(Boolean),
+    includeTemplateRoles: true,
     variables: {
       id: opts.appointmentId,
       appointment_id: opts.appointmentId,
@@ -375,6 +376,7 @@ export async function processAppointmentCancellation(opts: {
       user_name: opts.actorName || "Patient",
       doctor_id: Number(appt.doctor_id || 0),
       clinic_id: Number(appt.clinic_id || 0),
+      service_id: Number(appt.service_id || 0),
       appointment_date: String(appt.appointment_date || ""),
       appointment_time: String(appt.appointment_time || ""),
     },
@@ -488,6 +490,7 @@ export async function finalizeAppointmentPayment(opts: {
 
   await dispatchNotification({
     type: "new_appointment",
+    includeTemplateRoles: true,
     variables: {
       id: opts.appointmentId,
       appointment_id: opts.appointmentId,
@@ -497,7 +500,9 @@ export async function finalizeAppointmentPayment(opts: {
       doctor_name: doctor ? `${doctor.first_name || ""} ${doctor.last_name || ""}`.trim() : "Doctor",
       clinic_id: Number(appt.clinic_id || 0),
       clinic_name: String(clinic?.name || ""),
+      venue_address: String(clinic?.address || clinic?.name || ""),
       vendor_id: Number(clinic?.vendor_id || 0),
+      service_id: Number(appt.service_id || 0),
       appointment_date: String(appt.appointment_date || ""),
       appointment_time: String(appt.appointment_time || ""),
       appointment_services_names: String(service?.name || ""),

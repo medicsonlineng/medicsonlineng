@@ -77,6 +77,10 @@ export function BackendShell({
     target_id?: string | null;
     href: string;
     user_name: string;
+    user_avatar?: string;
+    date_label?: string;
+    time_label?: string;
+    relative_time?: string;
     read_at: string | null;
     created_at: string;
   }>>([]);
@@ -89,10 +93,10 @@ export function BackendShell({
   const fetchBackendNotifs = useCallback(async () => {
     setLoadingNotifs(true);
     try {
-      const res = await fetch("/api/backend/notifications?limit=6", { cache: "no-store" });
+      const res = await fetch("/api/backend/notifications?limit=5", { cache: "no-store" });
       const d = await res.json();
       if (d.status && Array.isArray(d.data)) {
-        setNotifItems(d.data.slice(0, 6));
+        setNotifItems(d.data.slice(0, 5));
       }
     } catch {
       // ignore
@@ -119,6 +123,7 @@ export function BackendShell({
     });
     setNotifItems((prev) => prev.map((x) => ({ ...x, read_at: new Date().toISOString() })));
     await refreshAuth();
+    window.dispatchEvent(new Event("medics:notifications-updated"));
   };
 
   const handleOpenBackendNotif = async (n: { id: string; href: string; read_at: string | null }) => {
@@ -129,6 +134,7 @@ export function BackendShell({
         body: JSON.stringify({ action: "mark_read", id: n.id }),
       });
       await refreshAuth();
+      window.dispatchEvent(new Event("medics:notifications-updated"));
     }
     setShowNotifMenu(false);
     router.push(n.href || "/app/notifications");
@@ -940,8 +946,8 @@ export function BackendShell({
                                   {n.message}
                                 </p>
                                 <div className="d-flex justify-content-between font-size-11 text-muted">
-                                  <span>{n.created_at ? new Date(n.created_at).toLocaleDateString() : ""}</span>
-                                  <span>{n.created_at ? new Date(n.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span>
+                                  <span>{n.date_label || (n.created_at ? new Date(n.created_at).toLocaleDateString() : "")}</span>
+                                  <span>{n.time_label || (n.created_at ? new Date(n.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "")}</span>
                                 </div>
                               </div>
                             </div>

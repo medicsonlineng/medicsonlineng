@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -12,7 +12,11 @@ interface HeaderNotif {
   id: string;
   subject: string;
   message: string;
-  appointment_id?: number | null;
+  target_id?: string | null;
+  href?: string;
+  date_label?: string;
+  time_label?: string;
+  relative_time?: string;
   read_at: string | null;
   created_at: string;
 }
@@ -80,42 +84,36 @@ export function FrontendHeader({
     router.push(href);
   };
 
+  const fetchNotifs = useCallback(async () => {
+    setLoadingNotifs(true);
+    try {
+      const res = await fetch("/api/frontend/patient?section=notifications", { cache: "no-store" });
+      const d = await res.json();
+      if (d.status && Array.isArray(d.data)) {
+        setNotifications(d.data.slice(0, 6));
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingNotifs(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onUpdate = () => {
+      if (notifOpen) fetchNotifs();
+    };
+    window.addEventListener("medics:notifications-updated", onUpdate);
+    return () => window.removeEventListener("medics:notifications-updated", onUpdate);
+  }, [notifOpen, fetchNotifs]);
+
   const openNotifMenu = async () => {
     const next = !notifOpen;
     setNotifOpen(next);
     setLangOpen(false);
     setUserMenuOpen(false);
     if (next) {
-      setLoadingNotifs(true);
-      try {
-        const res = await fetch("/api/frontend/patient?section=notifications", { cache: "no-store" });
-        const d = await res.json();
-        if (d.status && Array.isArray(d.data)) {
-          setNotifications(
-            d.data.slice(0, 6).map((n: Record<string, unknown>) => {
-              let parsed: Record<string, unknown> = {};
-              try {
-                parsed = typeof n.data === "string" ? JSON.parse(n.data) : ((n.data as Record<string, unknown>) || {});
-              } catch {
-                parsed = {};
-              }
-              const inner = (parsed.data as Record<string, unknown>) || {};
-              return {
-                id: String(n.id),
-                subject: String(parsed.subject || "Notification"),
-                message: String(inner.notification_msg || parsed.subject || ""),
-                appointment_id: inner.id ? Number(inner.id) : null,
-                read_at: n.read_at ? String(n.read_at) : null,
-                created_at: String(n.created_at || ""),
-              };
-            })
-          );
-        }
-      } catch {
-        // ignore
-      } finally {
-        setLoadingNotifs(false);
-      }
+      await fetchNotifs();
     }
   };
 
@@ -127,6 +125,7 @@ export function FrontendHeader({
     });
     setNotifications((prev) => prev.map((x) => ({ ...x, read_at: new Date().toISOString() })));
     await refreshAuth();
+    window.dispatchEvent(new Event("medics:notifications-updated"));
   };
 
   const handleOpenNotif = async (n: HeaderNotif) => {
@@ -137,8 +136,9 @@ export function FrontendHeader({
         body: JSON.stringify({ action: "mark_notification_read", id: n.id }),
       });
       await refreshAuth();
+      window.dispatchEvent(new Event("medics:notifications-updated"));
     }
-    navigateAndClose(n.appointment_id ? `/appointment-details/${n.appointment_id}` : "/user-notifications");
+    navigateAndClose(n.href || "/user-notifications");
   };
 
   const handleSearch = (e: React.FormEvent) => {
@@ -437,16 +437,24 @@ export function FrontendHeader({
                                         <span className={`font-size-14 text-truncate ${!n.read_at ? "fw-bold notify-unread-title" : "fw-medium notify-read-title"}`}>
                                           {n.subject}
                                         </span>
-                                        {!n.read_at && (
-                                          <span className="badge rounded-pill bg-primary" style={{ fontSize: 10 }}>New</span>
-                                        )}
+                                        <div className="d-flex align-items-center gap-1 flex-shrink-0">
+                                          {n.target_id && (
+                                            <span className="font-size-12 text-primary fw-semibold">
+                                              #{n.target_id}
+                                            </span>
+                                          )}
+                                          {!n.read_at && (
+                                            <span className="badge rounded-pill bg-primary" style={{ fontSize: 10 }}>New</span>
+                                          )}
+                                        </div>
                                       </div>
                                       <div className={`text-truncate-2 ${!n.read_at ? "notify-unread-body" : "notify-read-body"}`} style={{ fontSize: 12 }}>
                                         {n.message}
                                       </div>
-                                      {n.created_at && (
-                                        <div className="text-muted mt-1" style={{ fontSize: 11 }}>
-                                          {new Date(n.created_at).toLocaleString()}
+                                      {(n.date_label || n.created_at) && (
+                                        <div className="d-flex justify-content-between text-muted mt-1" style={{ fontSize: 11 }}>
+                                          <span>{n.date_label || new Date(n.created_at).toLocaleDateString()}</span>
+                                          <span>{n.time_label || new Date(n.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                                         </div>
                                       )}
                                     </div>

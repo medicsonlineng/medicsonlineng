@@ -88,7 +88,23 @@ export default function PharmaStaffPage() {
           },
         },
         { key: "mobile", label: "Mobile" },
-        { key: "email_verified_at", label: "Verified", render: (r) => (r.email_verified_at ? <span className="badge bg-success-subtle text-success">Verified</span> : <span className="badge bg-warning-subtle text-warning">Pending</span>) },
+        {
+          key: "email_verified_at",
+          label: "Verified",
+          render: (r, helpers) =>
+            r.email_verified_at ? (
+              <span className="badge bg-success-subtle text-success">Verified</span>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-sm btn-warning fw-semibold px-2 py-0"
+                onClick={() => helpers && verifyPharma(r, helpers.reload)}
+                title="Verify pharmacist account"
+              >
+                Verify
+              </button>
+            ),
+        },
         { key: "status", label: "Status", type: "status" },
       ]}
       fields={[

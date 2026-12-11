@@ -14,6 +14,10 @@ export default function PatientRegisterPage() {
 
   const [role, setRole] = useState<SignupRole>("user");
   const [clinics, setClinics] = useState<Array<{ id: number; name: string }>>([]);
+  const [specializations, setSpecializations] = useState<Array<{ id: number; name: string }>>([]);
+  const [countries, setCountries] = useState<Array<{ id: number; name: string }>>([]);
+  const [states, setStates] = useState<Array<{ id: number; name: string }>>([]);
+  const [cities, setCities] = useState<Array<{ id: number; name: string }>>([]);
   const [form, setForm] = useState({
     first_name: "",
     last_name: "",
@@ -24,6 +28,12 @@ export default function PatientRegisterPage() {
     clinic_id: "",
     clinic_name: "",
     clinic_specialty: "",
+    clinic_specialty_id: "",
+    clinic_country: "",
+    clinic_state: "",
+    clinic_city: "",
+    clinic_address: "",
+    clinic_contact_number: "",
     experience: "",
     address: "",
     password: "",
@@ -39,6 +49,12 @@ export default function PatientRegisterPage() {
   const [pendingApproval, setPendingApproval] = useState(false);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const qRole = new URLSearchParams(window.location.search).get("role")?.toLowerCase();
+      if (qRole === "vendor" || qRole === "doctor" || qRole === "pharma" || qRole === "user") {
+        setRole(qRole);
+      }
+    }
     fetch("/api/auth/check-availability?clinics=1")
       .then((r) => r.json())
       .then((d) => {
@@ -47,7 +63,49 @@ export default function PatientRegisterPage() {
         }
       })
       .catch(() => undefined);
+
+    fetch("/api/auth/check-availability?meta=1")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.status) {
+          if (Array.isArray(d.specializations)) setSpecializations(d.specializations);
+          if (Array.isArray(d.countries)) {
+            setCountries(d.countries);
+            const ng = d.countries.find((c: { id: number; name: string }) => /nigeria/i.test(c.name));
+            if (ng) {
+              setForm((prev) => ({ ...prev, clinic_country: prev.clinic_country || String(ng.id) }));
+            }
+          }
+        }
+      })
+      .catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (!form.clinic_country) {
+      setStates([]);
+      return;
+    }
+    fetch(`/api/auth/check-availability?meta=1&country_id=${form.clinic_country}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.status && Array.isArray(d.states)) setStates(d.states);
+      })
+      .catch(() => undefined);
+  }, [form.clinic_country]);
+
+  useEffect(() => {
+    if (!form.clinic_state) {
+      setCities([]);
+      return;
+    }
+    fetch(`/api/auth/check-availability?meta=1&country_id=${form.clinic_country}&state_id=${form.clinic_state}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.status && Array.isArray(d.cities)) setCities(d.cities);
+      })
+      .catch(() => undefined);
+  }, [form.clinic_country, form.clinic_state]);
 
   const checkFieldAvailability = async (field: "email" | "mobile", val: string) => {
     const clean = val.trim();
@@ -335,22 +393,125 @@ export default function PatientRegisterPage() {
 
                       {role === "vendor" && (
                         <>
-                          <div className="col-sm-6">
-                            <input
-                              type="text"
-                              className="form-control"
-                              placeholder="Hospital / Clinic Name (Optional)"
-                              value={form.clinic_name}
-                              onChange={(e) => setForm({ ...form, clinic_name: e.target.value })}
-                            />
+                          <div className="col-12">
+                            <div className="small fw-semibold text-primary text-uppercase mt-1">
+                              Hospital / Clinic Details
+                            </div>
                           </div>
                           <div className="col-sm-6">
                             <input
                               type="text"
                               className="form-control"
-                              placeholder="Primary Specialty (e.g. Cardiology)"
-                              value={form.clinic_specialty}
-                              onChange={(e) => setForm({ ...form, clinic_specialty: e.target.value })}
+                              placeholder="Hospital / Clinic Name"
+                              value={form.clinic_name}
+                              onChange={(e) => setForm({ ...form, clinic_name: e.target.value })}
+                              required
+                            />
+                          </div>
+                          <div className="col-sm-6">
+                            {specializations.length > 0 ? (
+                              <select
+                                className="form-select"
+                                value={form.clinic_specialty_id}
+                                onChange={(e) => {
+                                  const selected = specializations.find(
+                                    (s) => String(s.id) === e.target.value
+                                  );
+                                  setForm({
+                                    ...form,
+                                    clinic_specialty_id: e.target.value,
+                                    clinic_specialty: selected?.name || "",
+                                  });
+                                }}
+                                required
+                              >
+                                <option value="">Select Primary Specialty</option>
+                                {specializations.map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {s.name}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type="text"
+                                className="form-control"
+                                placeholder="Primary Specialty (e.g. Cardiology)"
+                                value={form.clinic_specialty}
+                                onChange={(e) => setForm({ ...form, clinic_specialty: e.target.value })}
+                              />
+                            )}
+                          </div>
+                          <div className="col-sm-4">
+                            <select
+                              className="form-select"
+                              value={form.clinic_country}
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  clinic_country: e.target.value,
+                                  clinic_state: "",
+                                  clinic_city: "",
+                                })
+                              }
+                            >
+                              <option value="">Country</option>
+                              {countries.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="col-sm-4">
+                            <select
+                              className="form-select"
+                              value={form.clinic_state}
+                              onChange={(e) =>
+                                setForm({ ...form, clinic_state: e.target.value, clinic_city: "" })
+                              }
+                            >
+                              <option value="">State</option>
+                              {states.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="col-sm-4">
+                            <select
+                              className="form-select"
+                              value={form.clinic_city}
+                              onChange={(e) => setForm({ ...form, clinic_city: e.target.value })}
+                            >
+                              <option value="">City</option>
+                              {cities.map((ct) => (
+                                <option key={ct.id} value={ct.id}>
+                                  {ct.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="col-sm-6">
+                            <input
+                              type="text"
+                              className="form-control"
+                              placeholder="Clinic Address"
+                              value={form.clinic_address}
+                              onChange={(e) => setForm({ ...form, clinic_address: e.target.value })}
+                              required
+                            />
+                          </div>
+                          <div className="col-sm-6">
+                            <input
+                              type="tel"
+                              className="form-control"
+                              placeholder="Clinic Contact Number"
+                              value={form.clinic_contact_number}
+                              onChange={(e) =>
+                                setForm({ ...form, clinic_contact_number: e.target.value })
+                              }
                             />
                           </div>
                         </>

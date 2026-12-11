@@ -21,7 +21,7 @@ import { syncAllInclusiveTaxServices } from "@/lib/pricing";
 import { clearFrontendDataCache } from "@/lib/frontend-data";
 import { clearSettingsCache, getPrimaryCurrency, getSetting } from "@/lib/settings";
 import { isGoogleCalendarTokenConnected } from "@/lib/telemed";
-import { logActivity } from "@/lib/notifications";
+import { dispatchNotification, logActivity } from "@/lib/notifications";
 import { buildExportBuffer } from "@/lib/excel";
 import { sortRecords, type SortDirection } from "@/lib/table-sort";
 import {
@@ -1029,7 +1029,11 @@ export async function GET(
               commission_names: empCNames,
             }
           : { commission_ids: [], commission_names: [] }),
-        ...(resolvedFileUrl ? { file_url: resolvedFileUrl } : {}),
+        ...(resolvedFileUrl
+          ? { file_url: resolvedFileUrl }
+          : resource === "clinics"
+          ? { file_url: "/img/default.webp" }
+          : {}),
         ...(profileImage ? { profile_image: profileImage } : {}),
         ...(r.bed_type_id ? { bed_type_name: btMap.get(Number(r.bed_type_id)) || `Type #${r.bed_type_id}` } : {}),
         ...(r.bed_master_id ? { bed_name: bmMap.get(Number(r.bed_master_id)) || `Bed #${r.bed_master_id}` } : {}),
@@ -1159,7 +1163,18 @@ export async function POST(
 
   // Handle Status / Maintenance / Approve / Decline / Add-Stock / Reply / Password Change / Ban
   if (
-    ["toggle_status", "toggle_ban", "toggle_maintenance", "add_stock", "change_password", "verify_user", "reply_incidence", "approve_request", "decline_request"].includes(
+    [
+      "toggle_status",
+      "approve_clinic",
+      "toggle_ban",
+      "toggle_maintenance",
+      "add_stock",
+      "change_password",
+      "verify_user",
+      "reply_incidence",
+      "approve_request",
+      "decline_request",
+    ].includes(
       String(body._action || "")
     )
   ) {
@@ -1178,15 +1193,50 @@ export async function POST(
     return NextResponse.json({ status: true, message: banned === 1 ? "User blocked." : "User unblocked." });
   }
 
-  if (body._action === "toggle_status") {
+  if (body._action === "toggle_status" || body._action === "approve_clinic") {
+    const targetId = Number(body.id);
+    const nextStatus = body._action === "approve_clinic" ? 1 : Number(body.status);
+    if (resource === "clinics" && nextStatus === 1 && scope.isVendor && !scope.isSuperAdmin) {
+      const currentClinic = await Clinic.findOne({ id: targetId }).lean<{ status?: number }>();
+      if (Number(currentClinic?.status || 0) === 0) {
+        return NextResponse.json(
+          { status: false, message: "Only Super Admin can approve pending clinics." },
+          { status: 403 }
+        );
+      }
+    }
+    const prevClinic =
+      resource === "clinics"
+        ? await Clinic.findOne({ id: targetId }).lean<{ id: number; name?: string; status?: number; vendor_id?: number }>()
+        : null;
     await cfg.model.updateOne(
-      { id: Number(body.id) },
-      { $set: { status: Number(body.status), updated_at: new Date(), updated_by: user.id } }
+      { id: targetId },
+      { $set: { status: nextStatus, updated_at: new Date(), updated_by: user.id } }
     );
     if (resource === "taxes") {
       await syncAllInclusiveTaxServices();
     }
-    return NextResponse.json({ status: true, message: "Status updated." });
+    if (resource === "clinics") {
+      clearFrontendDataCache();
+      clearSettingsCache();
+      if (nextStatus === 1 && Number(prevClinic?.status || 0) !== 1 && prevClinic) {
+        await dispatchNotification({
+          type: "clinic_approved",
+          recipientUserIds: prevClinic.vendor_id ? [Number(prevClinic.vendor_id)] : undefined,
+          includeTemplateRoles: true,
+          variables: {
+            id: targetId,
+            clinic_id: targetId,
+            clinic_name: String(prevClinic.name || ""),
+            vendor_id: Number(prevClinic.vendor_id || 0),
+          },
+        });
+      }
+    }
+    return NextResponse.json({
+      status: true,
+      message: body._action === "approve_clinic" ? "Clinic approved and activated." : "Status updated.",
+    });
   }
 
   if (body._action === "toggle_maintenance" && resource === "bed-master") {
@@ -1219,16 +1269,62 @@ export async function POST(
   }
 
   if (body._action === "verify_user" && cfg.isUserType) {
-    await User.updateOne({ id: Number(body.id) }, { $set: { email_verified_at: new Date(), status: 1 } });
-    return NextResponse.json({ status: true, message: "User verified." });
+    const targetId = Number(body.id);
+    const targetUser = await User.findOne({ id: targetId }).lean<{
+      id: number;
+      first_name?: string;
+      last_name?: string;
+      email?: string;
+      user_type?: string;
+      clinic_id?: number | null;
+    }>();
+    await User.updateOne(
+      { id: targetId },
+      { $set: { email_verified_at: new Date(), status: 1, updated_at: new Date(), updated_by: user.id } }
+    );
+    if (targetUser && (targetUser.user_type === "vendor" || resource === "multivendors")) {
+      await Clinic.updateMany(
+        { vendor_id: targetId, status: 0, deleted_at: null },
+        { $set: { status: 1, updated_at: new Date(), updated_by: user.id } }
+      );
+      if (!targetUser.clinic_id) {
+        const firstClinic = await Clinic.findOne({ vendor_id: targetId, deleted_at: null })
+          .sort({ id: 1 })
+          .lean<{ id?: number }>();
+        if (firstClinic?.id) {
+          await User.updateOne({ id: targetId }, { $set: { clinic_id: Number(firstClinic.id) } });
+        }
+      }
+      clearFrontendDataCache();
+    }
+    clearAuthCache(targetId);
+    if (targetUser) {
+      const fullName = `${targetUser.first_name || ""} ${targetUser.last_name || ""}`.trim();
+      await dispatchNotification({
+        type: "vendor_verified",
+        recipientUserIds: [targetId],
+        variables: {
+          id: targetId,
+          user_id: targetId,
+          user_name: fullName || targetUser.email || `User #${targetId}`,
+          user_type_label:
+            targetUser.user_type === "vendor"
+              ? "Clinic Admin"
+              : String(targetUser.user_type || "Staff"),
+        },
+      });
+    }
+    return NextResponse.json({ status: true, message: "User verified & activated." });
   }
 
   if (body._action === "reply_incidence" && resource === "incidences") {
     if (!scope.isSuperAdmin) {
       return NextResponse.json({ status: false, message: "Only Super Admin can reply to incidence reports." }, { status: 403 });
     }
+    const incId = Number(body.id);
+    const incDoc = await Incidence.findOne({ id: incId }).lean<Record<string, unknown>>();
     await Incidence.updateOne(
-      { id: Number(body.id) },
+      { id: incId },
       {
         $set: {
           reply: String(body.reply || ""),
@@ -1237,6 +1333,19 @@ export async function POST(
         },
       }
     );
+    if (incDoc?.user_id) {
+      await dispatchNotification({
+        type: "incidence_reply",
+        recipientUserIds: [Number(incDoc.user_id)],
+        variables: {
+          id: incId,
+          incidence_id: incId,
+          user_id: Number(incDoc.user_id),
+          title: String(incDoc.title || ""),
+          reply: String(body.reply || ""),
+        },
+      });
+    }
     return NextResponse.json({ status: true, message: "Reply saved." });
   }
 
@@ -1254,6 +1363,19 @@ export async function POST(
         type: reqDoc.type || "in_clinic",
         status: 1,
       });
+      if (reqDoc.vendor_id) {
+        await dispatchNotification({
+          type: "accept_request_service",
+          recipientUserIds: [Number(reqDoc.vendor_id)],
+          variables: {
+            id: Number(reqDoc.id),
+            request_id: Number(reqDoc.id),
+            vendor_id: Number(reqDoc.vendor_id),
+            service_requested: String(reqDoc.name || ""),
+            request_date: reqDoc.created_at ? new Date(String(reqDoc.created_at)).toISOString().slice(0, 10) : "",
+          },
+        });
+      }
     }
     return NextResponse.json({ status: true, message: "Service request approved & added to System Services." });
   }
@@ -1262,7 +1384,21 @@ export async function POST(
     if (!scope.isSuperAdmin) {
       return NextResponse.json({ status: false, message: "Only Super Admin can decline service requests." }, { status: 403 });
     }
+    const reqDoc = await RequestService.findOne({ id: Number(body.id) }).lean<Record<string, unknown>>();
     await RequestService.updateOne({ id: Number(body.id) }, { $set: { is_status: "decline", status: 0 } });
+    if (reqDoc?.vendor_id) {
+      await dispatchNotification({
+        type: "reject_request_service",
+        recipientUserIds: [Number(reqDoc.vendor_id)],
+        variables: {
+          id: Number(reqDoc.id),
+          request_id: Number(reqDoc.id),
+          vendor_id: Number(reqDoc.vendor_id),
+          service_requested: String(reqDoc.name || ""),
+          request_date: reqDoc.created_at ? new Date(String(reqDoc.created_at)).toISOString().slice(0, 10) : "",
+        },
+      });
+    }
     return NextResponse.json({ status: true, message: "Service request declined." });
   }
 
@@ -1288,6 +1424,10 @@ export async function POST(
   if (resource === "clinics") {
     payload.slug = slugify(String(payload.slug || payload.name || ""));
     payload.vendor_id = scope.isVendor ? user.id : Number(payload.vendor_id || user.id);
+    if (scope.isVendor && !scope.isSuperAdmin) {
+      // Clinic Partner submissions require Super Admin approval before appearing on public storefront
+      payload.status = 0;
+    }
     const commMode = String(payload.doctor_commission_mode || "per_doctor");
     payload.doctor_commission_mode = ["per_doctor", "hospital_override", "salaried_zero"].includes(commMode)
       ? commMode

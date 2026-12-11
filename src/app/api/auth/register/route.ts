@@ -19,7 +19,7 @@ import { ensureDefaultClinicSessions, ensureDefaultDoctorSessions, slugify } fro
 import { hashPassword, signSessionToken, setSessionCookie, hydrateAuthUser } from "@/lib/auth";
 import { sendMail } from "@/lib/mail";
 import { dispatchNotification } from "@/lib/notifications";
-import { BRAND_NAME } from "@/lib/settings";
+import { BRAND_NAME, isMultiVendor } from "@/lib/settings";
 
 const ALLOWED_SIGNUP_ROLES = ["user", "vendor", "doctor", "pharma"] as const;
 type SignupRole = (typeof ALLOWED_SIGNUP_ROLES)[number];
@@ -40,6 +40,13 @@ export async function POST(request: NextRequest) {
       ? (rawType as SignupRole)
       : "user";
     const clinicId = Number(body.clinic_id || 0);
+
+    if (userType === "vendor" && !(await isMultiVendor())) {
+      return NextResponse.json(
+        { status: false, message: "Clinic Partner registration is currently disabled by administrator." },
+        { status: 403 }
+      );
+    }
 
     if (!firstName || !lastName || !email || !password) {
       return NextResponse.json(
@@ -127,6 +134,9 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    let createdClinicId = 0;
+    const optionalClinicName = String(body.clinic_name || "").trim();
+
     if (isPatient) {
       await createWithAutoId(Wallet, "wallets", {
         title: `${firstName} ${lastName}`,
@@ -175,12 +185,12 @@ export async function POST(request: NextRequest) {
         variables: { id: userId, name: `${firstName} ${lastName}` },
       });
     } else if (userType === "vendor") {
-      // Clinic Admins (vendors) start clean with 0 clinics & residual clinic service earnings (no EmployeeCommission row in PHP)
-      const optionalClinicName = String(body.clinic_name || "").trim();
+      // Clinic Admins (vendors) register their clinic in Pending Approval state (status: 0) alongside unverified partner status
       if (optionalClinicName) {
+        const specIdRaw = Number(body.clinic_specialty_id || 0);
         const specInput = String(body.clinic_specialty || "").trim();
-        let specId: number | null = null;
-        if (specInput) {
+        let specId: number | null = specIdRaw > 0 ? specIdRaw : null;
+        if (!specId && specInput) {
           const specDoc = await SysSpecModel.findOne({
             name: new RegExp(`^${specInput.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"),
           }).lean<{ id: number }>();
@@ -190,15 +200,22 @@ export async function POST(request: NextRequest) {
           name: optionalClinicName,
           slug: slugify(optionalClinicName),
           system_service_category: specId,
-          email,
-          contact_number: mobile || "",
+          email: String(body.clinic_email || email).trim().toLowerCase(),
+          contact_number: String(body.clinic_contact_number || mobile || "").trim(),
           address: String(body.clinic_address || body.address || "Nigeria"),
+          country: body.clinic_country ? Number(body.clinic_country) : null,
+          state: body.clinic_state ? Number(body.clinic_state) : null,
+          city: body.clinic_city ? Number(body.clinic_city) : null,
+          pincode: body.clinic_pincode ? String(body.clinic_pincode).trim() : "",
+          file_url: "/img/default.webp",
           time_slot: 15,
           vendor_id: userId,
           status: 0, // Pending admin approval alongside partner verification
           created_by: userId,
         });
-        await ensureDefaultClinicSessions(Number(createdClinic.id), userId);
+        createdClinicId = Number(createdClinic.id);
+        await ensureDefaultClinicSessions(createdClinicId, userId);
+        await User.updateOne({ id: userId }, { $set: { clinic_id: createdClinicId } });
       }
     }
 
@@ -212,16 +229,6 @@ export async function POST(request: NextRequest) {
 
       const hydrated = await hydrateAuthUser(userId);
       const token = await signSessionToken({ uid: userId, role: "user", kind: "user" }, "30d");
-
-      await dispatchNotification({
-        type: "resend_user_credentials",
-        recipientUserIds: [userId],
-        variables: {
-          user_id: userId,
-          user_name: `${firstName} ${lastName}`,
-          user_email: email,
-        },
-      });
 
       const response = NextResponse.json(
         {
@@ -242,12 +249,18 @@ export async function POST(request: NextRequest) {
       .select({ id: 1 })
       .lean<Array<{ id: number }>>();
     await dispatchNotification({
-      type: "resend_user_credentials",
-      recipientUserIds: admins.map((a) => Number(a.id)),
+      type: "clinic_registered",
+      includeTemplateRoles: true,
       variables: {
-        user_id: userId,
-        user_name: `${firstName} ${lastName} (${userType})`,
-        user_email: email,
+        id: createdClinicId || userId,
+        clinic_id: createdClinicId || undefined,
+        clinic_name:
+          userType === "vendor"
+            ? optionalClinicName || `${firstName} ${lastName}`
+            : `${firstName} ${lastName} (${userType})`,
+        vendor_id: userId,
+        vendor_name: `${firstName} ${lastName}`,
+        vendor_email: email,
       },
     });
     await sendMail({

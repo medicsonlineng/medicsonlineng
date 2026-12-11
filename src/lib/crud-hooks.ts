@@ -326,6 +326,67 @@ export async function applyPostCreateHooks(opts: {
         { $set: { clinic_id: newId, updated_at: new Date() } }
       );
     }
+    if (Number(created.status ?? 1) === 0 || (scope.isVendor && !scope.isSuperAdmin)) {
+      await dispatchNotification({
+        type: "clinic_registered",
+        includeTemplateRoles: true,
+        variables: {
+          id: newId,
+          clinic_id: newId,
+          clinic_name: String(created.name || ""),
+          vendor_id: Number(created.vendor_id || user.id),
+          vendor_name: user.full_name,
+          vendor_email: String(created.email || user.email || ""),
+        },
+      });
+    }
+    return;
+  }
+
+  if (resource === "requestservices") {
+    await dispatchNotification({
+      type: "new_request_service",
+      includeTemplateRoles: true,
+      variables: {
+        id: newId,
+        request_id: newId,
+        service_requested: String(created.name || body.name || ""),
+        vendor_id: Number(created.vendor_id || user.id),
+        vendor_name: user.full_name,
+      },
+    });
+    return;
+  }
+
+  if (resource === "incidences") {
+    await dispatchNotification({
+      type: "new_incidence",
+      includeTemplateRoles: true,
+      variables: {
+        id: newId,
+        incidence_id: newId,
+        title: String(created.title || body.title || ""),
+        description: String(created.description || body.description || ""),
+        phone: String(created.phone || user.mobile || ""),
+        email: String(created.email || user.email || ""),
+        user_id: Number(created.user_id || user.id),
+        user_name: user.full_name,
+      },
+    });
+    return;
+  }
+
+  if (resource === "suppliers") {
+    await dispatchNotification({
+      type: "add_supplier",
+      includeTemplateRoles: true,
+      variables: {
+        id: newId,
+        supplier_id: newId,
+        supplier_name: `${created.first_name || ""} ${created.last_name || ""}`.trim() || String(created.name || ""),
+        pharma_id: Number(created.pharma_id || user.id),
+      },
+    });
     return;
   }
 
@@ -389,8 +450,15 @@ export async function applyPostCreateHooks(opts: {
     }
     await dispatchNotification({
       type: "add_medicine",
+      includeTemplateRoles: true,
       recipientUserIds: [user.id, Number(created.pharma_id || 0)].filter(Boolean),
-      variables: { id: newId, name: String(created.name || "") },
+      variables: {
+        id: newId,
+        name: String(created.name || ""),
+        medicine_name: String(created.name || ""),
+        pharma_id: Number(created.pharma_id || 0),
+        vendor_id: Number(created.vendor_id || user.id),
+      },
     });
     return;
   }
@@ -502,10 +570,15 @@ export async function applyPostCreateHooks(opts: {
       );
       await dispatchNotification({
         type: "add_pharma",
+        includeTemplateRoles: true,
         recipientUserIds: [newId, user.id],
         variables: {
           id: newId,
+          pharma_id: newId,
+          clinic_id: Number(body.clinic_id || created.clinic_id || 0),
+          vendor_id: Number(created.vendor_id || user.id),
           name: `${body.first_name || ""} ${body.last_name || ""}`.trim(),
+          pharma_name: `${body.first_name || ""} ${body.last_name || ""}`.trim(),
         },
       });
     } else if (isUserType === "vendor") {

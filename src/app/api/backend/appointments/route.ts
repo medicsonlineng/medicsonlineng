@@ -630,13 +630,18 @@ export async function POST(request: NextRequest) {
 
   await dispatchNotification({
     type: "new_appointment",
+    includeTemplateRoles: true,
     variables: {
       id: apptId,
+      appointment_id: apptId,
       user_id: userId,
       doctor_id: doctorUserId,
+      clinic_id: clinicId,
+      service_id: serviceId,
       appointment_date: appointmentDate,
       appointment_time: appointmentTime,
       service_name: pricing.service_name,
+      appointment_services_names: pricing.service_name,
     },
     recipientUserIds: [userId, doctorUserId],
   });
@@ -809,24 +814,31 @@ export async function PATCH(request: NextRequest) {
     });
   }
 
-  const notifType =
-    nextStatus === "checkout"
-      ? "checkout_appointment"
-      : nextStatus === "cancelled"
-      ? "cancel_appointment"
-      : nextStatus === "confirmed"
-      ? "accept_appointment"
-      : "change_appointment_status";
+  const notifType = scheduleChanged
+    ? "reschedule_appointment"
+    : nextStatus === "checkout"
+    ? "checkout_appointment"
+    : nextStatus === "cancelled"
+    ? "cancel_appointment"
+    : ["rejected", "decline", "declined"].includes(nextStatus)
+    ? "reject_appointment"
+    : nextStatus === "confirmed"
+    ? "accept_appointment"
+    : "change_appointment_status";
 
   await dispatchNotification({
     type: notifType,
+    includeTemplateRoles: true,
     variables: {
       id,
+      appointment_id: id,
       user_id: Number(appt.user_id),
       doctor_id: Number(appt.doctor_id),
+      clinic_id: Number(appt.clinic_id || 0),
+      service_id: Number(appt.service_id || 0),
       status: nextStatus,
-      appointment_date: appt.appointment_date,
-      appointment_time: appt.appointment_time,
+      appointment_date: String(updates.appointment_date || appt.appointment_date || ""),
+      appointment_time: String(updates.appointment_time || appt.appointment_time || ""),
     },
     recipientUserIds: [Number(appt.user_id), Number(appt.doctor_id)].filter(Boolean),
   });

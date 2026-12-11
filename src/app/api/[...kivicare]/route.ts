@@ -16,6 +16,7 @@ import { getApprovedPaymentGateways, getSettingsMap, getPrimaryCurrency, isPlugi
 import { provisionAppointmentTelemed } from "@/lib/telemed";
 import { getMediaMap } from "@/lib/media";
 import { dispatchNotification } from "@/lib/notifications";
+import { formatStoredNotification } from "@/lib/notification-format";
 import {
   User,
   Role,
@@ -439,7 +440,17 @@ async function handleRequest(
     });
     await dispatchNotification({
       type: "new_appointment",
-      variables: { id: Number(appt.id), user_id: user.id, doctor_id: doctorId },
+      includeTemplateRoles: true,
+      variables: {
+        id: Number(appt.id),
+        appointment_id: Number(appt.id),
+        user_id: user.id,
+        doctor_id: doctorId,
+        clinic_id: Number(appt.clinic_id || 0),
+        service_id: Number(appt.service_id || 0),
+        appointment_date: String(appt.appointment_date || ""),
+        appointment_time: String(appt.appointment_time || ""),
+      },
       recipientUserIds: [user.id, doctorId].filter(Boolean),
     });
     const telemedRes = await provisionAppointmentTelemed(Number(appt.id), { sendEmail: true }).catch(() => ({ ok: false }));
@@ -451,17 +462,43 @@ async function handleRequest(
     const aid = Number(body.id || body.appointment_id || 0);
     const status = String(body.status || "confirmed");
     await Appointment.updateOne({ id: aid }, { $set: { status, updated_at: new Date() } });
-    if (status === "checkout") {
-      const a = await Appointment.findOne({ id: aid }).lean<Record<string, unknown>>();
-      if (a) {
-        await recordAppointmentCommissions({
-          appointmentId: aid,
-          doctorId: Number(a.doctor_id || 0),
-          clinicId: Number(a.clinic_id || 0),
-          finalTotalAmount: Number(a.total_amount || 0),
-          paymentStatus: 1,
-        });
-      }
+    const a = await Appointment.findOne({ id: aid }).lean<Record<string, unknown>>();
+    if (status === "checkout" && a) {
+      await recordAppointmentCommissions({
+        appointmentId: aid,
+        doctorId: Number(a.doctor_id || 0),
+        clinicId: Number(a.clinic_id || 0),
+        finalTotalAmount: Number(a.total_amount || 0),
+        paymentStatus: 1,
+      });
+    }
+    if (a) {
+      const notifType =
+        status === "checkout"
+          ? "checkout_appointment"
+          : status === "cancelled"
+          ? "cancel_appointment"
+          : ["rejected", "decline", "declined"].includes(status)
+          ? "reject_appointment"
+          : status === "confirmed"
+          ? "accept_appointment"
+          : "change_appointment_status";
+      await dispatchNotification({
+        type: notifType,
+        includeTemplateRoles: true,
+        variables: {
+          id: aid,
+          appointment_id: aid,
+          user_id: Number(a.user_id || 0),
+          doctor_id: Number(a.doctor_id || 0),
+          clinic_id: Number(a.clinic_id || 0),
+          service_id: Number(a.service_id || 0),
+          status,
+          appointment_date: String(a.appointment_date || ""),
+          appointment_time: String(a.appointment_time || ""),
+        },
+        recipientUserIds: [Number(a.user_id || 0), Number(a.doctor_id || 0)].filter(Boolean),
+      });
     }
     return NextResponse.json({ status: true, message: "Status updated." });
   }
@@ -534,13 +571,27 @@ async function handleRequest(
       phone: String(body.phone || user.mobile || ""),
       incident_type: 1,
     });
+    await dispatchNotification({
+      type: "new_incidence",
+      includeTemplateRoles: true,
+      variables: {
+        id: Number(created.id),
+        title: String(body.title || ""),
+        description: String(body.description || ""),
+        email: String(body.email || user.email),
+        phone: String(body.phone || user.mobile || ""),
+        user_id: user.id,
+        user_name: user.full_name,
+      },
+    });
     return NextResponse.json({ status: true, data: created, message: "Incident reported." });
   }
 
   if (endpoint === "notification-list") {
+    const list = await Notification.find({ notifiable_id: user.id }).sort({ created_at: -1 }).limit(50).lean<Array<Record<string, unknown>>>();
     return NextResponse.json({
       status: true,
-      data: await Notification.find({ notifiable_id: user.id }).sort({ created_at: -1 }).limit(50).lean(),
+      data: list.map((n) => formatStoredNotification(n, { portal: "frontend" })),
     });
   }
 

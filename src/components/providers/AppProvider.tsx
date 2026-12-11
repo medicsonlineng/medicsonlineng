@@ -165,6 +165,28 @@ export function AppProvider({
     }
   }, [refreshAuth, initialState]);
 
+  useEffect(() => {
+    if (!user) return;
+    const syncNotifications = () => {
+      refreshAuth();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refreshAuth();
+    };
+    window.addEventListener("medics:notifications-updated", syncNotifications);
+    window.addEventListener("focus", syncNotifications);
+    document.addEventListener("visibilitychange", onVisibility);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") refreshAuth();
+    }, 30_000);
+    return () => {
+      window.removeEventListener("medics:notifications-updated", syncNotifications);
+      window.removeEventListener("focus", syncNotifications);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearInterval(timer);
+    };
+  }, [user, refreshAuth]);
+
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
       const next = prev === "dark" ? "light" : "dark";

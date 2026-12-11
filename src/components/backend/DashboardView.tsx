@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
 import { SortableTh, useClientTableSort } from "@/components/backend/SortableTh";
 import {
@@ -73,6 +74,7 @@ export function DashboardView({
   const [statusPeriod, setStatusPeriod] = useState<"year" | "month" | "week">("year");
   const [revenuePeriod, setRevenuePeriod] = useState<"year" | "month" | "week">("year");
   const [loading, setLoading] = useState(true);
+  const [verifyingVendorId, setVerifyingVendorId] = useState<number | null>(null);
 
   const revChartRef = useRef<HTMLDivElement>(null);
   const statusChartRef = useRef<HTMLDivElement>(null);
@@ -106,6 +108,29 @@ export function DashboardView({
     },
     [dateFrom, dateTo, statusPeriod, revenuePeriod, roleOverride]
   );
+
+  const handleVerifyVendor = async (vendorId: number) => {
+    setVerifyingVendorId(vendorId);
+    try {
+      const res = await fetch("/api/backend/crud/multivendors", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ _action: "verify_user", id: vendorId }),
+      });
+      const d = await res.json();
+      if (d.status) {
+        toast.success(d.message || "Partner verified and clinics activated.");
+        window.dispatchEvent(new Event("medics:notifications-updated"));
+        await load();
+      } else {
+        toast.error(d.message || "Failed to verify clinic admin.");
+      }
+    } catch {
+      toast.error("Verification failed.");
+    } finally {
+      setVerifyingVendorId(null);
+    }
+  };
 
   useEffect(() => {
     load(dateFrom, dateTo, statusPeriod, revenuePeriod);
@@ -381,6 +406,40 @@ export function DashboardView({
         </div>
       ) : (
         <>
+          {((isAdmin && ((k.pending_clinics || 0) > 0 || (k.pending_vendors || 0) > 0)) ||
+            (isVendor && (k.pending_clinics || 0) > 0)) && (
+            <div className="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4 border-0 shadow-sm">
+              <div className="d-flex align-items-center gap-2 small">
+                <i className="ph ph-clock-countdown fs-5 flex-shrink-0" />
+                {isAdmin ? (
+                  <span>
+                    <strong>Pending Review:</strong>{" "}
+                    {k.pending_vendors || 0} unverified partner{(k.pending_vendors || 0) === 1 ? "" : "s"} &bull;{" "}
+                    {k.pending_clinics || 0} pending clinic approval{(k.pending_clinics || 0) === 1 ? "" : "s"}.
+                  </span>
+                ) : (
+                  <span>
+                    You have <strong>{k.pending_clinics || 0}</strong> clinic{(k.pending_clinics || 0) === 1 ? "" : "s"} awaiting Super Admin approval before appearing publicly.
+                  </span>
+                )}
+              </div>
+              {isAdmin && (
+                <div className="d-flex gap-2">
+                  {(k.pending_vendors || 0) > 0 && (
+                    <Link href="/app/multivendors" className="btn btn-sm btn-warning fw-semibold">
+                      Review Partners
+                    </Link>
+                  )}
+                  {(k.pending_clinics || 0) > 0 && (
+                    <Link href="/app/clinics" className="btn btn-sm btn-outline-dark fw-semibold">
+                      Review Clinics
+                    </Link>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Row 1: KPI Cards (col-lg-8) + Distribution/Age Chart (col-lg-4) */}
           <div className="row g-4 mb-4">
             <div className={isDoctor || isReceptionist ? "col-12" : "col-lg-8"}>
@@ -735,13 +794,21 @@ export function DashboardView({
                               </small>
                             </div>
                           </div>
-                          <span
-                            className={`badge flex-shrink-0 p-2 ${
-                              v.verified ? "bg-success-subtle text-success" : "bg-warning-subtle text-warning"
-                            }`}
-                          >
-                            {v.verified ? "Verified" : "Unverified"}
-                          </span>
+                          {v.verified ? (
+                            <span className="badge flex-shrink-0 p-2 bg-success-subtle text-success">
+                              Verified
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={verifyingVendorId === Number(v.id)}
+                              onClick={() => handleVerifyVendor(Number(v.id))}
+                              className="btn btn-sm btn-warning fw-semibold flex-shrink-0 px-2 py-1"
+                              title="Verify clinic admin and activate pending clinics"
+                            >
+                              {verifyingVendorId === Number(v.id) ? "Verifying..." : "Verify"}
+                            </button>
+                          )}
                         </li>
                       ))}
                       {(data?.recent_vendors || []).length === 0 && (

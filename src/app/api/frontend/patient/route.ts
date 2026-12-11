@@ -5,6 +5,7 @@ import { getOrCreateWallet, initiateWalletTopupGateway } from "@/lib/payments";
 import { getApprovedPaymentGateways, resolveRequestOrigin } from "@/lib/settings";
 import { clearModelMedia, syncMediaFromUrl } from "@/lib/media";
 import { dispatchNotification } from "@/lib/notifications";
+import { formatStoredNotification } from "@/lib/notification-format";
 import {
   User,
   OtherPatient,
@@ -123,7 +124,7 @@ export async function GET(request: NextRequest) {
           status: e.status,
         })),
         wallet_history: recentWallet,
-        notifications: recentNotifs,
+        notifications: recentNotifs.map((n) => formatStoredNotification(n, { portal: "frontend" })),
       },
     });
   }
@@ -188,11 +189,12 @@ export async function GET(request: NextRequest) {
     const [list, unreadCount] = await Promise.all([
       Notification.find({ notifiable_id: user.id })
         .sort({ created_at: -1 })
-        .limit(50)
+        .limit(100)
         .lean<Array<Record<string, unknown>>>(),
       Notification.countDocuments({ notifiable_id: user.id, read_at: null }),
     ]);
-    return NextResponse.json({ status: true, data: list, unread_count: unreadCount });
+    const formatted = list.map((n) => formatStoredNotification(n, { portal: "frontend" }));
+    return NextResponse.json({ status: true, data: formatted, unread_count: unreadCount });
   }
 
   if (section === "incidences") {
@@ -383,8 +385,18 @@ export async function POST(request: NextRequest) {
   }
 
   if (action === "mark_notifications_read") {
-    await Notification.updateMany({ notifiable_id: user.id, read_at: null }, { $set: { read_at: new Date() } });
+    await Notification.updateMany({ notifiable_id: user.id, read_at: null }, { $set: { read_at: new Date(), updated_at: new Date() } });
     return NextResponse.json({ status: true, message: "All notifications marked as read." });
+  }
+
+  if (action === "delete_notification" && body.id) {
+    await Notification.deleteOne({ id: String(body.id), notifiable_id: user.id });
+    return NextResponse.json({ status: true, message: "Notification removed." });
+  }
+
+  if (action === "delete_all_notifications") {
+    await Notification.deleteMany({ notifiable_id: user.id });
+    return NextResponse.json({ status: true, message: "All notifications cleared." });
   }
 
   if (action === "wallet_topup") {

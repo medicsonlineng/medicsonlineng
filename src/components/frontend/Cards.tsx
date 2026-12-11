@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import { FallbackImg } from "@/components/common/FallbackImg";
 import type { EnrichedCategory, EnrichedClinic, EnrichedDoctor, EnrichedService } from "@/lib/frontend-data";
 import { formatCurrencyAmount, type PrimaryCurrencyInfo } from "@/lib/currency";
 
@@ -201,8 +202,9 @@ export function ClinicCard({ clinic, detailHref }: { clinic: EnrichedClinic; det
       <div className="position-relative">
         <Link href={href} className="d-block">
           <div className="clinics-img d-block w-100">
-            <img
+            <FallbackImg
               src={clinic.file_url}
+              fallback="/img/default.webp"
               alt={clinic.name}
               loading="lazy"
               decoding="async"

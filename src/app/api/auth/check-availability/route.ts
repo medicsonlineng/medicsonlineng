@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { Clinic, User } from "@/models";
+import { Clinic, City, Country, State, SystemServiceCategory, User } from "@/models";
+import { isMultiVendor } from "@/lib/settings";
 
 function escapeRx(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -15,11 +16,50 @@ export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
 
   if (sp.get("clinics") === "1") {
-    const clinics = await Clinic.find({ deleted_at: null, status: 1 })
-      .select("id name address")
-      .sort({ id: 1 })
-      .lean<Array<{ id: number; name: string; address?: string }>>();
-    return NextResponse.json({ status: true, clinics });
+    const [clinics, multiVendor] = await Promise.all([
+      Clinic.find({ deleted_at: null, status: 1 })
+        .select("id name address")
+        .sort({ id: 1 })
+        .lean<Array<{ id: number; name: string; address?: string }>>(),
+      isMultiVendor(),
+    ]);
+    return NextResponse.json({ status: true, clinics, multi_vendor: multiVendor });
+  }
+
+  if (sp.get("meta") === "1") {
+    const countryId = sp.get("country_id") ? Number(sp.get("country_id")) : 0;
+    const stateId = sp.get("state_id") ? Number(sp.get("state_id")) : 0;
+    const [multiVendor, specializations, countries, states, cities] = await Promise.all([
+      isMultiVendor(),
+      SystemServiceCategory.find({ deleted_at: null, status: 1 })
+        .select("id name")
+        .sort({ name: 1 })
+        .lean<Array<{ id: number; name: string }>>(),
+      Country.find({ deleted_at: null, status: 1 })
+        .select("id name")
+        .sort({ name: 1 })
+        .lean<Array<{ id: number; name: string }>>(),
+      countryId > 0
+        ? State.find({ country_id: countryId, deleted_at: null, status: 1 })
+            .select("id name country_id")
+            .sort({ name: 1 })
+            .lean<Array<{ id: number; name: string; country_id: number }>>()
+        : Promise.resolve([]),
+      stateId > 0
+        ? City.find({ state_id: stateId, deleted_at: null, status: 1 })
+            .select("id name state_id")
+            .sort({ name: 1 })
+            .lean<Array<{ id: number; name: string; state_id: number }>>()
+        : Promise.resolve([]),
+    ]);
+    return NextResponse.json({
+      status: true,
+      multi_vendor: multiVendor,
+      specializations,
+      countries,
+      states,
+      cities,
+    });
   }
 
   const email = String(sp.get("email") || "").trim().toLowerCase();

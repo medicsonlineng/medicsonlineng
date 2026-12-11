@@ -1,7 +1,29 @@
 "use client";
+import React from "react";
+import { toast } from "sonner";
+import { useApp } from "@/components/providers/AppProvider";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
 
 export default function ClinicsAdminPage() {
+  const { user } = useApp();
+  const isSuperAdmin = Boolean(user?.roles?.includes("admin") || user?.roles?.includes("demo_admin"));
+
+  const approveClinic = async (row: Record<string, unknown>, reload?: () => void) => {
+    const res = await fetch("/api/backend/crud/clinics", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ _action: "approve_clinic", id: row.id }),
+    });
+    const d = await res.json();
+    if (d.status) {
+      toast.success(d.message || "Clinic approved and activated.");
+      window.dispatchEvent(new Event("medics:notifications-updated"));
+      reload?.();
+    } else {
+      toast.error(d.message || "Failed to approve clinic.");
+    }
+  };
+
   return (
     <KiviCrudModule
       resource="clinics"
@@ -17,7 +39,40 @@ export default function ClinicsAdminPage() {
       ]}
       columns={[
         { key: "id", label: "ID" },
-        { key: "name", label: "Clinic Name", render: (r) => <strong>{String(r.name)}</strong> },
+        {
+          key: "name",
+          label: "Clinic Name",
+          render: (r) => {
+            const imgSrc =
+              typeof r.file_url === "string" && r.file_url.trim() && r.file_url.trim() !== "null"
+                ? r.file_url.trim()
+                : "/img/default.webp";
+            return (
+              <div className="d-flex align-items-center gap-2">
+                <img
+                  src={imgSrc}
+                  alt={String(r.name || "Clinic")}
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (!img.src.endsWith("/img/default.webp")) {
+                      img.src = "/img/default.webp";
+                    }
+                  }}
+                  className="rounded border flex-shrink-0"
+                  style={{ width: 38, height: 38, objectFit: "cover" }}
+                />
+                <div>
+                  <strong className="d-block">{String(r.name)}</strong>
+                  {Number(r.status) === 0 && (
+                    <span className="badge bg-warning-subtle text-warning small mt-1">
+                      Pending Approval
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          },
+        },
         { key: "specialization_name", label: "Specialty", type: "badge" },
         { key: "vendor_name", label: "Clinic Admin" },
         {
@@ -66,7 +121,31 @@ export default function ClinicsAdminPage() {
             );
           },
         },
-        { key: "status", label: "Status", type: "status" },
+        {
+          key: "status",
+          label: "Status",
+          render: (r, helpers) => {
+            const active = Number(r.status) === 1;
+            if (active) {
+              return <span className="badge bg-success-subtle text-success">Active</span>;
+            }
+            return (
+              <div className="d-flex align-items-center gap-2 flex-wrap">
+                <span className="badge bg-warning-subtle text-warning">Pending Approval</span>
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-success py-0 px-2 fw-semibold"
+                    onClick={() => approveClinic(r, helpers?.reload)}
+                    title="Approve & publish clinic on storefront"
+                  >
+                    Approve
+                  </button>
+                )}
+              </div>
+            );
+          },
+        },
       ]}
       fields={[
         { name: "name", label: "Clinic Name", required: true, col: "col-md-6" },

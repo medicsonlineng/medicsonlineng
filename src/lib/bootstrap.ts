@@ -53,7 +53,7 @@ export async function getInitialAppBootstrap(): Promise<InitialAppBootstrap> {
       await connectDB();
       const isAdmin = user.roles.includes("admin") || user.roles.includes("demo_admin");
       const [unread, wallet] = await Promise.all([
-        Notification.countDocuments(isAdmin ? { read_at: null } : { notifiable_id: user.id, read_at: null }),
+        Notification.countDocuments({ notifiable_id: user.id, read_at: null }),
         Wallet.findOne({ user_id: user.id, deleted_at: null }).lean<{ amount?: number }>(),
       ]);
       unreadNotifications = unread;

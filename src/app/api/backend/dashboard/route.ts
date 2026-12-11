@@ -580,6 +580,19 @@ export async function GET(request: NextRequest) {
     };
   }
 
+  const [pendingClinicsCount, pendingVendorsCount] = await Promise.all([
+    isPlatformAdminView || effectiveRole === "vendor"
+      ? Clinic.countDocuments({ ...clinicFilter, status: 0 })
+      : Promise.resolve(0),
+    isPlatformAdminView
+      ? User.countDocuments({
+          user_type: "vendor",
+          deleted_at: null,
+          $or: [{ email_verified_at: null }, { email_verified_at: { $exists: false } }],
+        })
+      : Promise.resolve(0),
+  ]);
+
   return NextResponse.json({
     status: true,
     role: effectiveRole,
@@ -592,6 +605,8 @@ export async function GET(request: NextRequest) {
       total_vendors: totalVendors,
       total_doctors: totalDoctors,
       total_clinics: totalClinics,
+      pending_clinics: pendingClinicsCount,
+      pending_vendors: pendingVendorsCount,
       total_services: totalServices,
       total_receptionists: totalReceptionists,
       total_pharma: totalPharma,

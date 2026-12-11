@@ -3,7 +3,7 @@ import { connectDB } from "@/lib/db";
 import { getMediaMap } from "@/lib/media";
 import { calculateInclusiveTax, getActiveInclusiveServiceTaxes } from "@/lib/pricing";
 import { sortClinicsByDistance, sortServicesByDistance } from "@/lib/location";
-import { getFrontendSettingsMap, getSettingsMap, getEnabledPaymentMethods, getPrimaryCurrency } from "@/lib/settings";
+import { getFrontendSettingsMap, getSettingsMap, getEnabledPaymentMethods, getPrimaryCurrency, isMultiVendor } from "@/lib/settings";
 import {
   ClinicsCategory,
   ClinicsService,
@@ -95,6 +95,8 @@ export interface EnrichedClinic {
   file_url: string;
   total_doctors: number;
   total_services: number;
+  total_appointments?: number;
+  satisfaction_percentage?: number;
   category_ids?: number[];
   sessions?: Array<Record<string, unknown>>;
   gallery?: string[];
@@ -432,6 +434,33 @@ export const getEnrichedClinics = cache(async (opts?: {
   const run = async (): Promise<EnrichedClinic[]> => {
   await connectDB();
   const filter: Record<string, unknown> = { status: 1, deleted_at: null };
+  const multiVendorEnabled = await isMultiVendor();
+  if (!multiVendorEnabled) {
+    const adminUsers = await User.find({
+      user_type: { $in: ["admin", "demo_admin"] },
+      deleted_at: null,
+    })
+      .select("id")
+      .lean<Array<{ id: number }>>();
+    const adminIds = adminUsers.map((u) => Number(u.id));
+    filter.vendor_id = { $in: adminIds };
+  } else {
+    const blockedVendors = await User.find({
+      user_type: "vendor",
+      $or: [
+        { deleted_at: { $ne: null } },
+        { status: { $ne: 1 } },
+        { email_verified_at: null },
+        { email_verified_at: { $exists: false } },
+      ],
+    })
+      .select("id")
+      .lean<Array<{ id: number }>>();
+    const blockedIds = blockedVendors.map((u) => Number(u.id));
+    if (blockedIds.length > 0) {
+      filter.vendor_id = { $nin: blockedIds };
+    }
+  }
   let allowedClinicIds: number[] | null = opts?.ids?.length ? [...opts.ids] : null;
   if (opts?.cityId) filter.city = opts.cityId;
   if (opts?.stateId) filter.state = opts.stateId;
@@ -585,7 +614,11 @@ export const getEnrichedClinics = cache(async (opts?: {
       latitude: String(c.latitude || ""),
       longitude: String(c.longitude || ""),
       vendor_id: Number(c.vendor_id || 1),
-      file_url: mediaMap.get(id) || (typeof c.file_url === "string" && c.file_url ? c.file_url : "/img/frontend/top-service.png"),
+      file_url:
+        mediaMap.get(id) ||
+        (typeof c.file_url === "string" && c.file_url.trim() && c.file_url.trim() !== "null"
+          ? c.file_url.trim()
+          : "/img/default.webp"),
       total_doctors: docCountMap.get(id) || 0,
       total_services: svcCountMap.get(id) || 0,
       category_ids: Array.from(clinicCategoriesMap.get(id) || []),
@@ -596,6 +629,57 @@ export const getEnrichedClinics = cache(async (opts?: {
     }
     return item;
   });
+
+  if (opts?.includeDetails && ids.length > 0) {
+    const [apptAgg, clinicDocMaps] = await Promise.all([
+      Appointment.aggregate([
+        { $match: { clinic_id: { $in: ids }, status: "checkout", deleted_at: null } },
+        { $group: { _id: "$clinic_id", count: { $sum: 1 } } },
+      ]),
+      DoctorClinicMapping.find({ clinic_id: { $in: ids } })
+        .select("clinic_id doctor_id")
+        .lean<Array<{ clinic_id: number; doctor_id: number }>>(),
+    ]);
+    const apptCountByClinic = new Map<number, number>(
+      apptAgg.map((row) => [Number(row._id), Number(row.count || 0)])
+    );
+    const allClinicDoctorIds = Array.from(
+      new Set(clinicDocMaps.map((m) => Number(m.doctor_id)).filter(Boolean))
+    );
+    const clinicRatings = allClinicDoctorIds.length
+      ? await DoctorRating.find({ doctor_id: { $in: allClinicDoctorIds } })
+          .select("doctor_id rating")
+          .lean<Array<{ doctor_id: number; rating: number }>>()
+      : [];
+    const ratingsByDoctor = new Map<number, number[]>();
+    for (const r of clinicRatings) {
+      const did = Number(r.doctor_id);
+      const list = ratingsByDoctor.get(did) || [];
+      list.push(Number(r.rating || 0));
+      ratingsByDoctor.set(did, list);
+    }
+    const doctorsByClinic = new Map<number, number[]>();
+    for (const m of clinicDocMaps) {
+      const cid = Number(m.clinic_id);
+      const list = doctorsByClinic.get(cid) || [];
+      list.push(Number(m.doctor_id));
+      doctorsByClinic.set(cid, list);
+    }
+    for (const clinicItem of results) {
+      clinicItem.total_appointments = apptCountByClinic.get(clinicItem.id) || 0;
+      const docIds = doctorsByClinic.get(clinicItem.id) || [];
+      let sum = 0;
+      let cnt = 0;
+      for (const did of docIds) {
+        const vals = ratingsByDoctor.get(did) || [];
+        for (const v of vals) {
+          sum += v;
+          cnt += 1;
+        }
+      }
+      clinicItem.satisfaction_percentage = cnt > 0 ? Math.round((sum / cnt / 5) * 100) : 0;
+    }
+  }
 
   if (opts?.lat !== undefined && opts?.lng !== undefined && Number.isFinite(opts.lat) && Number.isFinite(opts.lng)) {
     const sorted = sortClinicsByDistance(results, opts.lat, opts.lng, opts.radiusKm);

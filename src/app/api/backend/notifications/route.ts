@@ -1,75 +1,74 @@
 import { NextRequest, NextResponse } from "next/server";
-import { connectDB } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
+import { connectDB } from "@/lib/db";
 import { Notification, User } from "@/models";
+import { formatStoredNotification } from "@/lib/notification-format";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const session = await getSessionUser();
   if (!session) return NextResponse.json({ status: false, message: "Unauthorized" }, { status: 401 });
 
   await connectDB();
-  const isAdmin = session.roles.includes("admin") || session.roles.includes("demo_admin");
-  const filter = isAdmin ? {} : { notifiable_id: session.id };
-  const list = await Notification.find(filter)
-    .sort({ created_at: -1 })
-    .limit(100)
-    .lean<Array<Record<string, unknown>>>();
+  const limitParam = Number(request.nextUrl.searchParams.get("limit") || 100);
+  const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 200) : 100;
 
-  const parsedItems = list.map((n) => {
-    let parsed: Record<string, unknown> = {};
-    try {
-      parsed = typeof n.data === "string" ? JSON.parse(n.data) : ((n.data as Record<string, unknown>) || {});
-    } catch {
-      parsed = {};
-    }
-    const inner = (parsed.data as Record<string, unknown>) || {};
-    const uid = Number(inner.user_id || inner.vendor_id || n.notifiable_id || 0);
-    return { raw: n, parsed, inner, uid };
-  });
+  // Strictly scope notifications to the authenticated user (PHP parity: auth()->user()->notifications)
+  const filter = { notifiable_id: session.id };
+  const [list, unreadTotal] = await Promise.all([
+    Notification.find(filter)
+      .sort({ created_at: -1 })
+      .limit(limit)
+      .lean<Array<Record<string, unknown>>>(),
+    Notification.countDocuments({ notifiable_id: session.id, read_at: null }),
+  ]);
 
-  const userIds = Array.from(new Set(parsedItems.map((p) => p.uid).filter(Boolean)));
+  const userIds = Array.from(
+    new Set(
+      list
+        .map((n) => {
+          try {
+            const p = typeof n.data === "string" ? JSON.parse(n.data) : (n.data as Record<string, unknown>);
+            const inner = (p?.data as Record<string, unknown>) || p || {};
+            return Number(inner.user_id || inner.vendor_id || n.notifiable_id || 0);
+          } catch {
+            return Number(n.notifiable_id || 0);
+          }
+        })
+        .filter((n) => Number.isFinite(n) && n > 0)
+    )
+  );
+
   const users = userIds.length
     ? await User.find({ id: { $in: userIds } })
-        .select("id first_name last_name email profile_image")
+        .select("id first_name last_name email avatar file_url")
         .lean<Array<Record<string, unknown>>>()
     : [];
-  const uMap = new Map(users.map((u) => [Number(u.id), u]));
+  const userMap = new Map(users.map((u) => [Number(u.id), u]));
 
-  const formatted = parsedItems.map(({ raw: n, parsed, inner, uid }) => {
-    const u = uMap.get(uid);
-    const notifType = String(inner.notification_type || "notification");
-    const targetId = inner.id ?? inner.request_id ?? inner.prescription_id ?? null;
-    const rawHref =
-      String(inner.notification_group || "") === "appointment" && targetId
-        ? `/app/appointments/clinicAppointmentDetail/${targetId}`
-        : String(inner.notification_group || "") === "requestservice"
-        ? "/app/requestservices"
-        : String(inner.notification_group || "") === "incidence" || notifType.includes("incidence")
-        ? "/app/incidence"
-        : "/app/notifications";
-
+  const formatted = list.map((n) => {
+    let uid = Number(n.notifiable_id || 0);
+    try {
+      const p = typeof n.data === "string" ? JSON.parse(n.data) : (n.data as Record<string, unknown>);
+      const inner = (p?.data as Record<string, unknown>) || p || {};
+      uid = Number(inner.user_id || inner.vendor_id || n.notifiable_id || 0);
+    } catch {
+      uid = Number(n.notifiable_id || 0);
+    }
+    const actor = userMap.get(uid) || null;
+    const item = formatStoredNotification(n, { portal: "backend", actorUser: actor });
     return {
-      id: String(n.id),
-      notifiable_id: Number(n.notifiable_id || 0),
-      subject: String(parsed.subject || notifType.replace(/_/g, " ") || "Notification"),
-      type_label: notifType.replace(/_/g, " "),
-      message: String(inner.notification_msg || inner.messages || parsed.subject || ""),
-      group: String(inner.notification_group || "system"),
-      target_id: targetId ? String(targetId) : null,
-      href: rawHref,
-      user_name: String(
-        inner.user_name || (u ? `${u.first_name || ""} ${u.last_name || ""}`.trim() : "") || "System"
-      ),
-      user_email: String(u?.email || ""),
-      user_avatar: String(u?.profile_image || "/img/avatar/avatar.webp"),
-      read_at: n.read_at || null,
-      created_at: n.created_at,
+      ...item,
+      // Keep backward-compatible field aliases used by Notifications page
+      group: item.notification_group,
+      user_email: actor?.email ? String(actor.email) : "",
     };
   });
 
-  const unreadCount = formatted.filter((x) => !x.read_at).length;
-
-  return NextResponse.json({ status: true, data: formatted, unread_count: unreadCount });
+  return NextResponse.json({
+    status: true,
+    data: formatted,
+    unread_count: unreadTotal,
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -79,21 +78,26 @@ export async function POST(request: NextRequest) {
   await connectDB();
   const body = await request.json();
   const action = String(body.action || "");
-  const isAdmin = session.roles.includes("admin") || session.roles.includes("demo_admin");
-  const scope = isAdmin ? {} : { notifiable_id: session.id };
+  const scope = { notifiable_id: session.id };
 
   if (action === "mark_read" && body.id) {
-    await Notification.updateOne({ id: String(body.id) }, { $set: { read_at: new Date() } });
+    await Notification.updateOne(
+      { id: String(body.id), ...scope },
+      { $set: { read_at: new Date(), updated_at: new Date() } }
+    );
     return NextResponse.json({ status: true, message: "Marked as read." });
   }
 
   if (action === "mark_all_read") {
-    await Notification.updateMany({ ...scope, read_at: null }, { $set: { read_at: new Date() } });
+    await Notification.updateMany(
+      { ...scope, read_at: null },
+      { $set: { read_at: new Date(), updated_at: new Date() } }
+    );
     return NextResponse.json({ status: true, message: "All notifications marked as read." });
   }
 
   if (action === "delete" && body.id) {
-    await Notification.deleteOne({ id: String(body.id) });
+    await Notification.deleteOne({ id: String(body.id), ...scope });
     return NextResponse.json({ status: true, message: "Notification removed." });
   }
 

@@ -11,7 +11,7 @@ import {
   PENDING_2FA_COOKIE,
 } from "@/lib/auth";
 import { sendMail } from "@/lib/mail";
-import { BRAND_NAME, getSettingsMap } from "@/lib/settings";
+import { BRAND_NAME, isMultiVendor } from "@/lib/settings";
 
 export async function POST(request: NextRequest) {
   try {
@@ -89,8 +89,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (portal === "admin") {
-      const settings = await getSettingsMap();
-      const multiVendorEnabled = String(settings.view_clinic_admin ?? settings.multi_vendor ?? "1") !== "0";
+      const multiVendorEnabled = await isMultiVendor();
       const isSuperAdmin = hydrated.roles.includes("admin") || hydrated.roles.includes("demo_admin");
 
       if (!multiVendorEnabled && hydrated.roles.includes("vendor") && !isSuperAdmin) {

@@ -159,7 +159,18 @@ function AdminLoginForm() {
                   </div>
                 )}
 
-                <div className="text-center mt-4 pt-2 border-top">
+                <div className="text-center mt-4 pt-3 border-top d-flex flex-column gap-2">
+                  <div className="small text-muted">
+                    {flags.multiVendor
+                      ? "Want to register your clinic or join as medical staff?"
+                      : "Joining our clinic as a doctor?"}{" "}
+                    <Link
+                      href={flags.multiVendor ? "/register?role=vendor" : "/register?role=doctor"}
+                      className="text-primary fw-semibold text-decoration-none"
+                    >
+                      Register Here
+                    </Link>
+                  </div>
                   <Link href="/login" className="small text-secondary fw-semibold text-decoration-none">
                     <i className="ph ph-arrow-left me-1" /> Patient Login Portal
                   </Link>

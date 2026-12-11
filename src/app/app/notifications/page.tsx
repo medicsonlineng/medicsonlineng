@@ -18,6 +18,9 @@ interface NotifRow extends Record<string, unknown> {
   user_name: string;
   user_email: string;
   user_avatar: string;
+  date_label?: string;
+  time_label?: string;
+  relative_time?: string;
   read_at: string | null;
   created_at: string;
 }
@@ -55,6 +58,7 @@ export default function BackendNotificationsPage() {
       toast.success(d.message);
       await loadData();
       await refreshAuth();
+      window.dispatchEvent(new Event("medics:notifications-updated"));
     }
   };
 
@@ -185,9 +189,18 @@ export default function BackendNotificationsPage() {
                           </div>
                         </td>
                         <td className="text-nowrap small">
-                          <span className={isUnread ? "fw-bold" : ""}>
-                            {n.created_at ? new Date(n.created_at).toLocaleString() : "-"}
-                          </span>
+                          <div className={isUnread ? "fw-bold" : ""}>
+                            {n.date_label && n.time_label
+                              ? `${n.date_label} ${n.time_label}`
+                              : n.created_at
+                              ? new Date(n.created_at).toLocaleString()
+                              : "-"}
+                          </div>
+                          {n.relative_time && (
+                            <div className="text-muted" style={{ fontSize: 11 }}>
+                              {n.relative_time}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <div className="d-flex gap-1">
