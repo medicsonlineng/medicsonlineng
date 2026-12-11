@@ -53,7 +53,16 @@ export default function QuickBookingWidgetPage() {
       window.history.replaceState({}, "", "/quick-booking");
     }
 
-    fetch("/api/quick-booking?step=services")
+    const preClinicId = Number(sp.get("clinic_id") || 0);
+    const preServiceId = Number(sp.get("service_id") || 0);
+    if (preClinicId > 0) setClinicId(preClinicId);
+    if (preServiceId > 0) setServiceId(preServiceId);
+
+    const svcUrl =
+      preClinicId > 0
+        ? `/api/quick-booking?step=services&clinic_id=${preClinicId}`
+        : "/api/quick-booking?step=services";
+    fetch(svcUrl)
       .then((r) => r.json())
       .then((d) => {
         setServices(d.data || []);

@@ -65,10 +65,12 @@ export function ServiceCard({
   service,
   currency,
   hideClinicInfo = false,
+  bookClinicId,
 }: {
   service: EnrichedService;
   currency: PrimaryCurrencyInfo;
   hideClinicInfo?: boolean;
+  bookClinicId?: number;
 }) {
   const fmt = (n: number) => formatCurrencyAmount(n, currency);
   const baseWithInc = service.charges + service.inclusive_tax_price;
@@ -188,7 +190,10 @@ export function ServiceCard({
         <h6 className="m-0">{service.duration_min} Min</h6>
       </div>
 
-      <Link href={`/booking/${service.id}`} className="btn btn-primary-subtle w-100 mt-auto">
+      <Link
+        href={bookClinicId ? `/booking/${service.id}?clinic_id=${bookClinicId}` : `/booking/${service.id}`}
+        className="btn btn-primary-subtle w-100 mt-auto"
+      >
         Book Now
       </Link>
     </div>

@@ -11,10 +11,15 @@ import { ClinicDetailsMapSection } from "@/components/frontend/ClinicDetailsMapS
 
 export const dynamic = "force-dynamic";
 
-function formatSessionTime(t?: unknown): string {
+function formatSessionTime12h(t?: unknown): string {
   const s = String(t || "").trim();
   if (!s) return "";
-  return s.length >= 5 ? s.slice(0, 5) : s;
+  const [hStr = "0", mStr = "00"] = s.split(":");
+  const hNum = Number(hStr);
+  if (!Number.isFinite(hNum)) return s.slice(0, 5);
+  const period = hNum >= 12 ? "PM" : "AM";
+  const h12 = hNum % 12 === 0 ? 12 : hNum % 12;
+  return `${String(h12).padStart(2, "0")}:${mStr.slice(0, 2).padStart(2, "0")} ${period}`;
 }
 
 function parseSessionBreaks(raw: unknown): Array<{ start: string; end: string }> {
@@ -32,8 +37,8 @@ function parseSessionBreaks(raw: unknown): Array<{ start: string; end: string }>
   return list
     .map((item) => {
       const rec = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
-      const start = formatSessionTime(rec.start_break || rec.start_time || rec.start);
-      const end = formatSessionTime(rec.end_break || rec.end_time || rec.end);
+      const start = formatSessionTime12h(rec.start_break || rec.start_time || rec.start);
+      const end = formatSessionTime12h(rec.end_break || rec.end_time || rec.end);
       return start && end ? { start, end } : null;
     })
     .filter((b): b is { start: string; end: string } => Boolean(b));
@@ -61,9 +66,14 @@ export default async function ClinicDetailsPage({
   const clinic = clinics[0];
   if (!clinic) notFound();
 
-  const locationLine = [clinic.city_name, clinic.state_name, clinic.country_name]
-    .filter((v) => typeof v === "string" && v.trim())
-    .join(", ");
+  const specialtyLabel =
+    clinic.system_service_category && !/^\d+$/.test(clinic.system_service_category.trim())
+      ? clinic.system_service_category
+      : "";
+
+  const bookAppointmentHref = services[0]
+    ? `/booking/${services[0].id}?clinic_id=${clinic.id}`
+    : `/quick-booking?clinic_id=${clinic.id}`;
 
   return (
     <div>
@@ -75,101 +85,75 @@ export default async function ClinicDetailsPage({
           { label: clinic.name },
         ]}
       />
-      <section className="section-spacing">
+      <div className="list-page section-spacing px-0">
         <div className="container">
-          <div className="row gy-4 align-items-start">
-            {/* Left Sticky Clinic Profile + Clinic Sessions (matches PHP clinic_detail.blade.php col-lg-3) */}
-            <div className="col-lg-4 col-xl-3">
-              <div style={{ position: "sticky", top: 96 }}>
-                <div className="clinic-details-box section-bg rounded overflow-hidden mb-4">
-                  <div className="position-relative">
-                    <FallbackImg
-                      src={clinic.file_url}
-                      fallback="/img/default.webp"
-                      alt={clinic.name}
-                      className="w-100 object-cover"
-                      style={{ height: 220, objectFit: "cover" }}
-                    />
-                    {clinic.system_service_category && (
-                      <span className="badge bg-primary position-absolute top-0 start-0 m-3">
-                        {clinic.system_service_category}
-                      </span>
-                    )}
-                  </div>
-                  <div className="clinic-details-content">
-                    {clinic.pincode && (
-                      <div className="small text-primary fw-semibold mb-1">
-                        PIN: {clinic.pincode}
-                      </div>
-                    )}
-                    <h4 className="fw-bold mb-2">{clinic.name}</h4>
-                    <p className="small text-body mb-3 d-flex align-items-start gap-2">
-                      <i className="ph ph-map-pin text-primary mt-1 flex-shrink-0" />
-                      <span>
-                        {[clinic.address, locationLine].filter(Boolean).join(", ") || "Nigeria"}
-                      </span>
-                    </p>
-                    <div className="d-flex flex-column gap-2 small mb-4">
-                      {clinic.email && (
-                        <div className="d-flex align-items-center gap-2">
-                          <i className="ph ph-envelope text-primary flex-shrink-0" />
-                          <a href={`mailto:${clinic.email}`} className="text-decoration-none text-break">
-                            {clinic.email}
-                          </a>
-                        </div>
-                      )}
-                      {clinic.contact_number && (
-                        <div className="d-flex align-items-center gap-2">
-                          <i className="ph ph-phone text-primary flex-shrink-0" />
-                          <a href={`tel:${clinic.contact_number}`} className="text-decoration-none">
-                            {clinic.contact_number}
-                          </a>
-                        </div>
-                      )}
-                    </div>
+          <div className="row">
+            {/* Left Sidebar (matches PHP clinic_detail.blade.php col-lg-3 sticky on desktop, stacks cleanly on mobile) */}
+            <div className="col-lg-3 kivi-clinic-sticky">
+              <div className="clinic-details-box rounded section-bg overflow-hidden">
+                <FallbackImg
+                  src={clinic.file_url}
+                  fallback="/img/default.webp"
+                  alt={clinic.name}
+                  className="w-100 doctor-details-img rounded-top"
+                  style={{ objectFit: "cover" }}
+                />
+                <div className="clinic-details-content">
+                  {specialtyLabel && (
+                    <span className="fw-bold text-uppercase bg-primary-subtle text-primary badge rounded-pill">
+                      {specialtyLabel}
+                    </span>
+                  )}
+                  <h5 className="mb-0 mt-2 pt-1 line-count-2">{clinic.name}</h5>
+                  <div className="mt-3">
                     <Link
-                      href={`/book?clinic_id=${clinic.id}`}
-                      className="btn btn-secondary w-100 fw-semibold"
+                      href={bookAppointmentHref}
+                      className="btn btn-secondary w-100 fw-semibold d-inline-flex align-items-center justify-content-center gap-2"
                     >
-                      Book Appointment
+                      <i className="ph ph-calendar-plus" />
+                      <span>Book Appointment</span>
                     </Link>
                   </div>
                 </div>
+              </div>
 
-                <div className="clinic-details-box section-bg rounded p-4">
-                  <h5 className="fw-bold mb-3 d-flex align-items-center gap-2">
-                    <i className="ph ph-clock text-primary" />
-                    <span>Clinic Session</span>
-                  </h5>
+              <div className="mt-4 mt-lg-5 pt-2">
+                <h6 className="pb-1">Clinic Session</h6>
+                <div className="p-3 section-bg rounded">
                   {(clinic.sessions || []).length === 0 ? (
                     <div className="small text-body">Clinic schedule not specified.</div>
                   ) : (
                     <div>
                       {(clinic.sessions || []).map((s, idx) => {
-                        const isClosed = Number(s.is_holiday) === 1;
+                        const isHoliday = Number(s.is_holiday) === 1;
                         const breaks = parseSessionBreaks(s.breaks);
                         return (
                           <div key={`${clinic.id}-sess-${idx}`} className="clinic-sessions-box">
                             <div className="d-flex justify-content-between align-items-center gap-2">
-                              <span className="clinic-sessions-day text-capitalize text-heading">
-                                {String(s.day || "")}
-                              </span>
+                              <p className="m-0 clinic-sessions-day text-capitalize">
+                                {String(s.day || "")}:
+                              </p>
                               <span
                                 className={
-                                  isClosed
-                                    ? "clinic-sessions-time text-danger fw-semibold"
+                                  isHoliday
+                                    ? "clinic-sessions-time fw-medium text-heading"
                                     : "clinic-sessions-time fw-semibold"
                                 }
                               >
-                                {isClosed
-                                  ? "Closed"
-                                  : `${formatSessionTime(s.start_time)} - ${formatSessionTime(s.end_time)}`}
+                                {isHoliday
+                                  ? "Unavailable"
+                                  : `${formatSessionTime12h(s.start_time)} - ${formatSessionTime12h(s.end_time)}`}
                               </span>
                             </div>
-                            {!isClosed &&
+                            {!isHoliday &&
                               breaks.map((b, bIdx) => (
-                                <div key={bIdx} className="clinic-sessions-time break mt-1">
-                                  Break: {b.start} - {b.end}
+                                <div key={bIdx} className="clinic-sessions-box mt-2">
+                                  <div className="d-flex justify-content-between align-items-center gap-2">
+                                    <p className="m-0 clinic-sessions-day">Break:</p>
+                                    <span className="clinic-sessions-time break fw-medium">
+                                      {b.start} - {b.end}
+                                    </span>
+                                  </div>
                                 </div>
                               ))}
                           </div>
@@ -181,8 +165,8 @@ export default async function ClinicDetailsPage({
               </div>
             </div>
 
-            {/* Right 3-Tab Clinic Detail Panel (About Clinic / Services / Doctors) */}
-            <div className="col-lg-8 col-xl-9">
+            {/* Right Tabbed Detail Area (matches PHP col-lg-9 mt-lg-0 mt-5) */}
+            <div className="col-lg-9 mt-lg-0 mt-5">
               <ClinicDetailsTabsClient
                 clinic={clinic}
                 services={services}
@@ -192,8 +176,8 @@ export default async function ClinicDetailsPage({
             </div>
           </div>
 
-          {/* Interactive Clinic Location & Directions Map */}
-          <div className="mt-4">
+          {/* Clinic Location & Directions Map */}
+          <div className="mt-5">
             <ClinicDetailsMapSection
               clinic={clinic}
               initialUserLat={userGeo?.lat}
@@ -202,7 +186,7 @@ export default async function ClinicDetailsPage({
             />
           </div>
         </div>
-      </section>
+      </div>
     </div>
   );
 }

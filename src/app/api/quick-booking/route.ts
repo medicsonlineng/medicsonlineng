@@ -39,10 +39,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ status: true, data: methods });
   }
   if (step === "services") {
-    const [services, sessionUser] = await Promise.all([
+    const [scopedServices, sessionUser] = await Promise.all([
       getEnrichedServices({ clinicId, categoryId, limit: 100 }),
       getSessionUser(),
     ]);
+    const services =
+      clinicId && scopedServices.length === 0
+        ? await getEnrichedServices({ categoryId, limit: 100 })
+        : scopedServices;
     const paymentMethods = await getApprovedPaymentGateways({
       includeCash: true,
       includeWallet: Boolean(sessionUser),

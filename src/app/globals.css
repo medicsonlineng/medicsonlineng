@@ -1760,3 +1760,57 @@ button.nav-link.active.bg-primary {
 [data-bs-theme="dark"] .footer.glass-footer {
   background: rgba(24, 24, 29, 0.78) !important;
 }
+
+/* Clinic Details Page — Exact PHP Desktop & Mobile Responsive + Light/Dark Contrast Parity */
+@media (min-width: 992px) {
+  .kivi-clinic-sticky {
+    position: sticky;
+    top: 96px;
+    align-self: flex-start;
+  }
+}
+@media (max-width: 991.98px) {
+  .kivi-clinic-sticky {
+    position: static;
+  }
+  .clinic-details-box .doctor-details-img {
+    max-height: 290px;
+  }
+}
+.clinic-tab-content {
+  flex-wrap: wrap;
+}
+.clinic-tab-content .nav-link {
+  border-radius: 50rem !important;
+  border: 1px solid var(--kivi-border, var(--bs-border-color));
+  color: var(--kivi-text-primary, var(--bs-heading-color));
+  background-color: var(--kivi-surface, var(--bs-gray-900));
+  font-weight: 600;
+}
+.clinic-tab-content .nav-link.active {
+  background-color: var(--bs-primary) !important;
+  border-color: var(--bs-primary) !important;
+  color: #ffffff !important;
+}
+[data-bs-theme="dark"] .clinic-tab-content .nav-link:not(.active) {
+  background-color: var(--kivi-surface, #1e1e24);
+  color: #e2e8f0;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+@media (max-width: 575.98px) {
+  .clinic-tab-content {
+    gap: 0.5rem !important;
+  }
+  .clinic-tab-content .nav-link {
+    padding: 0.55rem 0.9rem !important;
+    font-size: 0.8125rem !important;
+  }
+  .about-clinic .information-list {
+    max-width: 100%;
+    border-radius: 1rem !important;
+  }
+  .about-clinic .information-item {
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+}
