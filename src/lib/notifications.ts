@@ -2,10 +2,11 @@ import { v4 as uuidv4 } from "uuid";
 import { connectDB } from "@/lib/db";
 import { sendMail } from "@/lib/mail";
 import { triggerRealtimeNotification } from "@/lib/pusher";
-import { getSettingsMap, BRAND_NAME } from "@/lib/settings";
+import { getSettingsMap, BRAND_NAME, resolveEmailBaseUrl } from "@/lib/settings";
 import {
   formatNotificationTypeLabel,
   resolveNotificationGroup,
+  resolveNotificationHref,
   sanitizeNotificationText,
 } from "@/lib/notification-format";
 import {
@@ -235,7 +236,7 @@ async function hydrateNotificationVariables(
     company_contact_info: `${settings.helpline_number || "+234 703 858 7375"} ${
       settings.inquriy_email || settings.email || "support@medicsonline.ng"
     }`.trim(),
-    site_url: process.env.NEXT_PUBLIC_APP_URL || "https://medicsonline.ng",
+    site_url: resolveEmailBaseUrl(undefined, settings),
     ...rawVars,
   };
 
@@ -431,9 +432,29 @@ export async function dispatchNotification(opts: {
       const rawType = String(u.user_type || "user").toLowerCase();
       const userType = rawType === "demo_admin" ? "admin" : rawType;
       const recipientFullName = `${String(u.first_name || "")} ${String(u.last_name || "")}`.trim();
+      const siteUrl = String(vars.site_url || resolveEmailBaseUrl(undefined, settings)).replace(/\/+$/, "");
+      const targetIdRaw =
+        vars.appointment_id ??
+        vars.id ??
+        vars.request_id ??
+        vars.clinic_id ??
+        vars.prescription_id ??
+        vars.incidence_id ??
+        vars.medicine_id ??
+        null;
+      const targetId =
+        targetIdRaw !== null && targetIdRaw !== undefined && String(targetIdRaw).trim() !== ""
+          ? String(targetIdRaw)
+          : null;
+      const portalKind: "frontend" | "backend" = userType === "user" ? "frontend" : "backend";
+      const relHref = resolveNotificationHref({ group, type: opts.type, targetId, portal: portalKind });
+      const actionUrl = `${siteUrl}${relHref}`;
 
       const recipientVars: Record<string, unknown> = {
         ...vars,
+        link: vars.link ? String(vars.link) : actionUrl,
+        action_url: actionUrl,
+        portal_url: actionUrl,
         logged_in_user_fullname: recipientFullName || BRAND_NAME,
         logged_in_user_role: rawType,
         ...(userType === "admin" && !vars.admin_name ? { admin_name: recipientFullName || "Admin" } : {}),
@@ -477,7 +498,11 @@ export async function dispatchNotification(opts: {
         interpolateTemplate(rawDetail, recipientVars),
         recipientVars
       );
-      const mailHtml = interpolateTemplate(rawMailHtml, recipientVars);
+      let mailHtml = interpolateTemplate(rawMailHtml, recipientVars);
+      if (!/<a\b[^>]*href\s*=/i.test(mailHtml)) {
+        mailHtml += `<p style="margin:16px 0;"><a href="${actionUrl}" style="display:inline-block;padding:10px 20px;background:#5670CC;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;">View in ${BRAND_NAME}</a></p>
+<p style="font-size:13px;color:#555;">Portal link: <a href="${actionUrl}" style="color:#5670CC;">${actionUrl}</a></p>`;
+      }
 
       // 1. Store role-scoped in-app notification (Laravel notifications schema)
       const notifId = uuidv4();
@@ -517,9 +542,10 @@ export async function dispatchNotification(opts: {
       if (shouldSendMail) {
         await sendMail({
           to: String(u.email),
+          baseUrl: siteUrl,
           subject,
           html: mailHtml,
-          text: plainMsg,
+          text: `${plainMsg}\n\nOpen: ${actionUrl}`,
         }).catch(() => undefined);
       }
 

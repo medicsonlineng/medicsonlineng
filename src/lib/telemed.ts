@@ -979,7 +979,8 @@ export async function provisionTelemedLinkDetailed(
           subject: `${BRAND_NAME} — ${providerLabel} Consultation Link (#${opts.appointmentId})`,
           html: `<p>Hello <strong>${isDoc ? `Dr. ${vars.doctor_name}` : vars.patient_name}</strong>,</p>
             <p>${isDoc ? "A patient video consultation" : "Your video consultation"} link for <strong>${opts.serviceName}</strong> (${vars.appointment_date} ${vars.appointment_time} ${tz}) is ready:</p>
-            <p><a href="${url}" style="display:inline-block;padding:10px 18px;background:#5670CC;color:#fff;text-decoration:none;border-radius:6px;">${isDoc ? `Start ${providerLabel}` : `Join ${providerLabel}`}</a></p>
+            <p style="margin:18px 0;"><a href="${url}" style="display:inline-block;padding:10px 18px;background:#5670CC;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;">${isDoc ? `Start ${providerLabel}` : `Join ${providerLabel}`}</a></p>
+            <p style="font-size:13px;color:#555;">Direct meeting link: <a href="${url}" style="color:#5670CC;word-break:break-all;">${url}</a></p>
             <p><strong>${summary}</strong></p>
             <p>${agenda}</p>`,
         }).catch(() => undefined);

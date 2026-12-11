@@ -490,6 +490,71 @@ export function resolveGoogleOAuthOrigin(
   return origin;
 }
 
+function isLocalhostUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "0.0.0.0";
+  } catch {
+    return /localhost|127\.0\.0\.1/i.test(url);
+  }
+}
+
+/**
+ * Resolve the canonical clickable web origin for outbound emails.
+ * Prefers a verified non-localhost request origin, then non-local env/DB URL,
+ * and falls back to `https://medicsonline.ng` when running without a live domain request.
+ */
+export function resolveEmailBaseUrl(
+  request?: { headers?: Headers; nextUrl?: { origin?: string } },
+  settings?: Record<string, string>
+): string {
+  const candidates: string[] = [];
+
+  if (request) {
+    const reqOrigin = resolveRequestOrigin(request);
+    if (reqOrigin) {
+      try {
+        const parsed = new URL(reqOrigin);
+        const host = parsed.hostname.toLowerCase();
+        if (host === "medicsonline.ng" || host === "www.medicsonline.ng" || host.endsWith(".vercel.app")) {
+          candidates.push("https://medicsonline.ng");
+        } else {
+          candidates.push(reqOrigin.replace(/\/+$/, ""));
+        }
+      } catch {
+        candidates.push(reqOrigin.replace(/\/+$/, ""));
+      }
+    }
+  }
+
+  const envAppUrl = String(process.env.NEXT_PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
+  if (envAppUrl && /^https?:\/\//i.test(envAppUrl) && !isLocalhostUrl(envAppUrl)) {
+    candidates.push(envAppUrl);
+  }
+
+  const dbSiteUrl = String(settings?.site_url || settings?.app_url || settings?.website_url || "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (dbSiteUrl && /^https?:\/\//i.test(dbSiteUrl) && !isLocalhostUrl(dbSiteUrl)) {
+    candidates.push(dbSiteUrl);
+  }
+
+  const vercelProd = String(process.env.VERCEL_PROJECT_PRODUCTION_URL || "").trim();
+  if (vercelProd) {
+    candidates.push(`https://${vercelProd.replace(/^https?:\/\//i, "").replace(/\/+$/, "")}`);
+  }
+
+  const nonLocal = candidates.find((u) => /^https?:\/\//i.test(u) && !isLocalhostUrl(u));
+  if (nonLocal) return nonLocal;
+
+  // Allow localhost origin ONLY when an HTTP request actually came from localhost
+  if (candidates[0] && /^https?:\/\//i.test(candidates[0])) {
+    return candidates[0];
+  }
+
+  return "https://medicsonline.ng";
+}
+
 function getOAuthStateSecret(): string {
   return (
     process.env.JWT_ADMIN_SECRET ||

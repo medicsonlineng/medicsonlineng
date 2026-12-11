@@ -14,7 +14,7 @@ import {
 import { generatePrescriptionPdfBuffer } from "@/lib/pdf";
 import { sendMail } from "@/lib/mail";
 import { dispatchNotification, logActivity } from "@/lib/notifications";
-import { getPrimaryCurrency, isPluginActive, BRAND_NAME } from "@/lib/settings";
+import { getPrimaryCurrency, isPluginActive, BRAND_NAME, resolveEmailBaseUrl } from "@/lib/settings";
 import {
   PatientEncounter,
   EncounterMedicalHistory,
@@ -535,10 +535,20 @@ export async function POST(
     const patient = await User.findOne({ id: Number(encounter.user_id) }).lean<{ email?: string; first_name?: string }>();
     const rep = await EncounterMedicalReport.findOne({ id: Number(body.id) }).lean<Record<string, unknown>>();
     if (patient?.email && rep) {
+      const baseUrl = resolveEmailBaseUrl(request);
+      const rawUrl = String(rep.file_url || "").trim();
+      const reportUrl = rawUrl
+        ? /^https?:\/\//i.test(rawUrl)
+          ? rawUrl
+          : `${baseUrl}${rawUrl.startsWith("/") ? "" : "/"}${rawUrl}`
+        : "";
       await sendMail({
         to: patient.email,
+        baseUrl,
         subject: `${BRAND_NAME} — Medical Report: ${rep.name}`,
-        html: `<p>Hello ${patient.first_name || "Patient"},</p><p>Your medical report <strong>${rep.name}</strong> (${rep.date}) from Encounter #${encounterId} is available.</p>${rep.file_url ? `<p><a href="${rep.file_url}">Download Medical Report</a></p>` : ""}`,
+        html: `<p>Hello ${patient.first_name || "Patient"},</p>
+          <p>Your medical report <strong>${rep.name}</strong> (${rep.date}) from Encounter #${encounterId} is available.</p>
+          ${reportUrl ? `<p style="margin:16px 0;"><a href="${reportUrl}" style="display:inline-block;padding:10px 18px;background:#5670CC;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;">Download Medical Report</a></p><p style="font-size:13px;color:#555;">Direct link: <a href="${reportUrl}" style="color:#5670CC;word-break:break-all;">${reportUrl}</a></p>` : ""}`,
       });
     }
     return NextResponse.json({ status: true, message: "Medical report emailed to patient." });

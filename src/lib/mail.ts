@@ -1,5 +1,5 @@
 import nodemailer from "nodemailer";
-import { getSettingsMap } from "@/lib/settings";
+import { getSettingsMap, resolveEmailBaseUrl } from "@/lib/settings";
 
 export interface SmtpOverrideConfig {
   driver?: string;
@@ -18,6 +18,7 @@ export interface SendMailOptions {
   subject: string;
   html: string;
   text?: string;
+  baseUrl?: string;
   attachments?: Array<{
     filename: string;
     content?: Buffer | string;
@@ -142,9 +143,51 @@ async function resolveSmtpConfig(override?: SmtpOverrideConfig) {
   };
 }
 
+export function normalizeEmailHtmlLinks(html: string, baseUrl: string): string {
+  const cleanBase = String(baseUrl || "https://medicsonline.ng").trim().replace(/\/+$/, "");
+  let out = String(html || "");
+
+  // Rewrite accidental localhost URLs when sending against a public web origin
+  if (!/https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(cleanBase)) {
+    out = out.replace(/https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?/gi, cleanBase);
+  }
+
+  // Convert relative anchor href="/..." into full clickable URLs
+  out = out.replace(/(<a\b[^>]*\bhref\s*=\s*["'])(\/(?!\/)[^"']*)(["'])/gi, (_m, pre, path, post) => {
+    return `${pre}${cleanBase}${path}${post}`;
+  });
+
+  // Convert <code>/path</code> into full clickable links
+  out = out.replace(/<code>(\/(?!\/)[a-zA-Z0-9_/?=&.%-]+)<\/code>/gi, (_m, path) => {
+    const full = `${cleanBase}${path}`;
+    return `<a href="${full}" style="color:#5670CC;text-decoration:underline;">${full}</a>`;
+  });
+
+  // Wrap any bare URLs outside existing <a>...</a> tags and HTML tag attributes so all links are clickable
+  const parts = out.split(/(<a\b[^>]*>[\s\S]*?<\/a>|<[^>]+>)/gi);
+  return parts
+    .map((part) => {
+      if (!part || part.startsWith("<")) return part;
+      return part.replace(/(https?:\/\/[^\s<>"')]+[^\s<>"').,;!?])/gi, (url) => {
+        return `<a href="${url}" style="color:#5670CC;text-decoration:underline;word-break:break-all;">${url}</a>`;
+      });
+    })
+    .join("");
+}
+
 export async function sendMailDetailed(opts: SendMailOptions): Promise<SendMailResult> {
   try {
+    let dbSettings: Record<string, string> = {};
+    try {
+      dbSettings = await getSettingsMap();
+    } catch {
+      dbSettings = {};
+    }
     const cfg = await resolveSmtpConfig(opts.overrideConfig);
+    const effectiveBaseUrl = (
+      opts.baseUrl || resolveEmailBaseUrl(undefined, dbSettings)
+    ).replace(/\/+$/, "");
+    const normalizedHtml = normalizeEmailHtmlLinks(opts.html, effectiveBaseUrl);
 
     if (cfg.driver === "log" || cfg.driver === "array") {
       console.info("[Mail] Mail driver set to log; skipping delivery to", opts.to);
@@ -187,7 +230,7 @@ export async function sendMailDetailed(opts: SendMailOptions): Promise<SendMailR
         to: recipientList,
       },
       subject: opts.subject,
-      html: opts.html,
+      html: normalizedHtml,
       text: opts.text,
       attachments: opts.attachments,
     });

@@ -19,7 +19,7 @@ import { ensureDefaultClinicSessions, ensureDefaultDoctorSessions, slugify } fro
 import { hashPassword, signSessionToken, setSessionCookie, hydrateAuthUser } from "@/lib/auth";
 import { sendMail } from "@/lib/mail";
 import { dispatchNotification } from "@/lib/notifications";
-import { BRAND_NAME, isMultiVendor } from "@/lib/settings";
+import { BRAND_NAME, isMultiVendor, resolveEmailBaseUrl } from "@/lib/settings";
 
 const ALLOWED_SIGNUP_ROLES = ["user", "vendor", "doctor", "pharma"] as const;
 type SignupRole = (typeof ALLOWED_SIGNUP_ROLES)[number];
@@ -219,12 +219,17 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const appBaseUrl = resolveEmailBaseUrl(request);
     if (isPatient) {
+      const loginUrl = `${appBaseUrl}/login`;
       await sendMail({
         to: email,
+        baseUrl: appBaseUrl,
         subject: `Welcome to ${BRAND_NAME}!`,
         html: `<p>Hello <strong>${firstName} ${lastName}</strong>,</p>
-          <p>Welcome to <strong>${BRAND_NAME}</strong>! Your patient account is active and ready to book hospital or video consultations across Nigeria.</p>`,
+          <p>Welcome to <strong>${BRAND_NAME}</strong>! Your patient account is active and ready to book hospital or video consultations across Nigeria.</p>
+          <p style="margin:18px 0;"><a href="${loginUrl}" style="display:inline-block;padding:10px 20px;background:#5670CC;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;">Sign In to ${BRAND_NAME}</a></p>
+          <p style="font-size:13px;color:#555;">Portal link: <a href="${loginUrl}" style="color:#5670CC;">${loginUrl}</a></p>`,
       }).catch(() => undefined);
 
       const hydrated = await hydrateAuthUser(userId);
@@ -263,12 +268,16 @@ export async function POST(request: NextRequest) {
         vendor_email: email,
       },
     });
+    const staffPortalUrl = `${appBaseUrl}/admin/login`;
     await sendMail({
       to: email,
+      baseUrl: appBaseUrl,
       subject: `${BRAND_NAME} Partner Application Received — Pending Approval`,
       html: `<p>Hello <strong>${firstName} ${lastName}</strong>,</p>
         <p>Your <strong>${userType}</strong> registration on <strong>${BRAND_NAME}</strong> has been received and is pending administrator verification.</p>
-        <p>Once an administrator approves your account, you can sign in via the staff portal at <code>/admin/login</code>.</p>`,
+        <p>Once an administrator approves your account, you can sign in via the staff portal:</p>
+        <p style="margin:18px 0;"><a href="${staffPortalUrl}" style="display:inline-block;padding:10px 20px;background:#5670CC;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;">Open Staff & Clinic Portal</a></p>
+        <p style="font-size:13px;color:#555;">Staff portal link: <a href="${staffPortalUrl}" style="color:#5670CC;">${staffPortalUrl}</a></p>`,
     }).catch(() => undefined);
 
     return NextResponse.json(
