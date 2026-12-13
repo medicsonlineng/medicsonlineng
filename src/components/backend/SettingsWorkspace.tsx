@@ -71,16 +71,26 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
   const [doctors, setDoctors] = useState<Array<{ id: number; name: string }>>([]);
   const [languages, setLanguages] = useState<Array<Record<string, unknown>>>([]);
   const [bodychart, setBodychart] = useState<{
+    theme_mode: string;
+    Menubar_position: string;
+    menu_items: string[];
     full_name: number;
     image_handling: string;
     default_width: number;
     default_height: number;
   }>({
+    theme_mode: "whiteTheme",
+    Menubar_position: "top",
+    menu_items: ["crop", "flip", "rotate", "draw", "shape", "icon", "text", "mask"],
     full_name: 1,
-    image_handling: "auto",
+    image_handling: "new_image",
     default_width: 760,
     default_height: 480,
   });
+  const [bodychartTemplates, setBodychartTemplates] = useState<
+    Array<{ id?: number; uniqueId: string; name: string; full_url: string; image_name: string; default: number }>
+  >([]);
+  const [uploadingBcTpl, setUploadingBcTpl] = useState<string | null>(null);
 
   const [newHoliday, setNewHoliday] = useState({
     clinic_id: "",
@@ -120,7 +130,20 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
         setClinics(d.clinics || []);
         setDoctors(d.doctors || []);
         setLanguages(d.languages || []);
-        if (d.bodychart) setBodychart(d.bodychart);
+        if (d.bodychart) {
+          setBodychart((prev) => ({
+            ...prev,
+            ...d.bodychart,
+            menu_items: Array.isArray(d.bodychart.menu_items)
+              ? d.bodychart.menu_items
+              : typeof d.bodychart.menu_items === "string"
+              ? d.bodychart.menu_items.split(",").filter(Boolean)
+              : prev.menu_items,
+          }));
+        }
+        if (Array.isArray(d.bodychartTemplates)) {
+          setBodychartTemplates(d.bodychartTemplates);
+        }
         if (d.clinics?.length) {
           setNewHoliday((p) => ({ ...p, clinic_id: p.clinic_id || String(d.clinics[0].id) }));
         }
@@ -221,7 +244,7 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                       : undefined
                   }
                   className={`list-group-item list-group-item-action border-0 d-flex align-items-center gap-2 py-2 px-3 small ${
-                    active ? "active bg-primary text-white fw-semibold" : "text-body"
+                    active ? "active bg-primary text-white fw-semibold" : ""
                   }`}
                 >
                   <i className={`ph ${m.icon} fs-6`} />
@@ -728,34 +751,81 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
 
               {activeTab === "bodychart-setting" && (
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
-                    postAction({ action: "save_bodychart", ...bodychart });
+                    setSaving(true);
+                    try {
+                      const res = await fetch("/api/backend/bodychart-templates", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        credentials: "include",
+                        body: JSON.stringify({
+                          action: "save_all",
+                          ...bodychart,
+                          templates: bodychartTemplates,
+                        }),
+                      });
+                      const d = await res.json();
+                      if (d.status) {
+                        toast.success(d.message || "Body chart settings saved!");
+                        loadSettings();
+                      } else {
+                        toast.error(d.message || "Failed to save body chart settings.");
+                      }
+                    } finally {
+                      setSaving(false);
+                    }
                   }}
-                  className="d-flex flex-column gap-3"
+                  className="d-flex flex-column gap-4"
                 >
-                  <div className="d-flex justify-content-between align-items-center pb-2 border-bottom">
+                  <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-2 border-bottom">
                     <div>
                       <h6 className="fw-bold mb-1">Body Chart Setting</h6>
-                      <small className="text-muted">Configure anatomical body chart defaults &amp; image templates.</small>
+                      <small className="text-muted">Configure editor layout, annotation tools &amp; anatomical image templates.</small>
                     </div>
                     <Link href="/app/bodychart-setting" className="btn btn-sm btn-outline-primary">
                       Open Full Body Chart Templates
                     </Link>
                   </div>
+
+                  {/* PHP BodyChartSetting.vue 4 core options + canvas sizing */}
                   <div className="row g-3">
-                    <div className="col-md-4">
+                    <div className="col-md-6">
+                      <label className="form-label small fw-semibold">Theme Mode</label>
+                      <select
+                        className="form-select"
+                        value={bodychart.theme_mode}
+                        onChange={(e) => setBodychart((p) => ({ ...p, theme_mode: e.target.value }))}
+                      >
+                        <option value="blackTheme">Black Theme</option>
+                        <option value="whiteTheme">White Theme</option>
+                      </select>
+                    </div>
+                    <div className="col-md-6">
+                      <label className="form-label small fw-semibold">Menubar Position</label>
+                      <select
+                        className="form-select"
+                        value={bodychart.Menubar_position}
+                        onChange={(e) => setBodychart((p) => ({ ...p, Menubar_position: e.target.value }))}
+                      >
+                        <option value="top">Top</option>
+                        <option value="bottom">Bottom</option>
+                        <option value="right">Right</option>
+                        <option value="left">Left</option>
+                      </select>
+                    </div>
+                    <div className="col-md-6">
                       <label className="form-label small fw-semibold">Image Handling</label>
                       <select
                         className="form-select"
                         value={bodychart.image_handling}
                         onChange={(e) => setBodychart((p) => ({ ...p, image_handling: e.target.value }))}
                       >
-                        <option value="auto">Auto</option>
-                        <option value="manual">Manual</option>
+                        <option value="new_image">Create New Image</option>
+                        <option value="Saved_image">Use Saved Image</option>
                       </select>
                     </div>
-                    <div className="col-md-4">
+                    <div className="col-md-3">
                       <label className="form-label small fw-semibold">Default Width (px)</label>
                       <input
                         type="number"
@@ -764,7 +834,7 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                         onChange={(e) => setBodychart((p) => ({ ...p, default_width: Number(e.target.value) }))}
                       />
                     </div>
-                    <div className="col-md-4">
+                    <div className="col-md-3">
                       <label className="form-label small fw-semibold">Default Height (px)</label>
                       <input
                         type="number"
@@ -773,8 +843,50 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                         onChange={(e) => setBodychart((p) => ({ ...p, default_height: Number(e.target.value) }))}
                       />
                     </div>
+                    <div className="col-12">
+                      <label className="form-label small fw-semibold">Menu Items</label>
+                      <div className="d-flex flex-wrap gap-2 p-2 border rounded bg-body-tertiary">
+                        {[
+                          { value: "crop", label: "Crop" },
+                          { value: "flip", label: "Flip" },
+                          { value: "rotate", label: "Rotation" },
+                          { value: "draw", label: "Drawing" },
+                          { value: "shape", label: "Shape" },
+                          { value: "icon", label: "Icon" },
+                          { value: "text", label: "Text" },
+                          { value: "mask", label: "Mask Filter" },
+                        ].map((opt) => {
+                          const checked = bodychart.menu_items.includes(opt.value);
+                          return (
+                            <label
+                              key={opt.value}
+                              className={`btn btn-sm mb-0 d-inline-flex align-items-center gap-1 ${
+                                checked ? "btn-primary" : "btn-outline-secondary"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                className="d-none"
+                                checked={checked}
+                                onChange={(e) =>
+                                  setBodychart((p) => ({
+                                    ...p,
+                                    menu_items: e.target.checked
+                                      ? Array.from(new Set([...p.menu_items, opt.value]))
+                                      : p.menu_items.filter((x) => x !== opt.value),
+                                  }))
+                                }
+                              />
+                              <i className={`ph ${checked ? "ph-check" : "ph-plus"}`} />
+                              <span>{opt.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
-                  <div className="form-check form-switch mt-2">
+
+                  <div className="form-check form-switch">
                     <input
                       id="bc_fullname"
                       type="checkbox"
@@ -786,6 +898,160 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                       Display Patient Full Name on Exported Body Charts
                     </label>
                   </div>
+
+                  {/* Image Template Section — Exact PHP BodyChartSetting.vue table */}
+                  <div className="border-top pt-3">
+                    <div className="d-flex justify-content-between align-items-center mb-3">
+                      <h6 className="fw-bold mb-0">Image Template Section</h6>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBodychartTemplates((prev) => [
+                            ...prev,
+                            {
+                              uniqueId: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+                              name: "",
+                              full_url: "/dummy-images/body-chart/body_chart_4.png",
+                              image_name: "body_chart_4.png",
+                              default: prev.length === 0 ? 1 : 0,
+                            },
+                          ])
+                        }
+                        className="btn btn-info text-white btn-sm"
+                      >
+                        <i className="ph ph-plus me-1" /> Add New Images
+                      </button>
+                    </div>
+                    <div className="table-responsive">
+                      <table className="table align-middle mb-0">
+                        <thead>
+                          <tr>
+                            <th>Name</th>
+                            <th>Image</th>
+                            <th>Default</th>
+                            <th className="text-end">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bodychartTemplates.length === 0 ? (
+                            <tr>
+                              <td colSpan={4} className="text-center py-4 text-muted small">
+                                No image templates added yet. Click <strong>Add New Images</strong>.
+                              </td>
+                            </tr>
+                          ) : (
+                            bodychartTemplates.map((tpl) => (
+                              <tr key={tpl.uniqueId}>
+                                <td style={{ minWidth: 160 }}>
+                                  <input
+                                    type="text"
+                                    className="form-control form-control-sm"
+                                    placeholder="Template name"
+                                    value={tpl.name}
+                                    onChange={(e) =>
+                                      setBodychartTemplates((prev) =>
+                                        prev.map((x) =>
+                                          x.uniqueId === tpl.uniqueId ? { ...x, name: e.target.value } : x
+                                        )
+                                      )
+                                    }
+                                  />
+                                </td>
+                                <td style={{ minWidth: 220 }}>
+                                  <div className="d-flex align-items-center gap-2">
+                                    <img
+                                      src={tpl.full_url || "/dummy-images/body-chart/body_chart_4.png"}
+                                      alt={tpl.name}
+                                      width={40}
+                                      height={40}
+                                      className="rounded border bg-white object-fit-contain flex-shrink-0"
+                                    />
+                                    <div className="flex-grow-1 min-w-0">
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        className="form-control form-control-sm"
+                                        disabled={uploadingBcTpl === tpl.uniqueId}
+                                        onChange={async (e) => {
+                                          const f = e.target.files?.[0];
+                                          if (!f) return;
+                                          setUploadingBcTpl(tpl.uniqueId);
+                                          try {
+                                            const fd = new FormData();
+                                            fd.append("file", f);
+                                            fd.append("folder", "bodychart_template");
+                                            const res = await fetch("/api/backend/upload", {
+                                              method: "POST",
+                                              credentials: "include",
+                                              body: fd,
+                                            });
+                                            const d = await res.json();
+                                            if (d.status && d.url) {
+                                              setBodychartTemplates((prev) =>
+                                                prev.map((x) =>
+                                                  x.uniqueId === tpl.uniqueId
+                                                    ? { ...x, full_url: d.url, image_name: f.name }
+                                                    : x
+                                                )
+                                              );
+                                              toast.success("Template image uploaded.");
+                                            } else {
+                                              toast.error(d.message || "Upload failed.");
+                                            }
+                                          } finally {
+                                            setUploadingBcTpl(null);
+                                          }
+                                        }}
+                                      />
+                                      <small className="text-muted text-truncate d-block">
+                                        {uploadingBcTpl === tpl.uniqueId ? "Uploading..." : tpl.image_name}
+                                      </small>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td>
+                                  <div className="form-check">
+                                    <input
+                                      type="radio"
+                                      name="inlineDefaultBodychart"
+                                      id={`inline-def-${tpl.uniqueId}`}
+                                      className="form-check-input"
+                                      checked={Number(tpl.default) === 1}
+                                      onChange={() =>
+                                        setBodychartTemplates((prev) =>
+                                          prev.map((x) => ({
+                                            ...x,
+                                            default: x.uniqueId === tpl.uniqueId ? 1 : 0,
+                                          }))
+                                        )
+                                      }
+                                    />
+                                    <label htmlFor={`inline-def-${tpl.uniqueId}`} className="form-check-label small">
+                                      Default
+                                    </label>
+                                  </div>
+                                </td>
+                                <td className="text-end">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setBodychartTemplates((prev) =>
+                                        prev.filter((x) => x.uniqueId !== tpl.uniqueId)
+                                      )
+                                    }
+                                    className="btn btn-sm btn-danger"
+                                  >
+                                    Remove
+                                  </button>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
                   <div className="pt-2 d-flex justify-content-end">
                     <button type="submit" disabled={saving} className="btn btn-primary px-4">
                       <i className="ph ph-floppy-disk me-1" /> {saving ? "Saving..." : "Save Body Chart Settings"}

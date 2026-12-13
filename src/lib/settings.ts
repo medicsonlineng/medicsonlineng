@@ -19,40 +19,57 @@ interface SettingsCacheEntry {
 }
 
 const SETTINGS_CACHE_TTL_MS = 120_000;
-let settingsCache: SettingsCacheEntry | null = null;
-let currencyCache: { val: PrimaryCurrencyInfo; expiresAt: number } | null = null;
-let pluginsCache: { map: Map<string, boolean>; expiresAt: number } | null = null;
-let frontendSettingsCache: { map: Record<string, Record<string, unknown>>; expiresAt: number } | null = null;
 
-let settingsInFlight: Promise<Record<string, string>> | null = null;
-let currencyInFlight: Promise<PrimaryCurrencyInfo> | null = null;
-let pluginsInFlight: Promise<Map<string, boolean>> | null = null;
-let frontendSettingsInFlight: Promise<Record<string, Record<string, unknown>>> | null = null;
+interface SettingsGlobalCache {
+  settingsCache: SettingsCacheEntry | null;
+  currencyCache: { val: PrimaryCurrencyInfo; expiresAt: number } | null;
+  pluginsCache: { map: Map<string, boolean>; expiresAt: number } | null;
+  frontendSettingsCache: { map: Record<string, Record<string, unknown>>; expiresAt: number } | null;
+  settingsInFlight: Promise<Record<string, string>> | null;
+  currencyInFlight: Promise<PrimaryCurrencyInfo> | null;
+  pluginsInFlight: Promise<Map<string, boolean>> | null;
+  frontendSettingsInFlight: Promise<Record<string, Record<string, unknown>>> | null;
+}
+
+const gSettings = globalThis as unknown as { __kiviSettingsCache?: SettingsGlobalCache };
+if (!gSettings.__kiviSettingsCache) {
+  gSettings.__kiviSettingsCache = {
+    settingsCache: null,
+    currencyCache: null,
+    pluginsCache: null,
+    frontendSettingsCache: null,
+    settingsInFlight: null,
+    currencyInFlight: null,
+    pluginsInFlight: null,
+    frontendSettingsInFlight: null,
+  };
+}
+const sCache = gSettings.__kiviSettingsCache;
 
 export function clearSettingsCache(): void {
-  settingsCache = null;
-  currencyCache = null;
-  pluginsCache = null;
-  frontendSettingsCache = null;
-  settingsInFlight = null;
-  currencyInFlight = null;
-  pluginsInFlight = null;
-  frontendSettingsInFlight = null;
+  sCache.settingsCache = null;
+  sCache.currencyCache = null;
+  sCache.pluginsCache = null;
+  sCache.frontendSettingsCache = null;
+  sCache.settingsInFlight = null;
+  sCache.currencyInFlight = null;
+  sCache.pluginsInFlight = null;
+  sCache.frontendSettingsInFlight = null;
 }
 
 export const invalidateSettingsCache = clearSettingsCache;
 
 const getSettingsMapMemo = cache(async () => {
   const now = Date.now();
-  if (settingsCache && settingsCache.expiresAt > now) {
-    return settingsCache.map;
+  if (sCache.settingsCache && sCache.settingsCache.expiresAt > now) {
+    return sCache.settingsCache.map;
   }
-  if (!settingsInFlight) {
-    settingsInFlight = fetchSettingsMapFromDb().finally(() => {
-      settingsInFlight = null;
+  if (!sCache.settingsInFlight) {
+    sCache.settingsInFlight = fetchSettingsMapFromDb().finally(() => {
+      sCache.settingsInFlight = null;
     });
   }
-  return settingsInFlight;
+  return sCache.settingsInFlight;
 });
 
 async function fetchSettingsMapFromDb(): Promise<Record<string, string>> {
@@ -110,7 +127,7 @@ async function fetchSettingsMapFromDb(): Promise<Record<string, string>> {
     }
   }
 
-  settingsCache = { map, expiresAt: now + SETTINGS_CACHE_TTL_MS };
+  sCache.settingsCache = { map, expiresAt: now + SETTINGS_CACHE_TTL_MS };
   return map;
 }
 
@@ -201,13 +218,13 @@ export async function isTelemedEnabled(): Promise<boolean> {
 export const isPluginActive = cache(async (slug: string): Promise<boolean> => {
   const now = Date.now();
   const key = slug.toLowerCase();
-  if (pluginsCache && pluginsCache.expiresAt > now) {
-    if (pluginsCache.map.has(key)) return Boolean(pluginsCache.map.get(key));
+  if (sCache.pluginsCache && sCache.pluginsCache.expiresAt > now) {
+    if (sCache.pluginsCache.map.has(key)) return Boolean(sCache.pluginsCache.map.get(key));
     return key === "pharma";
   }
 
-  if (!pluginsInFlight) {
-    pluginsInFlight = (async () => {
+  if (!sCache.pluginsInFlight) {
+    sCache.pluginsInFlight = (async () => {
       await connectDB();
       const rows = await Plugin.find({ deleted_at: null })
         .select("plugin_name name status")
@@ -218,26 +235,26 @@ export const isPluginActive = cache(async (slug: string): Promise<boolean> => {
         if (p.plugin_name) map.set(String(p.plugin_name).toLowerCase(), active);
         if (p.name) map.set(String(p.name).toLowerCase(), active);
       }
-      pluginsCache = { map, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
+      sCache.pluginsCache = { map, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
       return map;
     })().finally(() => {
-      pluginsInFlight = null;
+      sCache.pluginsInFlight = null;
     });
   }
 
-  const map = await pluginsInFlight;
+  const map = await sCache.pluginsInFlight;
   if (map.has(key)) return Boolean(map.get(key));
   return key === "pharma";
 });
 
 export const getPrimaryCurrency = cache(async (): Promise<PrimaryCurrencyInfo> => {
   const now = Date.now();
-  if (currencyCache && currencyCache.expiresAt > now) {
-    return currencyCache.val;
+  if (sCache.currencyCache && sCache.currencyCache.expiresAt > now) {
+    return sCache.currencyCache.val;
   }
 
-  if (!currencyInFlight) {
-    currencyInFlight = (async () => {
+  if (!sCache.currencyInFlight) {
+    sCache.currencyInFlight = (async () => {
       await connectDB();
       const cur =
         (await Currency.findOne({ is_primary: 1, deleted_at: null }).lean<PrimaryCurrencyInfo>()) ||
@@ -256,24 +273,24 @@ export const getPrimaryCurrency = cache(async (): Promise<PrimaryCurrencyInfo> =
           }
         : DEFAULT_NGN_CURRENCY;
 
-      currencyCache = { val: resolved, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
+      sCache.currencyCache = { val: resolved, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
       return resolved;
     })().finally(() => {
-      currencyInFlight = null;
+      sCache.currencyInFlight = null;
     });
   }
 
-  return currencyInFlight;
+  return sCache.currencyInFlight;
 });
 
 export const getFrontendSettingsMap = cache(async (): Promise<Record<string, Record<string, unknown>>> => {
   const now = Date.now();
-  if (frontendSettingsCache && frontendSettingsCache.expiresAt > now) {
-    return frontendSettingsCache.map;
+  if (sCache.frontendSettingsCache && sCache.frontendSettingsCache.expiresAt > now) {
+    return sCache.frontendSettingsCache.map;
   }
 
-  if (!frontendSettingsInFlight) {
-    frontendSettingsInFlight = (async () => {
+  if (!sCache.frontendSettingsInFlight) {
+    sCache.frontendSettingsInFlight = (async () => {
       await connectDB();
       const rows = await FrontendSetting.find({})
         .select("key type value status")
@@ -288,14 +305,14 @@ export const getFrontendSettingsMap = cache(async (): Promise<Record<string, Rec
           out[r.key] = { _status: r.status ?? 1 };
         }
       }
-      frontendSettingsCache = { map: out, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
+      sCache.frontendSettingsCache = { map: out, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
       return out;
     })().finally(() => {
-      frontendSettingsInFlight = null;
+      sCache.frontendSettingsInFlight = null;
     });
   }
 
-  return frontendSettingsInFlight;
+  return sCache.frontendSettingsInFlight;
 });
 
 export interface ApprovedPaymentGateway {

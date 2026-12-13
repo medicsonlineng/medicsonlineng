@@ -60,6 +60,14 @@ export async function GET() {
         short_description: settings.short_description || "",
       },
       customization: parseCustomizationFromSettings(settings),
+      misc: {
+        google_analytics: settings.google_analytics || "",
+        default_language: settings.default_language || "en",
+        default_time_zone: settings.default_time_zone || "Africa/Lagos",
+        data_table_limit: settings.data_table_limit || "10",
+        date_formate: settings.date_formate || "Y-m-d",
+        time_formate: settings.time_formate || "g:i A",
+      },
     });
   } catch (err) {
     console.error("[Auth Me]", err);

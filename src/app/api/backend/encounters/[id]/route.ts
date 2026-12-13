@@ -14,7 +14,7 @@ import {
 import { generatePrescriptionPdfBuffer } from "@/lib/pdf";
 import { sendMail } from "@/lib/mail";
 import { dispatchNotification, logActivity } from "@/lib/notifications";
-import { getPrimaryCurrency, isPluginActive, BRAND_NAME, resolveEmailBaseUrl } from "@/lib/settings";
+import { getPrimaryCurrency, getSetting, isPluginActive, BRAND_NAME, resolveEmailBaseUrl } from "@/lib/settings";
 import {
   PatientEncounter,
   EncounterMedicalHistory,
@@ -297,13 +297,17 @@ export async function GET(
           image_url: rawImg && !rawImg.includes("127.0.0.1") ? rawImg : "/dummy-images/body-chart/body_chart_4.png",
         };
       }),
-      bodychartSettings: bodychartSettings[0] || {
-        full_name: 1,
-        image_handling: "auto",
-        default_width: 800,
-        default_height: 550,
+      bodychartSettings: {
+        theme_mode: await getSetting("theme_mode", "whiteTheme"),
+        Menubar_position: await getSetting("Menubar_position", "top"),
+        menu_items: await getSetting("menu_items", "crop,flip,rotate,draw,shape,icon,text,mask"),
+        image_handling: String(bodychartSettings[0]?.image_handling || "new_image"),
+        full_name: Number(bodychartSettings[0]?.full_name ?? 1),
+        default_width: Number(bodychartSettings[0]?.default_width || 760),
+        default_height: Number(bodychartSettings[0]?.default_height || 480),
       },
-      bodychartTemplates: bodychartSettings
+      bodychartTemplates: [...bodychartSettings]
+        .sort((a, b) => Number(b.default || 0) - Number(a.default || 0) || Number(a.id || 0) - Number(b.id || 0))
         .map((s) => {
           const imgName = String(s.image_name || "").replace("skin_structure.jpeg", "skin_structure.jpg");
           const rawUrl = String(s.full_url || "");

@@ -1618,17 +1618,48 @@ html[data-bs-theme="dark"] .service-clinic-box:hover {
   color: var(--kivi-text-muted, var(--bs-secondary-color, #6c757d));
 }
 
-/* Frontend CMS & Settings selected tab button white text in Light & Dark modes */
+/* Frontend CMS & Settings tab/toggle buttons — white text on active & hover in Light & Dark modes */
+.setting-pills .tabslink .nav-link,
+.kivi-cms-tabs .nav-link,
+.pay-tabs .nav-link,
+.kivi-cms-tabs .list-group-item-action {
+  color: var(--bs-body-color);
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.setting-pills .tabslink .nav-link:hover,
+.setting-pills .tabslink .nav-link:focus-visible,
+.kivi-cms-tabs .nav-link:hover,
+.kivi-cms-tabs .nav-link:focus-visible,
+.pay-tabs .nav-link:hover,
+.pay-tabs .nav-link:focus-visible,
+.kivi-cms-tabs .list-group-item-action:hover,
+.kivi-cms-tabs .list-group-item-action:focus-visible,
 .kivi-cms-tabs .nav-link.active,
 .kivi-cms-tabs .nav-link.active:hover,
 .kivi-cms-tabs .nav-link.active:focus,
+.setting-pills .tabslink .nav-link.active,
+.setting-pills .tabslink .nav-link.active:hover,
 .pay-tabs .nav-link.active,
 .pay-tabs .nav-link.active:hover,
+.kivi-cms-tabs .list-group-item.active,
+.kivi-cms-tabs .list-group-item.active:hover,
 .nav-tabs .nav-link.active.bg-primary,
 .nav-pills .nav-link.active.bg-primary,
 button.nav-link.active.bg-primary {
   background-color: var(--bs-primary, #5670cc) !important;
   border-color: var(--bs-primary, #5670cc) !important;
+  color: #ffffff !important;
+}
+
+.setting-pills .tabslink .nav-link:hover *,
+.setting-pills .tabslink .nav-link.active *,
+.kivi-cms-tabs .nav-link:hover *,
+.kivi-cms-tabs .nav-link.active *,
+.pay-tabs .nav-link:hover *,
+.pay-tabs .nav-link.active *,
+.kivi-cms-tabs .list-group-item-action:hover *,
+.kivi-cms-tabs .list-group-item.active * {
   color: #ffffff !important;
 }
 

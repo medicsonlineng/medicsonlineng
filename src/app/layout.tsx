@@ -35,10 +35,14 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const [cookieStore, initialBootstrap] = await Promise.all([cookies(), getInitialAppBootstrap()]);
-  const locale = normalizeLocale(cookieStore.get(LOCALE_COOKIE_NAME)?.value);
+  const locale = normalizeLocale(
+    cookieStore.get(LOCALE_COOKIE_NAME)?.value || initialBootstrap.misc.default_language
+  );
   const dir = isRtlLocale(locale) ? "rtl" : "ltr";
   const customThemeCss = buildThemeCssText(initialBootstrap.customization);
   const themeColorAttr = initialBootstrap.customization.theme_color || "default";
+  const rawGaId = (initialBootstrap.misc.google_analytics || "").trim();
+  const safeGaId = /^(G-[A-Z0-9]+|UA-\d+-\d+|GT-[A-Z0-9]+)$/i.test(rawGaId) ? rawGaId : "";
 
   return (
     <html
@@ -66,6 +70,16 @@ export default async function RootLayout({
         <link rel="stylesheet" href="/phosphor-icons/fill/style.css" />
         <link rel="stylesheet" href="/css/icon.min.css" />
         {dir === "rtl" && <link rel="stylesheet" href="/css/rtl.css" />}
+        {safeGaId && (
+          <>
+            <script async src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(safeGaId)}`} />
+            <script
+              dangerouslySetInnerHTML={{
+                __html: `window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', '${safeGaId}');`,
+              }}
+            />
+          </>
+        )}
       </head>
       <body>
         <AppProvider initialLocale={locale} initialDir={dir} initialState={initialBootstrap}>

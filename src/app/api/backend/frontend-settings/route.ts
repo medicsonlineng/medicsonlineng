@@ -113,8 +113,16 @@ export async function POST(request: NextRequest) {
   const body = await request.json();
   const key = String(body.key || "").trim();
   const type = String(body.type || "landing-page-setting");
-  const status = Number(body.status ?? 1);
-  const value = JSON.stringify(body.value || {});
+  const status = Number(body.status ?? 1) === 1 ? 1 : 0;
+  const rawVal = body.value && typeof body.value === "object" ? { ...(body.value as Record<string, unknown>) } : {};
+  if (key === "heder-menu-setting") {
+    rawVal.header_setting = status;
+  } else if (key === "footer-setting") {
+    rawVal.footer_setting = status;
+  } else if (key.startsWith("section_")) {
+    rawVal[key] = status;
+  }
+  const value = JSON.stringify(rawVal);
 
   if (!key) return NextResponse.json({ status: false, message: "Section key is required." }, { status: 422 });
 
@@ -122,7 +130,7 @@ export async function POST(request: NextRequest) {
   if (existing) {
     await FrontendSetting.updateOne(
       { id: existing.id },
-      { $set: { type, status, value, updated_at: new Date(), updated_by: session.id } }
+      { $set: { type, status, value, updated_at: new Date(), updated_by: session.id, deleted_at: null } }
     );
   } else {
     await createWithAutoId(FrontendSetting, "frontend_settings", {
@@ -137,15 +145,25 @@ export async function POST(request: NextRequest) {
   clearSettingsCache();
   clearFrontendDataCache();
   try {
+    revalidatePath("/", "layout");
     revalidatePath("/");
     revalidatePath("/categories");
     revalidatePath("/services");
     revalidatePath("/clinics");
     revalidatePath("/doctors");
     revalidatePath("/blogs");
+    revalidatePath("/faq");
+    revalidatePath("/contact-us");
+    revalidatePath("/quick-booking");
+    revalidatePath("/search");
+    revalidatePath("/app/frontend-setting");
   } catch {
     // ignore outside request render cache
   }
 
-  return NextResponse.json({ status: true, message: `Section "${key}" updated successfully.` });
+  return NextResponse.json({
+    status: true,
+    message: `Section "${key}" updated successfully.`,
+    section: { key, type, status, value: rawVal },
+  });
 }

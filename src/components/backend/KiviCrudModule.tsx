@@ -204,7 +204,9 @@ export function KiviCrudModule({
   headerExtra?: React.ReactNode;
   drawerWidth?: number;
 }) {
-  const { hasPermission } = useApp();
+  const { hasPermission, misc, formatDate } = useApp();
+  const defaultLimitNum = Number(misc?.data_table_limit || 10);
+  const initialPerPage = defaultLimitNum === -1 ? -1 : defaultLimitNum > 0 ? defaultLimitNum : 10;
   const permSpec = RESOURCE_PERMISSIONS[resource];
   const effectiveCanCreate = canCreate && (!permSpec?.add || hasPermission(permSpec.add));
   const effectiveCanEdit = canEdit && (!permSpec?.edit || hasPermission(permSpec.edit));
@@ -214,7 +216,7 @@ export function KiviCrudModule({
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [perPage, setPerPage] = useState(15);
+  const [perPage, setPerPage] = useState(initialPerPage);
   const [pages, setPages] = useState(1);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -1221,6 +1223,8 @@ export function KiviCrudModule({
                               <span className="badge bg-primary-subtle text-primary text-capitalize">
                                 {String(row[c.key] ?? "-")}
                               </span>
+                            ) : c.type === "date" ? (
+                              <span>{formatDate(row[c.key] as string | number | Date | null | undefined)}</span>
                             ) : (
                               <span>{String(row[c.key] ?? "-")}</span>
                             )}
@@ -1307,9 +1311,9 @@ export function KiviCrudModule({
                 setPage(1);
               }}
             >
-              {[10, 15, 25, 50, 100].map((n) => (
+              {[5, 10, 15, 20, 25, 50, 100, -1].map((n) => (
                 <option key={n} value={n}>
-                  {n} / page
+                  {n === -1 ? "All" : `${n} / page`}
                 </option>
               ))}
             </select>

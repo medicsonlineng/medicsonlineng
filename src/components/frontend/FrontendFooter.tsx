@@ -23,9 +23,13 @@ export function FrontendFooter({
   const email = settings.inquriy_email || "support@medicsonline.ng";
   const year = new Date().getFullYear();
 
+  const footerEnabled =
+    Number(footerConfig._status ?? footerConfig.footer_setting ?? 1) === 1 &&
+    Number(footerConfig.footer_setting ?? footerConfig._status ?? 1) === 1;
+
   return (
     <footer className="footer">
-      {Number(footerConfig.footer_setting ?? 1) === 1 && (
+      {footerEnabled && (
         <div className="footer-top">
           <div className="container-fluid">
             <div className="row">
@@ -69,11 +73,11 @@ export function FrontendFooter({
                 </div>
               </div>
 
-              {Number(footerConfig.enable_top_service ?? 1) === 1 && (
+              {Number(footerConfig.enable_top_service ?? 1) === 1 && topServices.length > 0 && (
                 <div className="col-xxl-3 col-xl-3 col-md-6 mt-md-0 mt-5">
                   <h4 className="footer-title">Top Services</h4>
                   <ul className="list-inline m-0 footer-menu">
-                    {topServices.slice(0, 3).map((svc) => (
+                    {topServices.slice(0, 6).map((svc) => (
                       <li key={svc.id}>
                         <div className="d-flex gap-4 services-option">
                           <div className="services-option-image">
@@ -117,11 +121,11 @@ export function FrontendFooter({
                 </div>
               )}
 
-              {Number(footerConfig.enable_top_category ?? 1) === 1 && (
+              {Number(footerConfig.enable_top_category ?? 1) === 1 && topCategories.length > 0 && (
                 <div className="col-xxl-2 col-xl-2 col-md-6 mt-xl-0 mt-5">
                   <h4 className="footer-title">Top Categories</h4>
                   <ul className="list-inline m-0 footer-menu">
-                    {topCategories.slice(0, 5).map((cat) => (
+                    {topCategories.slice(0, 6).map((cat) => (
                       <li key={cat.id}>
                         <Link href={`/services?category_id=${cat.id}`}>{cat.name}</Link>
                       </li>

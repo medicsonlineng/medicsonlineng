@@ -10,6 +10,16 @@ import {
   type ThemeCustomizationConfig,
 } from "@/lib/theme-customization";
 import { translate, type LocaleCode, AVAILABLE_LOCALES } from "@/lib/i18n";
+import { formatWithPhpDate, formatWithPhpTime } from "@/lib/date-format";
+
+export interface AppMiscSettings {
+  google_analytics: string;
+  default_language: string;
+  default_time_zone: string;
+  data_table_limit: string;
+  date_formate: string;
+  time_formate: string;
+}
 
 export interface AppBranding {
   app_name: string;
@@ -43,6 +53,7 @@ export interface AppContextValue {
   branding: AppBranding;
   flags: AppFlags;
   customization: ThemeCustomizationConfig;
+  misc: AppMiscSettings;
   loading: boolean;
   refreshAuth: () => Promise<void>;
   applyCustomization: (next: ThemeCustomizationConfig) => void;
@@ -50,6 +61,8 @@ export interface AppContextValue {
   setLocale: (loc: LocaleCode) => Promise<void>;
   t: (key: string, fallback?: string, replacements?: Record<string, string | number>) => string;
   formatCurrency: (amount: number | string | null | undefined) => string;
+  formatDate: (input: Date | string | number | null | undefined) => string;
+  formatTime: (input: Date | string | number | null | undefined) => string;
   hasPermission: (perm: string | string[]) => boolean;
   hasRole: (role: string | string[]) => boolean;
 }
@@ -87,6 +100,15 @@ const DEFAULT_FLAGS: AppFlags = {
   dummyCredentials: true,
 };
 
+const DEFAULT_MISC: AppMiscSettings = {
+  google_analytics: "",
+  default_language: "en",
+  default_time_zone: "Africa/Lagos",
+  data_table_limit: "10",
+  date_formate: "Y-m-d",
+  time_formate: "g:i A",
+};
+
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({
@@ -112,6 +134,7 @@ export function AppProvider({
   const [customization, setCustomization] = useState<ThemeCustomizationConfig>(
     initialState?.customization ?? DEFAULT_CUSTOMIZATION_CONFIG
   );
+  const [misc, setMisc] = useState<AppMiscSettings>(initialState?.misc ?? DEFAULT_MISC);
   const [loading, setLoading] = useState<boolean>(!initialState);
 
   const applyCustomization = useCallback((next: ThemeCustomizationConfig) => {
@@ -147,6 +170,7 @@ export function AppProvider({
       if (data.branding) setBranding(data.branding);
       if (data.flags) setFlags(data.flags);
       if (data.customization) applyCustomization(data.customization);
+      if (data.misc) setMisc(data.misc);
     } catch {
       // ignore
     } finally {
@@ -232,6 +256,18 @@ export function AppProvider({
     [currency]
   );
 
+  const formatDate = useCallback(
+    (input: Date | string | number | null | undefined) =>
+      formatWithPhpDate(input, misc.date_formate || "Y-m-d", misc.default_time_zone || "Africa/Lagos"),
+    [misc.date_formate, misc.default_time_zone]
+  );
+
+  const formatTime = useCallback(
+    (input: Date | string | number | null | undefined) =>
+      formatWithPhpTime(input, misc.time_formate || "g:i A", misc.default_time_zone || "Africa/Lagos"),
+    [misc.time_formate, misc.default_time_zone]
+  );
+
   const hasRole = useCallback(
     (role: string | string[]) => {
       if (!user) return false;
@@ -264,6 +300,7 @@ export function AppProvider({
         branding,
         flags,
         customization,
+        misc,
         loading,
         refreshAuth,
         applyCustomization,
@@ -271,6 +308,8 @@ export function AppProvider({
         setLocale,
         t,
         formatCurrency,
+        formatDate,
+        formatTime,
         hasPermission,
         hasRole,
       }}

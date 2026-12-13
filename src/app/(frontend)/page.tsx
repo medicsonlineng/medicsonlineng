@@ -56,6 +56,9 @@ export default async function HomePage() {
   const s8 = sectionData.section_8 || { section_8: 1 };
   const s9 = sectionData.section_9 || { section_9: 1, title: "Blog", subtitle: "Daily Tips to Remember" };
 
+  const isSectionOn = (sec: Record<string, unknown>, key: string) =>
+    Number(sec._status ?? sec[key] ?? 1) === 1 && Number(sec[key] ?? sec._status ?? 1) === 1;
+
   // Respect section_* configured item IDs when present, preserving Laravel behavior
   const pickByIds = <T extends { id: number }>(items: T[], ids: unknown, limit: number): T[] => {
     if (Array.isArray(ids) && ids.length > 0) {
@@ -76,20 +79,18 @@ export default async function HomePage() {
     ? sortClinicsByDistance(clinics, userGeo!.lat, userGeo!.lng)
     : clinics;
 
-  const initialPickedCategories = pickByIds(categories, s2.category_id, categories.length);
-  const pickedCatIds = new Set(initialPickedCategories.map((c) => c.id));
-  const featuredCategories = [
-    ...initialPickedCategories,
-    ...categories.filter((c) => c.featured === 1 && !pickedCatIds.has(c.id)),
-  ];
+  const featuredCategories =
+    Array.isArray(s2.category_id) && s2.category_id.length > 0
+      ? pickByIds(categories, s2.category_id, 8)
+      : categories.filter((c) => c.featured === 1).slice(0, 8);
   const featuredServices = hasUserGeo
     ? localizedServices.slice(0, 8)
     : pickByIds(services, s3.service_id, 8);
   const featuredClinics = hasUserGeo
     ? localizedClinics.slice(0, 6)
     : pickByIds(clinics, s5.clinic_id, 6);
-  const featuredDoctors = pickByIds(doctors, s6.doctor_id, 4);
-  const featuredBlogs = pickByIds(blogs, s9.blog_id, 3);
+  const featuredDoctors = pickByIds(doctors, s6.doctor_id, 8);
+  const featuredBlogs = pickByIds(blogs, s9.blog_id, 6);
 
   const rawPlayUrl = settings.customer_app_play_store || settings.patient_app_play_store || "";
   const rawAppUrl = settings.customer_app_app_store || settings.patient_app_app_store || "";
@@ -101,7 +102,7 @@ export default async function HomePage() {
   return (
     <div>
       {/* Section 1: Main Banner + Sliders + Quick Booking (Exact banner.blade.php) */}
-      {Number(s1.section_1 ?? 1) === 1 && (
+      {isSectionOn(s1, "section_1") && (
           <div id="banner-section" className="banner-section">
           <HomeBannerClient
             sliders={sliders}
@@ -114,7 +115,7 @@ export default async function HomePage() {
       )}
 
       {/* Section 2: Categories (Exact category_section.blade.php) */}
-      {Number(s2.section_2 ?? 1) === 1 && featuredCategories.length > 0 && (
+      {isSectionOn(s2, "section_2") && featuredCategories.length > 0 && (
         <div className="category-section">
           <div className="section-spacing">
             <div className="container">
@@ -136,7 +137,7 @@ export default async function HomePage() {
       )}
 
       {/* Section 3: Popular Services (Exact service_section.blade.php — .section-background) */}
-      {Number(s3.section_3 ?? 1) === 1 && featuredServices.length > 0 && (
+      {isSectionOn(s3, "section_3") && featuredServices.length > 0 && (
         <div className="service-section">
           <div className="section-spacing section-background">
             <div className="container">
@@ -164,7 +165,7 @@ export default async function HomePage() {
       )}
 
       {/* Section 4: Mobile App Showcase (Exact appurl_section.blade.php) */}
-      {Number(s4.section_4 ?? 1) === 1 && (
+      {isSectionOn(s4, "section_4") && (
         <div
           className="app-section bg-primary-subtle"
           style={{
@@ -232,7 +233,7 @@ export default async function HomePage() {
       )}
 
       {/* Section 5: Featured Clinics (Exact clinic_section.blade.php) */}
-      {Number(s5.section_5 ?? 1) === 1 && featuredClinics.length > 0 && (
+      {isSectionOn(s5, "section_5") && featuredClinics.length > 0 && (
         <div className="client-section">
           <div className="section-spacing">
             <div className="container">
@@ -260,7 +261,7 @@ export default async function HomePage() {
       )}
 
       {/* Section 6: Popular Doctors (Exact doctor_section.blade.php — .section-background) */}
-      {Number(s6.section_6 ?? 1) === 1 && featuredDoctors.length > 0 && (
+      {isSectionOn(s6, "section_6") && featuredDoctors.length > 0 && (
         <div className="doctor-section">
           <div className="section-spacing section-background">
             <div className="container">
@@ -288,7 +289,7 @@ export default async function HomePage() {
       )}
 
       {/* Section 7: FAQ Accordion (Exact faq_section.blade.php) */}
-      {Number(s7.section_7 ?? 1) === 1 && faqs.length > 0 && (
+      {isSectionOn(s7, "section_7") && faqs.length > 0 && (
         <div className="faq-section">
           <div className="section-spacing">
             <div className="container">
@@ -327,14 +328,14 @@ export default async function HomePage() {
       )}
 
       {/* Section 8: Patient Testimonials (Exact testimonial_section.blade.php) */}
-      {Number(s8.section_8 ?? 1) === 1 && ratings.length > 0 && (
+      {isSectionOn(s8, "section_8") && ratings.length > 0 && (
         <div className="testimonial-section">
           <TestimonialCarouselClient ratings={ratings} />
         </div>
       )}
 
       {/* Section 9: Blogs (Exact blog_section.blade.php + blog_card.blade.php) */}
-      {Number(s9.section_9 ?? 1) === 1 && featuredBlogs.length > 0 && (
+      {isSectionOn(s9, "section_9") && featuredBlogs.length > 0 && (
         <div className="blog-section">
           <div className="section-spacing">
             <div className="container">

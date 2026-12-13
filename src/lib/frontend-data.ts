@@ -123,8 +123,20 @@ export interface EnrichedDoctor {
   service_ids: number[];
 }
 
-const frontendDataCache = new Map<string, { val: unknown; expiresAt: number }>();
-const frontendDataInFlight = new Map<string, Promise<unknown>>();
+interface FrontendDataGlobalCache {
+  frontendDataCache: Map<string, { val: unknown; expiresAt: number }>;
+  frontendDataInFlight: Map<string, Promise<unknown>>;
+}
+
+const gFrontendData = globalThis as unknown as { __kiviFrontendDataCache?: FrontendDataGlobalCache };
+if (!gFrontendData.__kiviFrontendDataCache) {
+  gFrontendData.__kiviFrontendDataCache = {
+    frontendDataCache: new Map<string, { val: unknown; expiresAt: number }>(),
+    frontendDataInFlight: new Map<string, Promise<unknown>>(),
+  };
+}
+const frontendDataCache = gFrontendData.__kiviFrontendDataCache.frontendDataCache;
+const frontendDataInFlight = gFrontendData.__kiviFrontendDataCache.frontendDataInFlight;
 const CATALOG_TTL_MS = 120_000;
 
 export function clearFrontendDataCache(): void {

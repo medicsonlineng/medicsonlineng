@@ -73,7 +73,11 @@ export function FrontendHeader({
       if (e.key === "Escape") setMobileOpen(false);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const headerEnabled =
+    Number(headerConfig._status ?? headerConfig.header_setting ?? 1) === 1 &&
+    Number(headerConfig.header_setting ?? headerConfig._status ?? 1) === 1;
+
+  return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   const navigateAndClose = (href: string) => {
@@ -104,7 +108,11 @@ export function FrontendHeader({
       if (notifOpen) fetchNotifs();
     };
     window.addEventListener("medics:notifications-updated", onUpdate);
-    return () => window.removeEventListener("medics:notifications-updated", onUpdate);
+    const headerEnabled =
+    Number(headerConfig._status ?? headerConfig.header_setting ?? 1) === 1 &&
+    Number(headerConfig.header_setting ?? headerConfig._status ?? 1) === 1;
+
+  return () => window.removeEventListener("medics:notifications-updated", onUpdate);
   }, [notifOpen, fetchNotifs]);
 
   const openNotifMenu = async () => {
@@ -205,6 +213,10 @@ export function FrontendHeader({
     ...orderedKeys.map((k) => navSpecs[k]),
   ];
 
+  const headerEnabled =
+    Number(headerConfig._status ?? headerConfig.header_setting ?? 1) === 1 &&
+    Number(headerConfig.header_setting ?? headerConfig._status ?? 1) === 1;
+
   return (
     <>
       <header className="header-center-home header-default header-sticky header-one kivi-frontend-header">
@@ -238,7 +250,7 @@ export function FrontendHeader({
               </div>
 
               {/* Center: Exact Laravel Horizontal Nav (Desktop inline, Mobile Slide-In Drawer) */}
-              {Number(headerConfig.header_setting ?? 1) === 1 && (
+              {headerEnabled && (
                 <>
                   {mobileOpen && (
                     <div
@@ -276,7 +288,7 @@ export function FrontendHeader({
                       </div>
 
                       {/* Mobile Search Box inside Drawer */}
-                      {Number(headerConfig.enable_search ?? 1) === 1 && (
+                      {headerEnabled && Number(headerConfig.enable_search ?? 1) === 1 && (
                         <form onSubmit={handleSearch} className="d-xl-none mb-3 w-100">
                           <div className="input-group">
                             <input
@@ -299,7 +311,11 @@ export function FrontendHeader({
                           .map((item) => {
                             const active =
                               item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-                            return (
+                            const headerEnabled =
+    Number(headerConfig._status ?? headerConfig.header_setting ?? 1) === 1 &&
+    Number(headerConfig.header_setting ?? headerConfig._status ?? 1) === 1;
+
+  return (
                               <li key={item.href} className="nav-item">
                                 <Link
                                   href={item.href}
@@ -334,7 +350,7 @@ export function FrontendHeader({
               {/* Right Toolbar (Search, Theme, Notifications, Language, User Profile / Login) */}
               <div className="right-panel flex-shrink-0">
                 <div className="d-flex align-items-center justify-content-end gap-2 gap-md-3">
-                  {Number(headerConfig.enable_search ?? 1) === 1 && (
+                  {headerEnabled && Number(headerConfig.enable_search ?? 1) === 1 && (
                     <form onSubmit={handleSearch} className="d-none d-lg-block header-search">
                       <div className="form-group input-group mb-0">
                         <button type="submit" className="btn btn-link bg-body search-submit" aria-label="Search">
@@ -353,7 +369,7 @@ export function FrontendHeader({
 
                   <ul className="navbar-nav flex-row align-items-center mb-0 ps-0 gap-2">
                     {/* Theme Toggle */}
-                    {Number(headerConfig.enable_darknight_mode ?? 1) === 1 && (
+                    {headerEnabled && Number(headerConfig.enable_darknight_mode ?? 1) === 1 && (
                       <li className="nav-item theme-scheme-switch">
                         <button
                           type="button"
@@ -477,7 +493,7 @@ export function FrontendHeader({
                     )}
 
                     {/* Language Switcher */}
-                    {Number(headerConfig.enable_language ?? 1) === 1 && (
+                    {headerEnabled && Number(headerConfig.enable_language ?? 1) === 1 && (
                       <li className="nav-item dropdown-language-wrapper position-relative">
                         <button
                           ref={langBtnRef}

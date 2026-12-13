@@ -88,6 +88,7 @@ const ROUTE_POLICIES: RoutePolicy[] = [
   // System settings (Super Admin ONLY — strict admin required for payment-method / app-configuration unless permitted)
   { prefix: "/app/settings/payment-method", roles: ["admin", "demo_admin"], permission: "setting_payment_method" },
   { prefix: "/app/settings/app-configuration", roles: ["admin", "demo_admin"], permission: "setting_other_setting" },
+  { prefix: "/app/bodychart-setting", roles: ["admin", "demo_admin"], permission: "setting_body_chart" },
   { prefix: "/app/settings", roles: ["admin", "demo_admin"] },
 
   // Access control & system administration (Super Admin ONLY)

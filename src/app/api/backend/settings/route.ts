@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { connectDB } from "@/lib/db";
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, LOCALE_COOKIE_NAME } from "@/lib/auth";
 import { hasPermission, isSuperAdminRole } from "@/lib/rbac";
+import { AVAILABLE_LOCALES, normalizeLocale } from "@/lib/i18n";
 import { getSettingsMap, upsertSettings, invalidateSettingsCache, BRAND_NAME } from "@/lib/settings";
 import { clearFrontendDataCache } from "@/lib/frontend-data";
 import { sendMailDetailed } from "@/lib/mail";
@@ -24,22 +26,46 @@ export async function GET() {
   }
 
   await connectDB();
-  const [settings, holidays, doctorHolidays, bodychart, clinics, doctors, languages] = await Promise.all([
+  const [settings, holidays, doctorHolidays, bodychartRows, clinics, doctors, languages] = await Promise.all([
     getSettingsMap(),
     Holiday.find({}).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
     DoctorHoliday.find({}).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
-    BodychartSetting.findOne({}).lean<Record<string, unknown>>(),
+    BodychartSetting.find({ deleted_at: null }).sort({ id: 1 }).lean<Array<Record<string, unknown>>>(),
     Clinic.find({ deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     User.find({ user_type: "doctor", deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     Language.find({}).sort({ id: -1 }).limit(300).lean<Array<Record<string, unknown>>>(),
   ]);
+
+  const primaryBodychart = bodychartRows[0] || {};
+  const rawImgHandling = String(settings.image_handling || primaryBodychart.image_handling || "new_image");
+  const normalizedImgHandling =
+    rawImgHandling === "auto" ? "new_image" : rawImgHandling === "manual" ? "Saved_image" : rawImgHandling;
 
   return NextResponse.json({
     status: true,
     settings,
     holidays,
     doctorHolidays,
-    bodychart: bodychart || { full_name: 1, image_handling: "auto", default_width: 760, default_height: 480 },
+    bodychart: {
+      theme_mode: settings.theme_mode || "whiteTheme",
+      Menubar_position: settings.Menubar_position || "top",
+      menu_items: (settings.menu_items || "crop,flip,rotate,draw,shape,icon,text,mask").split(",").filter(Boolean),
+      image_handling: normalizedImgHandling,
+      full_name: Number(settings.bodychart_full_name ?? primaryBodychart.full_name ?? 1),
+      default_width: Number(settings.bodychart_default_width || primaryBodychart.default_width || 760),
+      default_height: Number(settings.bodychart_default_height || primaryBodychart.default_height || 480),
+    },
+    bodychartTemplates: bodychartRows.map((r) => ({
+      id: Number(r.id),
+      uniqueId: String(r.uniqueId || `tpl-${r.id}`),
+      name: String(r.name || "Body Template"),
+      full_url: String(
+        r.full_url ||
+          (r.image_name ? `/dummy-images/body_chart/${r.image_name}` : "/dummy-images/body-chart/body_chart_4.png")
+      ),
+      image_name: String(r.image_name || ""),
+      default: Number(r.default || 0) === 1 ? 1 : 0,
+    })),
     clinics: clinics.map((c) => ({ id: Number(c.id), name: String(c.name) })),
     doctors: doctors.map((d) => ({
       id: Number(d.id),
@@ -146,10 +172,28 @@ export async function POST(request: NextRequest) {
   }
 
   if (action === "save_bodychart") {
-    const existing = await BodychartSetting.findOne({}).lean<{ id: number }>();
+    const menuItemsStr = Array.isArray(body.menu_items)
+      ? body.menu_items.join(",")
+      : String(body.menu_items || "crop,flip,rotate,draw,shape,icon,text,mask");
+    const imgHandling = String(body.image_handling || "new_image");
+
+    await upsertSettings(
+      {
+        theme_mode: String(body.theme_mode || "whiteTheme"),
+        Menubar_position: String(body.Menubar_position || "top"),
+        menu_items: menuItemsStr,
+        image_handling: imgHandling,
+        bodychart_default_width: Number(body.default_width || 760),
+        bodychart_default_height: Number(body.default_height || 480),
+        bodychart_full_name: Number(body.full_name ?? 1),
+      },
+      session.id
+    );
+
+    const existing = await BodychartSetting.findOne({ deleted_at: null }).sort({ id: 1 }).lean<{ id: number }>();
     const payload = {
       full_name: Number(body.full_name ?? 1),
-      image_handling: String(body.image_handling || "auto"),
+      image_handling: imgHandling,
       default_width: Number(body.default_width || 760),
       default_height: Number(body.default_height || 480),
       updated_at: new Date(),
@@ -157,7 +201,14 @@ export async function POST(request: NextRequest) {
     if (existing) {
       await BodychartSetting.updateOne({ id: existing.id }, { $set: payload });
     } else {
-      await createWithAutoId(BodychartSetting, "bodychart_setting", payload);
+      await createWithAutoId(BodychartSetting, "bodychart_setting", {
+        ...payload,
+        name: "Full Body",
+        full_url: "/dummy-images/body-chart/body_chart_4.png",
+        image_name: "body_chart_4.png",
+        uniqueId: Date.now().toString(36),
+        default: 1,
+      });
     }
     return NextResponse.json({ status: true, message: "Body chart settings saved." });
   }
@@ -213,6 +264,14 @@ export async function POST(request: NextRequest) {
   const pairs: Record<string, string | number | boolean> = body.settings || {};
   await upsertSettings(pairs, session.id);
   clearFrontendDataCache();
+  try {
+    revalidatePath("/", "layout");
+    revalidatePath("/");
+    revalidatePath("/app", "layout");
+    revalidatePath("/app/settings");
+  } catch {
+    // ignore outside request render context
+  }
   await logActivity({
     logName: "settings",
     event: "updated",
@@ -220,5 +279,16 @@ export async function POST(request: NextRequest) {
     causerId: session.id,
   });
 
-  return NextResponse.json({ status: true, message: "Settings saved successfully." });
+  const res = NextResponse.json({ status: true, message: "Settings saved successfully." });
+  if (pairs.default_language) {
+    const langStr = String(pairs.default_language).toLowerCase().slice(0, 2);
+    if (langStr in AVAILABLE_LOCALES) {
+      res.cookies.set(LOCALE_COOKIE_NAME, normalizeLocale(langStr), {
+        path: "/",
+        maxAge: 60 * 60 * 24 * 365,
+        sameSite: "lax",
+      });
+    }
+  }
+  return res;
 }

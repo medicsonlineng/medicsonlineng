@@ -3,6 +3,15 @@
 import React, { useState } from "react";
 import { toast } from "sonner";
 import { DEFAULT_LOGOS } from "@/lib/settings-shared";
+import { AVAILABLE_LOCALES, type LocaleCode } from "@/lib/i18n";
+import {
+  PHP_DATE_FORMATS,
+  PHP_TIME_FORMATS,
+  PHP_TIMEZONES,
+  formatWithPhpDate,
+  formatWithPhpTime,
+} from "@/lib/date-format";
+import { useApp } from "@/components/providers/AppProvider";
 
 interface TabProps {
   values: Record<string, string>;
@@ -11,24 +20,6 @@ interface TabProps {
   onSavePairs: (pairs: Record<string, string>, message?: string) => Promise<void>;
   saving: boolean;
 }
-
-const TIMEZONE_OPTIONS = [
-  "Africa/Lagos",
-  "UTC",
-  "Africa/Accra",
-  "Africa/Nairobi",
-  "Africa/Johannesburg",
-  "Africa/Cairo",
-  "Europe/London",
-  "Europe/Paris",
-  "Europe/Berlin",
-  "America/New_York",
-  "America/Chicago",
-  "America/Los_Angeles",
-  "Asia/Dubai",
-  "Asia/Kolkata",
-  "Asia/Singapore",
-];
 
 function SwitchRow({
   id,
@@ -454,28 +445,38 @@ export function ModuleSettingTab({ values, setVal, onSavePairs, saving }: TabPro
 }
 
 export function MiscSettingTab({ values, setVal, onSavePairs, saving }: TabProps) {
+  const { locale } = useApp();
+  const nowPreview = new Date();
+  const activeTz = values.default_time_zone || "Africa/Lagos";
+
+  const handleMiscSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const nextLang = values.default_language || "en";
+    await onSavePairs(
+      {
+        google_analytics: values.google_analytics || "",
+        default_language: nextLang,
+        default_time_zone: values.default_time_zone || "Africa/Lagos",
+        date_formate: values.date_formate || "Y-m-d",
+        time_formate: values.time_formate || "g:i A",
+        data_table_limit: values.data_table_limit || "10",
+        is_dummy_credentials: (values.is_dummy_credentials ?? "0") === "1" ? "1" : "0",
+      },
+      "Misc settings saved!"
+    );
+    if (nextLang !== locale && typeof window !== "undefined") {
+      window.location.reload();
+    }
+  };
+
   return (
     <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSavePairs(
-          {
-            google_analytics: values.google_analytics || "",
-            default_language: values.default_language || "en",
-            default_time_zone: values.default_time_zone || "Africa/Lagos",
-            date_formate: values.date_formate || "Y-m-d",
-            time_formate: values.time_formate || "g:i A",
-            data_table_limit: values.data_table_limit || "15",
-            is_dummy_credentials: (values.is_dummy_credentials ?? "0") === "1" ? "1" : "0",
-          },
-          "Misc settings saved!"
-        );
-      }}
+      onSubmit={handleMiscSubmit}
       className="d-flex flex-column gap-4"
     >
       <div className="pb-2 border-bottom">
         <h6 className="fw-bold mb-1">Misc Settings</h6>
-        <small className="text-muted">Configure Analytics ID, default locale/timezone, date/time formats &amp; DataTable page size.</small>
+        <small className="text-muted">Configure Google Analytics ID, default locale/timezone, date/time formats &amp; DataTable page size.</small>
       </div>
       <div className="row g-3">
         <div className="col-md-4">
@@ -495,22 +496,21 @@ export function MiscSettingTab({ values, setVal, onSavePairs, saving }: TabProps
             value={values.default_language || "en"}
             onChange={(e) => setVal("default_language", e.target.value)}
           >
-            <option value="en">English (en)</option>
-            <option value="ar">العربية (ar)</option>
-            <option value="fr">Français (fr)</option>
-            <option value="es">Español (es)</option>
-            <option value="de">Deutsch (de)</option>
-            <option value="vi">Tiếng Việt (vi)</option>
+            {(Object.keys(AVAILABLE_LOCALES) as LocaleCode[]).map((code) => (
+              <option key={code} value={code}>
+                {AVAILABLE_LOCALES[code].title}
+              </option>
+            ))}
           </select>
         </div>
         <div className="col-md-4">
           <label className="form-label small fw-semibold">Time Zone</label>
           <select
             className="form-select"
-            value={values.default_time_zone || "Africa/Lagos"}
+            value={activeTz}
             onChange={(e) => setVal("default_time_zone", e.target.value)}
           >
-            {TIMEZONE_OPTIONS.map((tz) => (
+            {PHP_TIMEZONES.map((tz) => (
               <option key={tz} value={tz}>{tz}</option>
             ))}
           </select>
@@ -529,7 +529,7 @@ export function MiscSettingTab({ values, setVal, onSavePairs, saving }: TabProps
             <option value="25">25</option>
             <option value="50">50</option>
             <option value="100">100</option>
-            <option value="-1">All (-1)</option>
+            <option value="-1">All</option>
           </select>
         </div>
         <div className="col-md-4">
@@ -539,11 +539,11 @@ export function MiscSettingTab({ values, setVal, onSavePairs, saving }: TabProps
             value={values.date_formate || "Y-m-d"}
             onChange={(e) => setVal("date_formate", e.target.value)}
           >
-            <option value="Y-m-d">Y-m-d (2026-12-08)</option>
-            <option value="d-m-Y">d-m-Y (08-12-2026)</option>
-            <option value="m-d-Y">m-d-Y (12-08-2026)</option>
-            <option value="d/m/Y">d/m/Y (08/12/2026)</option>
-            <option value="M d, Y">M d, Y (Dec 08, 2026)</option>
+            {PHP_DATE_FORMATS.map((fmt) => (
+              <option key={fmt.value} value={fmt.value}>
+                {fmt.value} ({formatWithPhpDate(nowPreview, fmt.value, activeTz)})
+              </option>
+            ))}
           </select>
         </div>
         <div className="col-md-4">
@@ -553,9 +553,11 @@ export function MiscSettingTab({ values, setVal, onSavePairs, saving }: TabProps
             value={values.time_formate || "g:i A"}
             onChange={(e) => setVal("time_formate", e.target.value)}
           >
-            <option value="g:i A">12-Hour (9:30 AM)</option>
-            <option value="h:i A">12-Hour Padded (09:30 AM)</option>
-            <option value="H:i">24-Hour (14:30)</option>
+            {PHP_TIME_FORMATS.map((fmt) => (
+              <option key={fmt.value} value={fmt.value}>
+                {fmt.description} ({formatWithPhpTime(nowPreview, fmt.value, activeTz)})
+              </option>
+            ))}
           </select>
         </div>
       </div>

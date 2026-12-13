@@ -34,6 +34,14 @@ export interface InitialAppBootstrap {
     short_description: string;
   };
   customization: ThemeCustomizationConfig;
+  misc: {
+    google_analytics: string;
+    default_language: string;
+    default_time_zone: string;
+    data_table_limit: string;
+    date_formate: string;
+    time_formate: string;
+  };
 }
 
 export async function getInitialAppBootstrap(): Promise<InitialAppBootstrap> {
@@ -85,6 +93,14 @@ export async function getInitialAppBootstrap(): Promise<InitialAppBootstrap> {
         short_description: settings.short_description || "MedicsOnline: Simplifying online appointments.",
       },
       customization: parseCustomizationFromSettings(settings),
+      misc: {
+        google_analytics: settings.google_analytics || "",
+        default_language: settings.default_language || "en",
+        default_time_zone: settings.default_time_zone || "Africa/Lagos",
+        data_table_limit: settings.data_table_limit || "10",
+        date_formate: settings.date_formate || "Y-m-d",
+        time_formate: settings.time_formate || "g:i A",
+      },
     };
   } catch {
     return {
@@ -122,6 +138,14 @@ export async function getInitialAppBootstrap(): Promise<InitialAppBootstrap> {
         short_description: "MedicsOnline: Simplifying online appointments.",
       },
       customization: DEFAULT_CUSTOMIZATION_CONFIG,
+      misc: {
+        google_analytics: "",
+        default_language: "en",
+        default_time_zone: "Africa/Lagos",
+        data_table_limit: "10",
+        date_formate: "Y-m-d",
+        time_formate: "g:i A",
+      },
     };
   }
 }

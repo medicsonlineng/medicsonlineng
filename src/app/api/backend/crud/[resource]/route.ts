@@ -198,7 +198,8 @@ export async function GET(
   const sp = request.nextUrl.searchParams;
   const search = (sp.get("search") || "").trim();
   const page = Math.max(1, Number(sp.get("page") || 1));
-  const limit = Math.min(500, Math.max(1, Number(sp.get("limit") || 15)));
+  const rawLimit = Number(sp.get("limit") || 15);
+  const limit = rawLimit === -1 ? 1000 : Math.min(500, Math.max(1, rawLimit));
   const statusFilter = sp.get("status");
   const exportFmt = sp.get("export"); // 'csv' | 'xlsx'
 

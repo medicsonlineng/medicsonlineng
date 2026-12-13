@@ -357,8 +357,18 @@ function FrontendSettingContent() {
       }
     }
 
-    let finalPayloadValue = val;
-    if (key === "heder-menu-setting") {
+    let finalPayloadValue: Record<string, unknown> = val;
+    if (key === "section_1") {
+      finalPayloadValue = {
+        ...val,
+        section_1: cur.status,
+        enable_search: isOn(val.enable_search) ? "on" : "off",
+        enable_quick_booking: isOn(val.enable_quick_booking) ? "on" : "off",
+        instant_link: Array.isArray(val.instant_link) ? val.instant_link : [],
+      };
+    } else if (type === "landing-page-setting") {
+      finalPayloadValue = { ...val, [key]: cur.status };
+    } else if (key === "heder-menu-setting") {
       // Preserve dragged DOM order exactly like PHP headingpagesettings()
       const ordered: Record<string, unknown> = { header_setting: cur.status };
       for (const navKey of headerOrder) {
@@ -368,6 +378,16 @@ function FrontendSettingContent() {
       ordered.enable_language = Number(val.enable_language ?? 1) === 1 ? 1 : 0;
       ordered.enable_darknight_mode = Number(val.enable_darknight_mode ?? 1) === 1 ? 1 : 0;
       finalPayloadValue = ordered;
+    } else if (key === "footer-setting") {
+      finalPayloadValue = {
+        ...val,
+        footer_setting: cur.status,
+        enable_quick_link: Number(val.enable_quick_link ?? 1) === 1 ? 1 : 0,
+        enable_top_category: Number(val.enable_top_category ?? 1) === 1 ? 1 : 0,
+        category_id: Array.isArray(val.category_id) ? val.category_id : [],
+        enable_top_service: Number(val.enable_top_service ?? 1) === 1 ? 1 : 0,
+        service_id: Array.isArray(val.service_id) ? val.service_id : [],
+      };
     }
 
     setSaving(true);
@@ -383,8 +403,21 @@ function FrontendSettingContent() {
         }),
       });
       const d = await res.json();
-      if (d.status) toast.success(d.message || "Frontend CMS saved!");
-      else toast.error(d.message || "Failed to save.");
+      if (d.status) {
+        setSections((prev) => ({
+          ...prev,
+          [key]: {
+            ...(prev[key] || { key, type }),
+            type,
+            status: cur.status,
+            value: finalPayloadValue,
+          },
+        }));
+        toast.success(d.message || "Frontend CMS saved!");
+        router.refresh();
+      } else {
+        toast.error(d.message || "Failed to save.");
+      }
     } finally {
       setSaving(false);
     }
@@ -432,11 +465,16 @@ function FrontendSettingContent() {
 
   return (
     <div>
-      <div className="mb-4">
-        <h4 className="fw-bold mb-1">Frontend Settings</h4>
-        <p className="text-muted small mb-0">
-          Configure landing page sections, header navigation menu, and footer visibility
-        </p>
+      <div className="mb-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+          <h4 className="fw-bold mb-1">Frontend Settings</h4>
+          <p className="text-muted small mb-0">
+            Configure landing page sections, header navigation menu, and footer visibility
+          </p>
+        </div>
+        <a href="/" target="_blank" rel="noreferrer" className="btn btn-outline-primary btn-sm">
+          <i className="ph ph-arrow-square-out me-1" /> Preview Public Site
+        </a>
       </div>
 
       {loading ? (
@@ -449,18 +487,18 @@ function FrontendSettingContent() {
           <div className="col-lg-3">
             <div className="card border-0 shadow-sm">
               <div className="card-body setting-pills">
-                <ul className="nav flex-column list-group list-group-flush tabslink gap-2" role="tablist">
+                <ul className="nav nav-pills flex-column list-group list-group-flush tabslink kivi-cms-tabs gap-2" role="tablist">
                   {[
                     { key: "landing-page-setting" as const, label: "Landing Page Settings" },
                     { key: "heder-menu-setting" as const, label: "Header Menu Settings" },
                     { key: "footer-setting" as const, label: "Footer Settings" },
                   ].map((item) => (
-                    <li className="nav-item" key={item.key}>
+                    <li className="nav-item active-menu" key={item.key}>
                       <button
                         type="button"
                         onClick={() => switchMainTab(item.key)}
-                        className={`nav-link w-100 text-start border rounded py-2 px-3 fw-normal ${
-                          mainTab === item.key ? "active bg-primary text-white border-primary" : "text-body"
+                        className={`nav-link btn btn-border w-100 text-start py-2 px-3 fw-normal ${
+                          mainTab === item.key ? "active bg-primary text-white border-primary fw-semibold" : ""
                         }`}
                       >
                         {item.label}
@@ -479,11 +517,11 @@ function FrontendSettingContent() {
                 {/* 1. LANDING PAGE SETTINGS */}
                 {mainTab === "landing-page-setting" && (
                   <>
-                    <ul className="nav nav-tabs nav-fill row-gap-2 column-gap-1 mb-4 kivi-cms-tabs pay-tabs" role="tablist">
+                    <ul className="nav nav-tabs pay-tabs nav-fill tabslink row-gap-2 column-gap-1 mb-4 kivi-cms-tabs" role="tablist">
                       {LANDING_TABS.map((tab) => {
                         const isActive = landingTab === tab.key;
                         return (
-                          <li className="nav-item" key={tab.key}>
+                          <li className="nav-item payment-link" key={tab.key}>
                             <button
                               type="button"
                               onClick={() => switchLandingTab(tab.key)}
@@ -496,7 +534,7 @@ function FrontendSettingContent() {
                                     }
                                   : undefined
                               }
-                              className={`nav-link small ${isActive ? "active bg-primary text-white border-primary fw-semibold" : "text-body"}`}
+                              className={`nav-link small ${isActive ? "active bg-primary text-white border-primary fw-semibold" : ""}`}
                             >
                               {tab.label}
                             </button>
@@ -1032,15 +1070,15 @@ function FrontendSettingContent() {
                                     <i className="ph ph-arrow-down" />
                                   </button>
                                   <div className="form-check form-switch m-0">
-                                    <input
-                                      type="checkbox"
-                                      id={`hdr-${navKey}`}
-                                      className="form-check-input"
-                                      checked={Number(headerSec.value[navKey] ?? 1) === 1}
-                                      onChange={(e) =>
-                                        patchSectionValue("heder-menu-setting", "heder-menu-setting", navKey, e.target.checked ? 1 : 0)
-                                      }
-                                    />
+                                      <input
+                                        type="checkbox"
+                                        id={`hdr-${navKey}`}
+                                        className="form-check-input"
+                                        checked={isOn(headerSec.value[navKey], true)}
+                                        onChange={(e) =>
+                                          patchSectionValue("heder-menu-setting", "heder-menu-setting", navKey, e.target.checked ? 1 : 0)
+                                        }
+                                      />
                                   </div>
                                 </div>
                               </li>
@@ -1067,7 +1105,7 @@ function FrontendSettingContent() {
                                   type="checkbox"
                                   id={`hdr-util-${util.key}`}
                                   className="form-check-input"
-                                  checked={Number(headerSec.value[util.key] ?? 1) === 1}
+                                  checked={isOn(headerSec.value[util.key], true)}
                                   onChange={(e) =>
                                     patchSectionValue("heder-menu-setting", "heder-menu-setting", util.key, e.target.checked ? 1 : 0)
                                   }
@@ -1116,7 +1154,7 @@ function FrontendSettingContent() {
                               type="checkbox"
                               id="enable_quick_link"
                               className="form-check-input"
-                              checked={Number(footerSec.value.enable_quick_link ?? 1) === 1}
+                              checked={isOn(footerSec.value.enable_quick_link, true)}
                               onChange={(e) =>
                                 patchSectionValue("footer-setting", "footer-setting", "enable_quick_link", e.target.checked ? 1 : 0)
                               }
@@ -1133,7 +1171,7 @@ function FrontendSettingContent() {
                               type="checkbox"
                               id="enable_top_category"
                               className="form-check-input"
-                              checked={Number(footerSec.value.enable_top_category ?? 1) === 1}
+                              checked={isOn(footerSec.value.enable_top_category, true)}
                               onChange={(e) =>
                                 patchSectionValue("footer-setting", "footer-setting", "enable_top_category", e.target.checked ? 1 : 0)
                               }
@@ -1141,7 +1179,7 @@ function FrontendSettingContent() {
                           </div>
                         </div>
 
-                        {Number(footerSec.value.enable_top_category ?? 1) === 1 && (
+                        {isOn(footerSec.value.enable_top_category, true) && (
                           <div className="p-3 rounded border bg-body-tertiary">
                             <SearchableMultiSelect
                               label="Select Category"
@@ -1172,7 +1210,7 @@ function FrontendSettingContent() {
                               type="checkbox"
                               id="enable_top_service"
                               className="form-check-input"
-                              checked={Number(footerSec.value.enable_top_service ?? 1) === 1}
+                              checked={isOn(footerSec.value.enable_top_service, true)}
                               onChange={(e) =>
                                 patchSectionValue("footer-setting", "footer-setting", "enable_top_service", e.target.checked ? 1 : 0)
                               }
@@ -1180,7 +1218,7 @@ function FrontendSettingContent() {
                           </div>
                         </div>
 
-                        {Number(footerSec.value.enable_top_service ?? 1) === 1 && (
+                        {isOn(footerSec.value.enable_top_service, true) && (
                           <div className="p-3 rounded border bg-body-tertiary">
                             <SearchableMultiSelect
                               label="Select Service"
