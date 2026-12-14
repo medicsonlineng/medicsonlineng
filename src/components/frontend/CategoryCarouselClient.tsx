@@ -24,7 +24,7 @@ export function CategoryCarouselClient({
     swiperRef.current = new Swiper(el, {
       slidesPerView: 1,
       slidesPerGroup: 1,
-      spaceBetween: 16,
+      spaceBetween: 12,
       speed: 750,
       grabCursor: true,
       allowTouchMove: true,
@@ -50,22 +50,22 @@ export function CategoryCarouselClient({
         576: {
           slidesPerView: 2,
           slidesPerGroup: 1,
-          spaceBetween: 16,
+          spaceBetween: 12,
         },
         768: {
           slidesPerView: 3,
           slidesPerGroup: 1,
-          spaceBetween: 18,
+          spaceBetween: 12,
         },
-        1200: {
+        992: {
           slidesPerView: 4,
           slidesPerGroup: 1,
-          spaceBetween: 20,
+          spaceBetween: 12,
         },
-        1400: {
+        1200: {
           slidesPerView: 5,
           slidesPerGroup: 1,
-          spaceBetween: 20,
+          spaceBetween: 12,
         },
       },
     });

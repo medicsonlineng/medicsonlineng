@@ -37,23 +37,34 @@ export function Breadcrumb({
   );
 }
 
+function formatDurationLabel(minutes?: number | null): string {
+  const total = Math.max(0, Math.round(Number(minutes || 0)));
+  if (!total) return "0 min";
+  const hrs = Math.floor(total / 60);
+  const mins = total % 60;
+  if (hrs > 0 && mins > 0) return `${hrs} hr ${mins} min`;
+  if (hrs > 0) return `${hrs} hr`;
+  return `${mins} min`;
+}
+
 export function CategoryCard({ category }: { category: EnrichedCategory }) {
   return (
     <div className="category-card text-center rounded h-100 d-flex flex-column">
       <Link href={`/services?category_id=${category.id}`} className="d-block text-decoration-none flex-grow-1">
         <div className="category-img d-inline-block">
-          <img
+          <FallbackImg
             src={category.file_url}
+            fallback="/img/frontend/category-1.jpeg"
             alt={category.name}
             loading="lazy"
             decoding="async"
             className="img-fluid rounded-circle object-fit-cover"
           />
         </div>
-        <h6 className="category-content text-capitalize fw-bold mt-4 mb-0 line-count-1">
+        <h6 className="category-content text-capitalize fw-bold mt-4 mb-0">
           {category.name}
         </h6>
-        <p className="mb-0 mt-2 line-count-2 text-muted font-size-14">
+        <p className="mb-0 mt-2 text-capitalize line-count-2 text-muted font-size-14">
           {category.description || `${category.service_count} Available Services`}
         </p>
       </Link>
@@ -80,39 +91,61 @@ export function ServiceCard({
   const clinicLocation = primaryClinic
     ? [primaryClinic.city_name, primaryClinic.state_name].filter(Boolean).join(", ")
     : "";
+  const targetClinicId = bookClinicId || primaryClinic?.id;
+  const bookHref = targetClinicId
+    ? `/booking/${service.id}?clinic_id=${targetClinicId}`
+    : `/booking/${service.id}`;
 
   return (
     <div className="services-card p-3 rounded h-100 d-flex flex-column">
       <div className="position-relative">
-        <Link href={`/service-details/${service.id}`} className="services-img d-block">
-          <img
+        <Link href={`/service-details/${service.id}`} className="services-img d-block overflow-hidden rounded">
+          <FallbackImg
             src={service.file_url}
+            fallback="/img/frontend/services-1.jpg"
             alt={service.name}
             loading="lazy"
             decoding="async"
             className="w-100 object-cover rounded"
-            style={{ height: 190, objectFit: "cover" }}
+            style={{ aspectRatio: "8 / 4.5", objectFit: "cover" }}
           />
         </Link>
-        <div className="d-flex position-absolute gap-2 align-items-center service-meta">
-          {service.is_video_consultancy === 1 && (
-            <div className="service-meta-video bg-success badge">
-              <i className="ph ph-video-camera me-1 font-size-14 fw-bold align-middle" />
-              <span className="font-size-12">Video</span>
-            </div>
-          )}
-          {service.category_name && (
-            <span className="service-meta-dentist badge">{service.category_name}</span>
-          )}
-        </div>
+        {(service.is_video_consultancy === 1 || service.category_name) && (
+          <div
+            className="d-flex position-absolute gap-2 align-items-center flex-wrap service-meta"
+            style={{ right: "0.5rem", zIndex: 2, pointerEvents: "none" }}
+          >
+            {service.is_video_consultancy === 1 && (
+              <Link
+                href="/services?type=video"
+                className="service-meta-video bg-success badge text-white text-decoration-none d-inline-flex align-items-center"
+                style={{ pointerEvents: "auto" }}
+                title="View video consultation services"
+              >
+                <i className="ph ph-video-camera me-1 font-size-14 fw-bold align-middle" />
+                <span className="font-size-12">Video</span>
+              </Link>
+            )}
+            {service.category_name && (
+              <Link
+                href={service.category_id ? `/services?category_id=${service.category_id}` : "/services"}
+                className="service-meta-dentist badge text-decoration-none text-truncate"
+                style={{ pointerEvents: "auto", maxWidth: "100%" }}
+                title={`Browse ${service.category_name} services`}
+              >
+                {service.category_name}
+              </Link>
+            )}
+          </div>
+        )}
       </div>
 
       <h6 className="service-title line-count-1 mt-3">
         <Link href={`/service-details/${service.id}`}>{service.name}</Link>
       </h6>
 
-      <div className="mb-2 pb-1">
-        <div className="service-price d-flex align-items-center gap-3">
+      <div className="mb-3 pb-1">
+        <div className="service-price d-flex align-items-center flex-wrap gap-3">
           {service.discount === 1 && service.discount_value > 0 ? (
             <>
               <div className="d-flex align-items-center gap-2">
@@ -140,46 +173,54 @@ export function ServiceCard({
       </div>
 
       {primaryClinic && (
-        <Link
-          href={`/clinic-details/${primaryClinic.id}`}
-          className="service-clinic-box rounded-2 px-2 py-2 mb-3 text-decoration-none"
-          title={
-            extraClinicsCount > 0
-              ? `${primaryClinic.name} (+${extraClinicsCount} more hospital${extraClinicsCount > 1 ? "s" : ""})`
-              : primaryClinic.name
-          }
-        >
+        <div className="service-clinic-box rounded-2 px-2 py-2 mb-3">
           <div className="service-clinic-row">
-            <div className="service-clinic-main">
+            <Link
+              href={`/clinic-details/${primaryClinic.id}`}
+              className="service-clinic-main text-decoration-none"
+              title={`View ${primaryClinic.name}`}
+            >
               <i className="ph ph-hospital service-clinic-icon flex-shrink-0 font-size-14" />
               <span className="service-clinic-name fw-semibold font-size-13">
                 {primaryClinic.name}
               </span>
-            </div>
+            </Link>
             <div className="d-flex align-items-center gap-1 flex-shrink-0">
               {typeof primaryClinic.distance_km === "number" && (
-                <span className="badge rounded-pill bg-primary-subtle text-primary font-size-11 flex-shrink-0">
+                <Link
+                  href={`/clinic-details/${primaryClinic.id}`}
+                  className="badge rounded-pill bg-primary-subtle text-primary font-size-11 flex-shrink-0 text-decoration-none"
+                  title="Distance from your location"
+                >
                   {primaryClinic.distance_km < 1
                     ? `${Math.round(primaryClinic.distance_km * 1000)} m`
                     : `${primaryClinic.distance_km.toFixed(1)} km`}
-                </span>
+                </Link>
               )}
               {extraClinicsCount > 0 && (
-                <span className="badge rounded-pill bg-primary-subtle text-primary font-size-11 flex-shrink-0">
+                <Link
+                  href={`/service-details/${service.id}#available-clinics`}
+                  className="badge rounded-pill bg-primary-subtle text-primary font-size-11 flex-shrink-0 text-decoration-none"
+                  title={`Available at ${service.clinics.length} hospitals — view all`}
+                >
                   +{extraClinicsCount}
-                </span>
+                </Link>
               )}
             </div>
           </div>
           {clinicLocation && (
-            <div className="service-clinic-loc-row mt-1">
+            <Link
+              href={`/clinic-details/${primaryClinic.id}`}
+              className="service-clinic-loc-row mt-1 text-decoration-none"
+              title={clinicLocation}
+            >
               <i className="ph ph-map-pin-line service-clinic-loc-icon flex-shrink-0 font-size-13" />
               <span className="service-clinic-location font-size-12">
                 {clinicLocation}
               </span>
-            </div>
+            </Link>
           )}
-        </Link>
+        </div>
       )}
 
       <div className="service-duration d-flex align-items-center gap-2 mb-4">
@@ -187,11 +228,11 @@ export function ServiceCard({
           <i className="ph ph-clock" />
           <span className="m-0">Duration:</span>
         </div>
-        <h6 className="m-0">{service.duration_min} Min</h6>
+        <h6 className="m-0">{formatDurationLabel(service.duration_min)}</h6>
       </div>
 
       <Link
-        href={bookClinicId ? `/booking/${service.id}?clinic_id=${bookClinicId}` : `/booking/${service.id}`}
+        href={bookHref}
         className="btn btn-primary-subtle w-100 mt-auto"
       >
         Book Now

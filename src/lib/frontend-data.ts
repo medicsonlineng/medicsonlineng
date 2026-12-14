@@ -238,7 +238,14 @@ export const getEnrichedServices = cache(async (opts?: {
   await connectDB();
   const filter: Record<string, unknown> = { status: 1, deleted_at: null };
   if (opts?.categoryId) filter.category_id = opts.categoryId;
-  if (opts?.type) filter.type = opts.type;
+  if (opts?.type) {
+    const normalizedType = String(opts.type).trim().toLowerCase();
+    if (normalizedType === "video" || normalizedType === "online") {
+      filter.$or = [{ is_video_consultancy: 1 }, { type: { $in: ["online", "video"] } }];
+    } else {
+      filter.type = opts.type;
+    }
+  }
   if (opts?.search) filter.name = new RegExp(opts.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
 
   let allowedIds: number[] | null = opts?.ids && opts.ids.length ? [...opts.ids] : null;

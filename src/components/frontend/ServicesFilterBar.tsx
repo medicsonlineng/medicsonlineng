@@ -30,10 +30,11 @@ export function ServicesFilterBar({
   userGeoSource?: string;
 }) {
   const router = useRouter();
+  const normalizeTypeParam = (val: string) => (val === "video" ? "online" : val);
   const [search, setSearch] = useState(initialSearch);
   const [categoryId, setCategoryId] = useState(initialCategoryId);
   const [clinicId, setClinicId] = useState(initialClinicId);
-  const [consultType, setConsultType] = useState(initialType);
+  const [consultType, setConsultType] = useState(() => normalizeTypeParam(initialType));
   const [locating, setLocating] = useState(false);
   const [revealLocationBadge, setRevealLocationBadge] = useState(false);
   const [geoInfo, setGeoInfo] = useState({
@@ -72,7 +73,7 @@ export function ServicesFilterBar({
     setSearch(initialSearch);
     setCategoryId(initialCategoryId);
     setClinicId(initialClinicId);
-    setConsultType(initialType);
+    setConsultType(initialType === "video" ? "online" : initialType);
   }, [initialSearch, initialCategoryId, initialClinicId, initialType]);
 
   const filteredClinics = useMemo(() => {

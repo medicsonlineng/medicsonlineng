@@ -154,10 +154,15 @@ export async function POST(request: NextRequest) {
       remember ? "30d" : "1d"
     );
 
+    const requestedRedirect = String(body.redirect_to || "/").trim();
+    const safeRedirect =
+      requestedRedirect.startsWith("/") && !requestedRedirect.startsWith("//")
+        ? requestedRedirect
+        : "/";
     const redirect =
       portal === "admin"
         ? getRoleDashboardPath(hydrated.roles, hydrated.user_type)
-        : String(body.redirect_to || "/");
+        : safeRedirect;
 
     const response = NextResponse.json({
       status: true,

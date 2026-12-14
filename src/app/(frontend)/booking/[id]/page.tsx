@@ -1,6 +1,8 @@
 import React from "react";
 import { notFound } from "next/navigation";
 import { getEnrichedClinics, getEnrichedDoctors, getEnrichedServices } from "@/lib/frontend-data";
+import { getRequestUserGeo } from "@/lib/server-geo";
+import { sortClinicsByDistance } from "@/lib/location";
 import { Breadcrumb } from "@/components/frontend/Cards";
 import { BookingWizardClient } from "@/components/frontend/BookingWizardClient";
 
@@ -17,17 +19,19 @@ export default async function BookingPage({
   const sp = await searchParams;
   const serviceId = Number(id);
 
-  const [services, clinics, doctors] = await Promise.all([
+  const [services, clinics, doctors, userGeo] = await Promise.all([
     getEnrichedServices({ ids: [serviceId] }),
     getEnrichedClinics({ serviceId }),
     getEnrichedDoctors({ serviceId }),
+    getRequestUserGeo(),
   ]);
 
   const service = services[0];
   if (!service) notFound();
 
   // Fallback to all active clinics/doctors if service mapping table is sparse
-  const finalClinics = clinics.length > 0 ? clinics : await getEnrichedClinics({ limit: 20 });
+  const rawClinics = clinics.length > 0 ? clinics : await getEnrichedClinics({ limit: 20 });
+  const finalClinics = userGeo ? sortClinicsByDistance(rawClinics, userGeo.lat, userGeo.lng) : rawClinics;
   const finalDoctors = doctors.length > 0 ? doctors : await getEnrichedDoctors({ limit: 20 });
 
   return (

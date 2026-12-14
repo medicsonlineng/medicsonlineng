@@ -16,14 +16,15 @@ const PROTECTED_PATIENT_PATHS = [
 ];
 
 export function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
+  const fullTarget = `${pathname}${search || ""}`;
   const hasSession = Boolean(request.cookies.get("medicsonline_session")?.value);
 
   // Protect backend /app/* routes -> redirect unauthenticated to /admin/login
   if (pathname === "/app" || pathname.startsWith("/app/")) {
     if (!hasSession) {
       const loginUrl = new URL("/admin/login", request.url);
-      loginUrl.searchParams.set("redirect", pathname);
+      loginUrl.searchParams.set("redirect", fullTarget);
       return NextResponse.redirect(loginUrl);
     }
   }
@@ -32,7 +33,7 @@ export function middleware(request: NextRequest) {
   if (PROTECTED_PATIENT_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
     if (!hasSession) {
       const loginUrl = new URL("/login", request.url);
-      loginUrl.searchParams.set("redirect", pathname);
+      loginUrl.searchParams.set("redirect", fullTarget);
       return NextResponse.redirect(loginUrl);
     }
   }

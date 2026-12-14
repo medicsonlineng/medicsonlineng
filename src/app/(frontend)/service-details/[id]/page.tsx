@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getEnrichedClinics, getEnrichedDoctors, getEnrichedServices } from "@/lib/frontend-data";
 import { formatCurrencyAmount, getPrimaryCurrency } from "@/lib/settings";
+import { getRequestUserGeo } from "@/lib/server-geo";
+import { sortClinicsByDistance } from "@/lib/location";
 import { Breadcrumb, ClinicCard, DoctorCard } from "@/components/frontend/Cards";
 
 export const dynamic = "force-dynamic";
@@ -14,15 +16,18 @@ export default async function ServiceDetailsPage({
 }) {
   const { id } = await params;
   const serviceId = Number(id);
-  const [services, clinics, doctors, currency] = await Promise.all([
+  const [services, clinicsRaw, doctors, currency, userGeo] = await Promise.all([
     getEnrichedServices({ ids: [serviceId] }),
     getEnrichedClinics({ serviceId }),
     getEnrichedDoctors({ serviceId }),
     getPrimaryCurrency(),
+    getRequestUserGeo(),
   ]);
 
   const service = services[0];
   if (!service) notFound();
+
+  const clinics = userGeo ? sortClinicsByDistance(clinicsRaw, userGeo.lat, userGeo.lng) : clinicsRaw;
 
   const fmt = (n: number) => formatCurrencyAmount(n, currency);
 
@@ -85,7 +90,7 @@ export default async function ServiceDetailsPage({
           </div>
 
           {clinics.length > 0 && (
-            <div className="mt-5">
+            <div id="available-clinics" className="mt-5">
               <h4 className="fw-semibold mb-4">Available At Clinics</h4>
               <div className="row row-cols-1 row-cols-md-3 g-4">
                 {clinics.map((c) => (
