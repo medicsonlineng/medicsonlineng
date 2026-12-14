@@ -11,6 +11,7 @@ import {
 } from "@/lib/theme-customization";
 import { translate, type LocaleCode, AVAILABLE_LOCALES } from "@/lib/i18n";
 import { formatWithPhpDate, formatWithPhpTime } from "@/lib/date-format";
+import { isChunkLoadError, recoverFromChunkError } from "@/lib/chunk-recovery";
 
 export interface AppMiscSettings {
   google_analytics: string;
@@ -188,6 +189,20 @@ export function AppProvider({
       refreshAuth();
     }
   }, [refreshAuth, initialState]);
+
+  useEffect(() => {
+    const onChunkFailure = (event: ErrorEvent | PromiseRejectionEvent | Event) => {
+      if (isChunkLoadError(event)) {
+        recoverFromChunkError(false);
+      }
+    };
+    window.addEventListener("error", onChunkFailure, true);
+    window.addEventListener("unhandledrejection", onChunkFailure);
+    return () => {
+      window.removeEventListener("error", onChunkFailure, true);
+      window.removeEventListener("unhandledrejection", onChunkFailure);
+    };
+  }, []);
 
   useEffect(() => {
     if (!user) return;
