@@ -409,6 +409,8 @@ async function handleV1Request(
       username: email.split("@")[0] + "_" + Math.floor(Math.random() * 900 + 100),
       email,
       mobile: String(body.mobile || ""),
+      gender: body.gender ? String(body.gender).toLowerCase() : "",
+      address: String(body.address || ""),
       password: await hashPassword(password),
       user_type: "user",
       status: 1,
@@ -1002,25 +1004,40 @@ async function handleV1Request(
   if (routeLower === "user/home/service/list" && method === "GET") {
     const [services, clinics, mappings] = await Promise.all([
       ClinicsService.find({ status: 1, deleted_at: null }).sort({ id: 1 }).lean<Array<Record<string, unknown>>>(),
-      Clinic.find({ status: 1, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
+      Clinic.find({ status: 1, deleted_at: null }).sort({ id: 1 }).lean<Array<Record<string, unknown>>>(),
       ClinicServiceMapping.find({}).lean<Array<Record<string, unknown>>>(),
     ]);
     const clinicMap = new Map(clinics.map((c) => [Number(c.id), c]));
-    const svcClinicMap = new Map(mappings.map((m) => [Number(m.service_id), Number(m.clinic_id)]));
+    const clinicIdsBySvc = new Map<number, number[]>();
+    for (const m of mappings) {
+      const sid = Number(m.service_id);
+      const cid = Number(m.clinic_id);
+      if (!sid || !cid) continue;
+      const arr = clinicIdsBySvc.get(sid) || [];
+      if (!arr.includes(cid)) arr.push(cid);
+      clinicIdsBySvc.set(sid, arr);
+    }
+    const allClinicIds = clinics.map((c) => Number(c.id)).filter(Boolean);
+    const fallbackClinicIds = allClinicIds.length ? allClinicIds : [1];
     const defaultClinic = clinics[0];
 
-    const homeService = services.map((s) => {
+    const homeService: Array<Record<string, unknown>> = [];
+    for (const s of services) {
       const sid = Number(s.id);
-      const cid = svcClinicMap.get(sid) || (defaultClinic ? Number(defaultClinic.id) : 1);
-      const cl = clinicMap.get(cid) || defaultClinic;
-      return {
-        id: sid,
-        name: String(s.name || "Home Service"),
-        hospital_id: cid,
-        hospital_name: String(cl?.name || BRAND_NAME),
-        hospital_address: String(cl?.address || ""),
-      };
-    });
+      const mapped = clinicIdsBySvc.get(sid);
+      const targetCids = mapped && mapped.length > 0 ? mapped : fallbackClinicIds;
+      for (const cid of targetCids) {
+        const cl = clinicMap.get(cid) || defaultClinic;
+        homeService.push({
+          id: sid,
+          name: String(s.name || "Home Service"),
+          hospital_id: cid,
+          hospital_name: String(cl?.name || BRAND_NAME),
+          hospital_address: String(cl?.address || ""),
+          price: String(Number(s.charges || 0)),
+        });
+      }
+    }
 
     return v1Success(["Home services fetched successfully."], { homeService });
   }
@@ -1045,13 +1062,14 @@ async function handleV1Request(
       hospital_id: hospitalId,
       gender: String(body.gender || "male"),
       age: String(body.age || "25"),
-      shift: String(body.shift || "Morning"),
+      shift: String(body.shift || "Morning Shift"),
       time: String(body.time || "10:30 AM"),
       age_type: String(body.age_type || "Year"),
       number: String(body.number || authUser.mobile || ""),
       email: String(body.email || authUser.email),
+      address: String(body.address || ""),
       date: dateStr,
-      investigations: rawInvs,
+      investigations: rawInvs.length ? rawInvs : selectedSvcs.map((s) => Number(s.id)).filter(Boolean),
       message: String(body.message || ""),
       price,
       user_id: authUser.id,
@@ -1095,6 +1113,7 @@ async function handleV1Request(
     const dateStr = String(draft.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
     const timeStr = String(draft.time || "10:30");
 
+    const addrPart = draft.address ? ` | Address: ${draft.address}` : "";
     const appt = await createWithAutoId(Appointment, "appointments", {
       status: "pending",
       start_date_time: `${dateStr} ${timeStr}`,
@@ -1108,7 +1127,7 @@ async function handleV1Request(
       service_price: Number(draft.price || 0),
       service_amount: Number(draft.price || 0),
       total_amount: Number(draft.price || 0),
-      appointment_extra_info: `[HOME_SERVICE] Shift: ${draft.shift || "Morning"} — ${draft.message || ""}`,
+      appointment_extra_info: `[HOME_SERVICE] Shift: ${draft.shift || "Morning"}${addrPart}${draft.message ? ` — ${draft.message}` : ""}`,
       created_by: authUser.id,
     });
 
