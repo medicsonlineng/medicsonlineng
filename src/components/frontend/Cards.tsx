@@ -85,13 +85,14 @@ export function ServiceCard({
 }) {
   const fmt = (n: number) => formatCurrencyAmount(n, currency);
   const baseWithInc = service.charges + service.inclusive_tax_price;
-  const primaryClinic = !hideClinicInfo ? service.clinics?.[0] : undefined;
+  const defaultClinic = service.clinics?.[0];
+  const primaryClinic = !hideClinicInfo ? defaultClinic : undefined;
   const extraClinicsCount =
     !hideClinicInfo && (service.clinics?.length || 0) > 1 ? service.clinics!.length - 1 : 0;
   const clinicLocation = primaryClinic
     ? [primaryClinic.city_name, primaryClinic.state_name].filter(Boolean).join(", ")
     : "";
-  const targetClinicId = bookClinicId || primaryClinic?.id;
+  const targetClinicId = bookClinicId || defaultClinic?.id;
   const bookHref = targetClinicId
     ? `/booking/${service.id}?clinic_id=${targetClinicId}`
     : `/booking/${service.id}`;
@@ -223,7 +224,7 @@ export function ServiceCard({
         </div>
       )}
 
-      <div className="service-duration d-flex align-items-center gap-2 mb-4">
+      <div className="service-duration d-flex align-items-center gap-2 mb-4 mt-auto">
         <div className="d-flex align-items-center gap-2">
           <i className="ph ph-clock" />
           <span className="m-0">Duration:</span>
@@ -233,7 +234,7 @@ export function ServiceCard({
 
       <Link
         href={bookHref}
-        className="btn btn-primary-subtle w-100 mt-auto"
+        className="btn btn-primary-subtle w-100"
       >
         Book Now
       </Link>

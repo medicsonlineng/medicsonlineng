@@ -155,7 +155,7 @@ export default async function HomePage() {
               <div className="row gy-4 row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-4">
                 {featuredServices.map((svc) => (
                   <div key={svc.id} className="col">
-                    <ServiceCard service={svc} currency={currency} />
+                    <ServiceCard service={svc} currency={currency} hideClinicInfo />
                   </div>
                 ))}
               </div>
