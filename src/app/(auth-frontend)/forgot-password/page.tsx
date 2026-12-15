@@ -1,12 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, Suspense } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
+import { appendRedirectParam, sanitizeRedirectPath } from "@/lib/redirect";
 
-export default function ForgotPasswordPage() {
+function ForgotPasswordForm() {
+  const searchParams = useSearchParams();
   const { branding } = useApp();
+  const redirectParam = sanitizeRedirectPath(
+    searchParams.get("redirect") || searchParams.get("next") || searchParams.get("intended"),
+    "/"
+  );
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
@@ -74,7 +81,10 @@ export default function ForgotPasswordPage() {
               </form>
             )}
             <div className="mt-4">
-              <Link href="/login" className="font-size-14 fw-semibold">
+              <Link
+                href={appendRedirectParam("/login", redirectParam)}
+                className="font-size-14 fw-semibold"
+              >
                 Back to Sign In
               </Link>
             </div>
@@ -82,5 +92,19 @@ export default function ForgotPasswordPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function ForgotPasswordPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-vh-100 d-flex align-items-center justify-content-center">
+          Loading...
+        </div>
+      }
+    >
+      <ForgotPasswordForm />
+    </Suspense>
   );
 }

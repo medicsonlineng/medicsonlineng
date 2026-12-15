@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
 import { AVAILABLE_LOCALES, type LocaleCode } from "@/lib/i18n-shared";
+import { appendRedirectParam } from "@/lib/redirect";
 import { PortalDropdown } from "@/components/common/PortalDropdown";
 
 interface HeaderNotif {
@@ -51,6 +52,10 @@ export function FrontendHeader({
   const [loggingOut, setLoggingOut] = useState(false);
   const [notifications, setNotifications] = useState<HeaderNotif[]>([]);
   const [loadingNotifs, setLoadingNotifs] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [loginHref, setLoginHref] = useState(() =>
+    appendRedirectParam("/login", pathname || "/")
+  );
 
   const notifBtnRef = useRef<HTMLButtonElement>(null);
   const langBtnRef = useRef<HTMLButtonElement>(null);
@@ -59,13 +64,28 @@ export function FrontendHeader({
   const isPatient = Boolean(user && (user.roles.includes("user") || user.user_type === "user"));
   const isStaff = Boolean(user && !isPatient);
 
-  // Close menus on route change
+  // Track scroll position for sticky navbar elevation
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 10);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  const syncLoginHref = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const fullNow = `${window.location.pathname}${window.location.search}`;
+    setLoginHref(appendRedirectParam("/login", fullNow));
+  }, []);
+
+  // Close menus on route change and keep login redirect URL synced with current page
   useEffect(() => {
     setMobileOpen(false);
     setLangOpen(false);
     setNotifOpen(false);
     setUserMenuOpen(false);
-  }, [pathname]);
+    syncLoginHref();
+  }, [pathname, syncLoginHref]);
 
   // Close mobile drawer on Escape
   useEffect(() => {
@@ -73,11 +93,7 @@ export function FrontendHeader({
       if (e.key === "Escape") setMobileOpen(false);
     };
     window.addEventListener("keydown", onKey);
-    const headerEnabled =
-    Number(headerConfig._status ?? headerConfig.header_setting ?? 1) === 1 &&
-    Number(headerConfig.header_setting ?? headerConfig._status ?? 1) === 1;
-
-  return () => window.removeEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   const navigateAndClose = (href: string) => {
@@ -108,11 +124,7 @@ export function FrontendHeader({
       if (notifOpen) fetchNotifs();
     };
     window.addEventListener("medics:notifications-updated", onUpdate);
-    const headerEnabled =
-    Number(headerConfig._status ?? headerConfig.header_setting ?? 1) === 1 &&
-    Number(headerConfig.header_setting ?? headerConfig._status ?? 1) === 1;
-
-  return () => window.removeEventListener("medics:notifications-updated", onUpdate);
+    return () => window.removeEventListener("medics:notifications-updated", onUpdate);
   }, [notifOpen, fetchNotifs]);
 
   const openNotifMenu = async () => {
@@ -219,7 +231,11 @@ export function FrontendHeader({
 
   return (
     <>
-      <header className="header-center-home header-default header-sticky header-one kivi-frontend-header">
+      <header
+        className={`header-center-home header-default header-sticky header-one kivi-frontend-header${
+          scrolled ? " kivi-header-scrolled" : ""
+        }`}
+      >
         <nav className="nav navbar navbar-expand-xl iq-navbar header-hover-menu py-xl-0">
           <div className="container-fluid navbar-inner">
             <div className="d-flex align-items-center justify-content-between w-100 landing-header gap-2">
@@ -311,11 +327,8 @@ export function FrontendHeader({
                           .map((item) => {
                             const active =
                               item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-                            const headerEnabled =
-    Number(headerConfig._status ?? headerConfig.header_setting ?? 1) === 1 &&
-    Number(headerConfig.header_setting ?? headerConfig._status ?? 1) === 1;
 
-  return (
+                            return (
                               <li key={item.href} className="nav-item">
                                 <Link
                                   href={item.href}
@@ -771,7 +784,12 @@ export function FrontendHeader({
                       </li>
                     ) : (
                       <li className="nav-item">
-                        <Link href="/login" className="btn btn-secondary login-btn px-3 px-md-4">
+                        <Link
+                          href={loginHref}
+                          onMouseEnter={syncLoginHref}
+                          onFocus={syncLoginHref}
+                          className="btn btn-secondary login-btn px-3 px-md-4"
+                        >
                           {t("frontend.login", "Login")}
                         </Link>
                       </li>

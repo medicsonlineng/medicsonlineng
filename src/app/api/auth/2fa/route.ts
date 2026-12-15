@@ -11,8 +11,9 @@ import {
   setSessionCookie,
   hydrateAuthUser,
 } from "@/lib/auth";
-import { BRAND_NAME } from "@/lib/settings";
+import { BRAND_NAME, resolveRequestOrigin } from "@/lib/settings";
 import { sendMail } from "@/lib/mail";
+import { sanitizeRedirectPath } from "@/lib/redirect";
 
 export async function GET() {
   try {
@@ -142,11 +143,16 @@ export async function POST(request: NextRequest) {
 
     const hydrated = await hydrateAuthUser(pending.uid);
     const token = await signSessionToken({ uid: pending.uid, role: "user", kind: "user" }, "30d");
+    const safeRedirect = sanitizeRedirectPath(
+      body.redirect_to || pending.redirect,
+      "/",
+      resolveRequestOrigin(request)
+    );
 
     const response = NextResponse.json({
       status: true,
       user: hydrated,
-      redirect: String(body.redirect_to || "/"),
+      redirect: safeRedirect,
       message: "Verification successful.",
     });
     setSessionCookie(response, token, true);

@@ -1,16 +1,22 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
+import { appendRedirectParam, sanitizeRedirectPath } from "@/lib/redirect";
 
 type SignupRole = "user" | "vendor" | "doctor" | "pharma";
 
-export default function PatientRegisterPage() {
+function PatientRegisterForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { branding, theme, refreshAuth, flags } = useApp();
+  const redirectParam = sanitizeRedirectPath(
+    searchParams.get("redirect") || searchParams.get("next") || searchParams.get("intended"),
+    "/"
+  );
 
   const [role, setRole] = useState<SignupRole>("user");
   const [clinics, setClinics] = useState<Array<{ id: number; name: string }>>([]);
@@ -152,6 +158,7 @@ export default function PatientRegisterPage() {
           ...form,
           user_type: role,
           clinic_id: form.clinic_id ? Number(form.clinic_id) : undefined,
+          redirect_to: redirectParam,
         }),
       });
       const data = await res.json();
@@ -166,7 +173,7 @@ export default function PatientRegisterPage() {
       }
       await refreshAuth();
       toast.success("Account created! Welcome to MedicsOnline.");
-      router.push("/");
+      router.push(data.redirect || redirectParam || "/");
       router.refresh();
     } catch {
       setErrorMsg("Unable to register right now.");
@@ -568,7 +575,14 @@ export default function PatientRegisterPage() {
 
                     <div className="text-center mt-4 font-size-14">
                       <span className="text-body">Already have an account? </span>
-                      <Link href={role === "user" ? "/login" : "/admin/login"} className="text-secondary fw-bold">
+                      <Link
+                        href={
+                          role === "user"
+                            ? appendRedirectParam("/login", redirectParam)
+                            : "/admin/login"
+                        }
+                        className="text-secondary fw-bold"
+                      >
                         Sign In
                       </Link>
                     </div>
@@ -580,5 +594,19 @@ export default function PatientRegisterPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function PatientRegisterPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-vh-100 d-flex align-items-center justify-content-center">
+          Loading...
+        </div>
+      }
+    >
+      <PatientRegisterForm />
+    </Suspense>
   );
 }

@@ -11,6 +11,7 @@ import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
 import { readUserGeoClient, USER_GEO_EVENT, type UserGeoLocation } from "@/lib/geo-cookie";
 import { useApp } from "@/components/providers/AppProvider";
 import { getGatewayDisplayLabel, getGatewayIconUrl } from "@/lib/payment-gateways";
+import { appendRedirectParam } from "@/lib/redirect";
 import {
   computeSlotsFromBundle,
   formatLocalDateYMD,
@@ -243,9 +244,18 @@ export function HomeBannerClient({
     return () => controller.abort();
   }, [selectedServiceId, selectedClinicId, appointmentDate, todayStr, tomorrowStr, didAutoAdvanceDate, quickBundles]);
 
+  const buildQuickBookingTarget = () => {
+    const qs = new URLSearchParams();
+    if (selectedClinicId) qs.set("clinic_id", selectedClinicId);
+    if (appointmentDate) qs.set("date", appointmentDate);
+    if (selectedSlot) qs.set("slot", selectedSlot);
+    const q = qs.toString();
+    return q ? `/booking/${selectedServiceId}?${q}` : `/booking/${selectedServiceId}`;
+  };
+
   const handleQuickBookSubmit = async () => {
     if (!user) {
-      router.push(`/login?redirect=/booking/${selectedServiceId}?clinic_id=${selectedClinicId}&date=${appointmentDate}`);
+      router.push(appendRedirectParam("/login", buildQuickBookingTarget()));
       return;
     }
     if (!payMethod) {
@@ -646,9 +656,7 @@ export function HomeBannerClient({
                           disabled={!selectedServiceId || !selectedClinicId || !selectedSlot}
                           onClick={() => {
                             if (!user) {
-                              router.push(
-                                `/booking/${selectedServiceId}?clinic_id=${selectedClinicId}&date=${appointmentDate}`
-                              );
+                              router.push(appendRedirectParam("/login", buildQuickBookingTarget()));
                             } else {
                               setShowPayModal(true);
                             }

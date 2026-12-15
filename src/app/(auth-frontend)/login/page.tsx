@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
+import { appendRedirectParam, sanitizeRedirectPath } from "@/lib/redirect";
 
 function PatientLoginForm() {
   const router = useRouter();
@@ -12,7 +13,10 @@ function PatientLoginForm() {
   const { branding, flags, theme, t, refreshAuth } = useApp();
 
   const useGoogle2fa = searchParams.get("google2fa") === "1";
-  const redirectParam = searchParams.get("redirect") || searchParams.get("next") || "/";
+  const redirectParam = sanitizeRedirectPath(
+    searchParams.get("redirect") || searchParams.get("next") || searchParams.get("intended"),
+    "/"
+  );
   const urlError = searchParams.get("error");
 
   const [email, setEmail] = useState(flags.dummyCredentials ? "patient@medicsonline.ng" : "");
@@ -136,7 +140,10 @@ function PatientLoginForm() {
                         />
                         <span className="ms-2 font-size-14">{t("messages.remember_me", "Remember Me")}</span>
                       </label>
-                      <Link href="/forgot-password" className="fw-semibold font-size-14 fst-italic">
+                      <Link
+                        href={appendRedirectParam("/forgot-password", redirectParam)}
+                        className="fw-semibold font-size-14 fst-italic"
+                      >
                         {t("messages.forgot_password", "Forgot Password?")}
                       </Link>
                     </div>
@@ -149,14 +156,21 @@ function PatientLoginForm() {
                       >
                         {submitting ? "Signing in..." : t("messages.sign_in", "Sign In")}
                       </button>
-                      <a href="/api/auth/google" className="btn px-3 google-btn" title="Continue with Google">
+                      <a
+                        href={appendRedirectParam("/api/auth/google", redirectParam)}
+                        className="btn px-3 google-btn"
+                        title="Continue with Google"
+                      >
                         <img src="/img/logo/google.svg" width={18} height={18} alt="Google" />
                       </a>
                     </div>
 
                     <div className="d-flex justify-content-center flex-wrap gap-1 mt-4 mb-2">
                       <Link
-                        href={useGoogle2fa ? "/login" : "/login?google2fa=1"}
+                        href={appendRedirectParam(
+                          useGoogle2fa ? "/login" : "/login?google2fa=1",
+                          redirectParam
+                        )}
                         className="font-size-14 fw-bold"
                       >
                         {useGoogle2fa
@@ -169,7 +183,10 @@ function PatientLoginForm() {
                       <span className="font-size-14 text-body">
                         {t("messages.not_a_member", "Not a member?")}
                       </span>
-                      <Link href="/register" className="text-secondary font-size-14 fw-bold">
+                      <Link
+                        href={appendRedirectParam("/register", redirectParam)}
+                        className="text-secondary font-size-14 fw-bold"
+                      >
                         {t("messages.register_now", "Register Now")}
                       </Link>
                     </div>

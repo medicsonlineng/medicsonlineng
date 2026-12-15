@@ -35,7 +35,7 @@ export function ServiceDetailsBookButton({
   const href = nearestClinicId ? `/booking/${serviceId}?clinic_id=${nearestClinicId}` : `/booking/${serviceId}`;
 
   return (
-    <Link href={href} className="btn btn-secondary btn-lg px-5">
+    <Link href={href} prefetch={false} className="btn btn-secondary btn-lg px-5">
       <i className="ph ph-calendar-plus me-2" /> Book Appointment Now
     </Link>
   );

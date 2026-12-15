@@ -109,6 +109,7 @@ export default async function ClinicDetailsPage({
                   <div className="mt-3">
                     <Link
                       href={bookAppointmentHref}
+                      prefetch={false}
                       className="btn btn-secondary w-100 fw-semibold d-inline-flex align-items-center justify-content-center gap-2"
                     >
                       <i className="ph ph-calendar-plus" />

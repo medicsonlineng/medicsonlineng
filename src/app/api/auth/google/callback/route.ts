@@ -11,6 +11,7 @@ import {
 } from "@/lib/settings";
 import { User, Role, ModelHasRole, Wallet, createWithAutoId } from "@/models";
 import { getRoleDashboardPath, hashPassword, signSessionToken, setSessionCookie } from "@/lib/auth";
+import { appendRedirectParam, sanitizeRedirectPath } from "@/lib/redirect";
 
 function isAllowedHandoffOrigin(origin: string): boolean {
   try {
@@ -35,14 +36,25 @@ export async function GET(request: NextRequest) {
     typeof stateData?.ret === "string" && isAllowedHandoffOrigin(stateData.ret)
       ? stateData.ret
       : baseUrl;
+  const requestedRedirect = sanitizeRedirectPath(
+    typeof stateData?.rd === "string" ? stateData.rd : "/",
+    "/",
+    returnOrigin
+  );
+  const loginErrUrl = (msg: string) =>
+    appendRedirectParam(
+      `${returnOrigin}/login?error=${encodeURIComponent(msg)}`,
+      requestedRedirect,
+      returnOrigin
+    );
 
   const oauthError = request.nextUrl.searchParams.get("error");
   if (oauthError) {
-    return NextResponse.redirect(`${returnOrigin}/login?error=${encodeURIComponent(`Google OAuth error: ${oauthError}`)}`);
+    return NextResponse.redirect(loginErrUrl(`Google OAuth error: ${oauthError}`));
   }
 
   const code = request.nextUrl.searchParams.get("code");
-  if (!code) return NextResponse.redirect(`${returnOrigin}/login?error=Google+OAuth+cancelled`);
+  if (!code) return NextResponse.redirect(loginErrUrl("Google OAuth cancelled"));
 
   try {
     const settings = await getSettingsMap();
@@ -54,9 +66,7 @@ export async function GET(request: NextRequest) {
         : `${oauthOrigin}/api/auth/google/callback`;
 
     if (!clientId || !clientSecret) {
-      return NextResponse.redirect(
-        `${returnOrigin}/login?error=${encodeURIComponent("Google OAuth Client ID/Secret not configured.")}`
-      );
+      return NextResponse.redirect(loginErrUrl("Google OAuth Client ID/Secret not configured."));
     }
 
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
@@ -77,7 +87,7 @@ export async function GET(request: NextRequest) {
     };
     if (!tokenJson.access_token) {
       const detail = tokenJson.error_description || tokenJson.error || "Google token exchange failed";
-      return NextResponse.redirect(`${returnOrigin}/login?error=${encodeURIComponent(detail)}`);
+      return NextResponse.redirect(loginErrUrl(detail));
     }
 
     const profileRes = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
@@ -92,16 +102,14 @@ export async function GET(request: NextRequest) {
     };
 
     if (!profile.email) {
-      return NextResponse.redirect(`${returnOrigin}/login?error=Google+profile+missing+email`);
+      return NextResponse.redirect(loginErrUrl("Google profile missing email"));
     }
 
     await connectDB();
     const email = profile.email.toLowerCase();
     let user = await User.findOne({ email, deleted_at: null }).lean<Record<string, unknown>>();
     if (user && (Number(user.is_banned ?? 0) === 1 || Number(user.status ?? 1) === 0)) {
-      return NextResponse.redirect(
-        `${returnOrigin}/login?error=${encodeURIComponent("Your account is suspended or inactive.")}`
-      );
+      return NextResponse.redirect(loginErrUrl("Your account is suspended or inactive."));
     }
     if (!user) {
       const created = await createWithAutoId(User, "users", {
@@ -143,7 +151,10 @@ export async function GET(request: NextRequest) {
       { uid: Number(user.id), role: userType, kind: isStaff ? "admin" : "user" },
       "30d"
     );
-    const dest = getRoleDashboardPath([userType], userType);
+    const dest =
+      !isStaff && requestedRedirect !== "/"
+        ? requestedRedirect
+        : getRoleDashboardPath([userType], userType);
 
     if (returnOrigin !== baseUrl) {
       const handoff = signOAuthState({ t: token, dest });
@@ -157,6 +168,6 @@ export async function GET(request: NextRequest) {
     return res;
   } catch (err) {
     console.error("[Google OAuth Callback]", err);
-    return NextResponse.redirect(`${returnOrigin}/login?error=Google+login+error`);
+    return NextResponse.redirect(loginErrUrl("Google login error"));
   }
 }

@@ -14,7 +14,13 @@ export default async function BookingPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ clinic_id?: string; doctor_id?: string; date?: string }>;
+  searchParams: Promise<{
+    clinic_id?: string;
+    doctor_id?: string;
+    date?: string;
+    slot?: string;
+    step?: string;
+  }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -58,6 +64,8 @@ export default async function BookingPage({
         initialClinicId={sp.clinic_id ? Number(sp.clinic_id) : undefined}
         initialDoctorId={sp.doctor_id ? Number(sp.doctor_id) : undefined}
         initialDate={sp.date}
+        initialSlot={sp.slot}
+        initialStep={sp.step !== undefined ? Number(sp.step) : undefined}
         initialTodayStr={slotBundleData.todayStr}
         initialSlotBundles={slotBundleData.bundles}
       />

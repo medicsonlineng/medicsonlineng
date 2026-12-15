@@ -180,6 +180,7 @@ export function ServiceCard({
 
       <Link
         href={bookHref}
+        prefetch={false}
         className="btn btn-primary-subtle w-100"
       >
         Book Now

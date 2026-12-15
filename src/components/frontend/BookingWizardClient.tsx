@@ -10,6 +10,7 @@ import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
 import { LocationPickerMap } from "@/components/common/LocationPickerMap";
 import { useApp } from "@/components/providers/AppProvider";
 import { getGatewayDisplayLabel, getGatewayIconUrl } from "@/lib/payment-gateways";
+import { appendRedirectParam } from "@/lib/redirect";
 import {
   computeSlotsFromBundle,
   findNextAvailableDateFromBundle,
@@ -39,6 +40,8 @@ export function BookingWizardClient({
   initialClinicId,
   initialDoctorId,
   initialDate,
+  initialSlot,
+  initialStep,
   initialTodayStr,
   initialSlotBundles,
 }: {
@@ -48,6 +51,8 @@ export function BookingWizardClient({
   initialClinicId?: number;
   initialDoctorId?: number;
   initialDate?: string;
+  initialSlot?: string;
+  initialStep?: number;
   initialTodayStr?: string;
   initialSlotBundles?: Record<string, ClinicDoctorScheduleBundle>;
 }) {
@@ -83,19 +88,33 @@ export function BookingWizardClient({
     doctors[0] ||
     null;
 
-  const startStep =
+  const initialClinicMatchedDoctors = initialClinicObj
+    ? doctors.filter((d) => d.clinic_ids.length === 0 || d.clinic_ids.includes(initialClinicObj.id))
+    : doctors;
+
+  const computedDefaultStep =
     initialClinicId && (initialDoctorId || doctorLocked)
       ? 2
       : doctorLocked && doctorScopedClinics.length === 1
       ? 2
+      : initialClinicId && initialClinicMatchedDoctors.length === 1 && Boolean(initialSlot)
+      ? 2
       : initialClinicId
       ? 1
       : 0;
+  const startStep =
+    typeof initialStep === "number" &&
+    Number.isInteger(initialStep) &&
+    initialStep >= 0 &&
+    initialStep <= 3
+      ? initialStep
+      : computedDefaultStep;
 
   const validInitialDate =
     initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) && initialDate >= todayStr
       ? initialDate
       : todayStr;
+  const cleanInitialSlot = typeof initialSlot === "string" ? initialSlot.trim() : "";
 
   const steps = ["Choose Clinic", "Choose Doctor", "Choose Date & Time", "Review & Pay"];
   const [step, setStep] = useState<number>(startStep);
@@ -110,7 +129,9 @@ export function BookingWizardClient({
     Record<string, { rawSlots: string[]; formattedSlots: string[] }>
   >({});
   const verifiedKeysRef = useRef<Set<string>>(new Set());
-  const [selectedSlot, setSelectedSlot] = useState<string>("");
+  const didApplyInitialSlotRef = useRef<boolean>(false);
+  const didRestoreDraftRef = useRef<boolean>(false);
+  const [selectedSlot, setSelectedSlot] = useState<string>(cleanInitialSlot);
   const [loadingSlots, setLoadingSlots] = useState(false);
 
   const [bookForOthers, setBookForOthers] = useState(false);
@@ -199,8 +220,71 @@ export function BookingWizardClient({
   }, []);
 
   useEffect(() => {
-    loadOtherPatients();
-  }, [loadOtherPatients]);
+    if (user) {
+      void loadOtherPatients();
+    } else {
+      setOtherPatients([]);
+    }
+  }, [user, loadOtherPatients]);
+
+  const draftStorageKey = `medics_booking_draft_${service.id}`;
+
+  useEffect(() => {
+    if (!user || didRestoreDraftRef.current || typeof window === "undefined") return;
+    didRestoreDraftRef.current = true;
+    try {
+      const raw = window.sessionStorage.getItem(draftStorageKey);
+      if (!raw) return;
+      window.sessionStorage.removeItem(draftStorageKey);
+      const draft = JSON.parse(raw) as {
+        clinicId?: number;
+        doctorId?: number;
+        appointmentDate?: string;
+        selectedSlot?: string;
+        bookForOthers?: boolean;
+        selectedOtherId?: number | null;
+        medicalHistory?: string;
+        paymentMethod?: string;
+        step?: number;
+        savedAt?: number;
+      };
+      if (draft.savedAt && Date.now() - draft.savedAt > 30 * 60 * 1000) return;
+      if (draft.clinicId) {
+        const matchedClinic = clinics.find((c) => c.id === Number(draft.clinicId));
+        if (matchedClinic) setSelectedClinic(matchedClinic);
+      }
+      if (draft.doctorId) {
+        const matchedDoc = doctors.find(
+          (d) => d.doctor_id === Number(draft.doctorId) || d.id === Number(draft.doctorId)
+        );
+        if (matchedDoc) setSelectedDoctor(matchedDoc);
+      }
+      if (
+        draft.appointmentDate &&
+        /^\d{4}-\d{2}-\d{2}$/.test(draft.appointmentDate) &&
+        draft.appointmentDate >= todayStr
+      ) {
+        setAppointmentDate(draft.appointmentDate);
+      }
+      if (draft.selectedSlot) setSelectedSlot(draft.selectedSlot);
+      if (typeof draft.bookForOthers === "boolean") setBookForOthers(draft.bookForOthers);
+      if (draft.selectedOtherId !== undefined) setSelectedOtherId(draft.selectedOtherId);
+      if (typeof draft.medicalHistory === "string") setMedicalHistory(draft.medicalHistory);
+      if (typeof draft.paymentMethod === "string" && draft.paymentMethod) {
+        setPaymentMethod(draft.paymentMethod);
+      }
+      if (
+        typeof draft.step === "number" &&
+        Number.isInteger(draft.step) &&
+        draft.step >= 0 &&
+        draft.step <= 3
+      ) {
+        setStep(draft.step);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [user, draftStorageKey, clinics, doctors, todayStr]);
 
   // Recalculate pricing whenever clinic or doctor changes
   useEffect(() => {
@@ -217,9 +301,13 @@ export function BookingWizardClient({
       .then((d) => {
         if (d.status) {
           setPricing(d);
-          if (d.payment_methods?.length && !d.payment_methods.includes(paymentMethod)) {
-            setPaymentMethod(d.payment_methods[0]);
-          }
+          setPaymentMethod((prev) =>
+            d.payment_methods?.length
+              ? prev && d.payment_methods.includes(prev)
+                ? prev
+                : d.payment_methods[0]
+              : ""
+          );
         }
       });
   }, [service.id, selectedClinic?.id, selectedDoctor?.id, selectedDoctor?.doctor_id]);
@@ -260,13 +348,20 @@ export function BookingWizardClient({
   // Keep selectedSlot valid whenever slots change
   useEffect(() => {
     if (slots.length === 0) {
-      if (selectedSlot !== "") setSelectedSlot("");
+      if (!loadingSlots && selectedSlot !== "") setSelectedSlot("");
       return;
+    }
+    if (cleanInitialSlot && !didApplyInitialSlotRef.current) {
+      didApplyInitialSlotRef.current = true;
+      if (slots.includes(cleanInitialSlot)) {
+        setSelectedSlot(cleanInitialSlot);
+        return;
+      }
     }
     if (!selectedSlot || !slots.includes(selectedSlot)) {
       setSelectedSlot(slots[0]);
     }
-  }, [slots, selectedSlot]);
+  }, [slots, selectedSlot, loadingSlots, cleanInitialSlot]);
 
   // Background live verification (or fetch + cache bundle when preloaded bundle is missing)
   useEffect(() => {
@@ -348,12 +443,44 @@ export function BookingWizardClient({
     }
   };
 
-  const loginRedirectUrl = `/login?redirect=${encodeURIComponent(
-    `/booking/${service.id}?clinic_id=${selectedClinic?.id || ""}&doctor_id=${selectedDoctor?.doctor_id || ""}`
-  )}`;
+  const buildBookingRedirectTarget = () => {
+    const qs = new URLSearchParams();
+    if (selectedClinic?.id) qs.set("clinic_id", String(selectedClinic.id));
+    if (selectedDoctor?.doctor_id) qs.set("doctor_id", String(selectedDoctor.doctor_id));
+    if (appointmentDate) qs.set("date", appointmentDate);
+    if (selectedSlot) qs.set("slot", selectedSlot);
+    qs.set("step", String(step));
+    return `/booking/${service.id}?${qs.toString()}`;
+  };
+
+  const loginRedirectUrl = appendRedirectParam("/login", buildBookingRedirectTarget());
+
+  const saveBookingDraftForLogin = () => {
+    if (typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({
+          clinicId: selectedClinic?.id,
+          doctorId: selectedDoctor?.doctor_id,
+          appointmentDate,
+          selectedSlot,
+          bookForOthers,
+          selectedOtherId,
+          medicalHistory,
+          paymentMethod,
+          step,
+          savedAt: Date.now(),
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const handleConfirmBooking = async () => {
     if (!user) {
+      saveBookingDraftForLogin();
       toast.info("Please sign in to complete your appointment booking.");
       router.push(loginRedirectUrl);
       return;
@@ -816,7 +943,11 @@ export function BookingWizardClient({
                     <span className="font-size-14">
                       <i className="ph ph-info me-1" /> Sign in to your MedicsOnline account to confirm and pay for this booking.
                     </span>
-                    <Link href={loginRedirectUrl} className="btn btn-sm btn-primary">
+                    <Link
+                      href={loginRedirectUrl}
+                      onClick={saveBookingDraftForLogin}
+                      className="btn btn-sm btn-primary"
+                    >
                       Sign In Now
                     </Link>
                   </div>

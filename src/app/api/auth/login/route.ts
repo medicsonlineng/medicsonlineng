@@ -11,7 +11,8 @@ import {
   PENDING_2FA_COOKIE,
 } from "@/lib/auth";
 import { sendMail } from "@/lib/mail";
-import { BRAND_NAME, isMultiVendor } from "@/lib/settings";
+import { BRAND_NAME, isMultiVendor, resolveRequestOrigin } from "@/lib/settings";
+import { appendRedirectParam, sanitizeRedirectPath } from "@/lib/redirect";
 
 export async function POST(request: NextRequest) {
   try {
@@ -111,6 +112,9 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const requestOrigin = resolveRequestOrigin(request);
+    const safeRedirect = sanitizeRedirectPath(body.redirect_to, "/", requestOrigin);
+
     // Optional 2FA challenge on patient login (exact KiviCare parity)
     if (portal === "frontend" && (use2FA || Number(user.is_google_authentication) === 1)) {
       const mode: "email" | "google2fa" =
@@ -131,12 +135,17 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const pendingToken = await signPending2FAToken({ uid: userId, email, mode });
+      const pendingToken = await signPending2FAToken({
+        uid: userId,
+        email,
+        mode,
+        redirect: safeRedirect,
+      });
       const res = NextResponse.json({
         status: true,
         requires_2fa: true,
         mode,
-        redirect: `/multi-factor-auth?mode=${mode}`,
+        redirect: appendRedirectParam(`/multi-factor-auth?mode=${mode}`, safeRedirect),
         message: "Verification required.",
       });
       res.cookies.set(PENDING_2FA_COOKIE, pendingToken, {
@@ -154,11 +163,6 @@ export async function POST(request: NextRequest) {
       remember ? "30d" : "1d"
     );
 
-    const requestedRedirect = String(body.redirect_to || "/").trim();
-    const safeRedirect =
-      requestedRedirect.startsWith("/") && !requestedRedirect.startsWith("//")
-        ? requestedRedirect
-        : "/";
     const redirect =
       portal === "admin"
         ? getRoleDashboardPath(hydrated.roles, hydrated.user_type)

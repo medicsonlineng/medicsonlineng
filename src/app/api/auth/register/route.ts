@@ -19,7 +19,8 @@ import { ensureDefaultClinicSessions, ensureDefaultDoctorSessions, slugify } fro
 import { hashPassword, signSessionToken, setSessionCookie, hydrateAuthUser } from "@/lib/auth";
 import { sendMail } from "@/lib/mail";
 import { dispatchNotification } from "@/lib/notifications";
-import { BRAND_NAME, isMultiVendor, resolveEmailBaseUrl } from "@/lib/settings";
+import { BRAND_NAME, isMultiVendor, resolveEmailBaseUrl, resolveRequestOrigin } from "@/lib/settings";
+import { sanitizeRedirectPath } from "@/lib/redirect";
 
 const ALLOWED_SIGNUP_ROLES = ["user", "vendor", "doctor", "pharma"] as const;
 type SignupRole = (typeof ALLOWED_SIGNUP_ROLES)[number];
@@ -234,13 +235,18 @@ export async function POST(request: NextRequest) {
 
       const hydrated = await hydrateAuthUser(userId);
       const token = await signSessionToken({ uid: userId, role: "user", kind: "user" }, "30d");
+      const safeRedirect = sanitizeRedirectPath(
+        body.redirect_to,
+        "/",
+        resolveRequestOrigin(request)
+      );
 
       const response = NextResponse.json(
         {
           status: true,
           pending_verification: false,
           user: hydrated,
-          redirect: "/",
+          redirect: safeRedirect,
           message: "Registration successful.",
         },
         { status: 201 }

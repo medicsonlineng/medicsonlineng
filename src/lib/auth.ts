@@ -98,6 +98,7 @@ export async function signPending2FAToken(payload: {
   uid: number;
   email: string;
   mode: "email" | "google2fa";
+  redirect?: string;
 }): Promise<string> {
   return new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
@@ -108,13 +109,14 @@ export async function signPending2FAToken(payload: {
 
 export async function verifyPending2FAToken(
   token: string
-): Promise<{ uid: number; email: string; mode: "email" | "google2fa" } | null> {
+): Promise<{ uid: number; email: string; mode: "email" | "google2fa"; redirect?: string } | null> {
   try {
     const { payload } = await jwtVerify(token, getSecret("2fa"));
     return {
       uid: Number(payload.uid),
       email: String(payload.email || ""),
       mode: (payload.mode as "email" | "google2fa") || "email",
+      redirect: typeof payload.redirect === "string" ? payload.redirect : undefined,
     };
   } catch {
     return null;

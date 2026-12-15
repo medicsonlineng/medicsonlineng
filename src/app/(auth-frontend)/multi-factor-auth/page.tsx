@@ -1,14 +1,20 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
+import { appendRedirectParam, sanitizeRedirectPath } from "@/lib/redirect";
 
-export default function MultiFactorAuthPage() {
+function MultiFactorAuthContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { branding, refreshAuth } = useApp();
+  const redirectParam = sanitizeRedirectPath(
+    searchParams.get("redirect") || searchParams.get("next") || searchParams.get("intended"),
+    "/"
+  );
   const [info, setInfo] = useState<{
     mode: "email" | "google2fa";
     email: string;
@@ -26,14 +32,14 @@ export default function MultiFactorAuthPage() {
       .then((r) => r.json())
       .then((d) => {
         if (!d.status) {
-          router.replace("/login");
+          router.replace(appendRedirectParam("/login", redirectParam));
           return;
         }
         setInfo(d);
         if (d.is_demo && d.mode === "email") setCode("123456");
       })
       .finally(() => setLoading(false));
-  }, [router]);
+  }, [router, redirectParam]);
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,7 +48,7 @@ export default function MultiFactorAuthPage() {
       const res = await fetch("/api/auth/2fa", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code }),
+        body: JSON.stringify({ code, redirect_to: redirectParam }),
       });
       const data = await res.json();
       if (!data.status) {
@@ -51,7 +57,8 @@ export default function MultiFactorAuthPage() {
       }
       await refreshAuth();
       toast.success("Verified successfully!");
-      router.push(data.redirect || "/");
+      router.push(data.redirect || redirectParam || "/");
+      router.refresh();
     } finally {
       setSubmitting(false);
     }
@@ -140,5 +147,19 @@ export default function MultiFactorAuthPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function MultiFactorAuthPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-vh-100 d-flex align-items-center justify-content-center">
+          <div className="spinner-border text-primary" />
+        </div>
+      }
+    >
+      <MultiFactorAuthContent />
+    </Suspense>
   );
 }

@@ -57,7 +57,7 @@ export function DoctorDetailsBookButton({
     : `/booking/${firstService.id}?doctor_id=${doctorId}`;
 
   return (
-    <Link href={href} className="btn btn-secondary px-4">
+    <Link href={href} prefetch={false} className="btn btn-secondary px-4">
       <i className="ph ph-calendar-plus me-2" /> Book Consultation
     </Link>
   );
