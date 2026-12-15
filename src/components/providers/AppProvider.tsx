@@ -56,7 +56,7 @@ export interface AppContextValue {
   customization: ThemeCustomizationConfig;
   misc: AppMiscSettings;
   loading: boolean;
-  refreshAuth: () => Promise<void>;
+  refreshAuth: (fresh?: boolean) => Promise<void>;
   applyCustomization: (next: ThemeCustomizationConfig) => void;
   toggleTheme: () => void;
   setLocale: (loc: LocaleCode) => Promise<void>;
@@ -141,7 +141,13 @@ export function AppProvider({
   const applyCustomization = useCallback((next: ThemeCustomizationConfig) => {
     setCustomization(next);
     if (typeof document !== "undefined") {
-      document.documentElement.setAttribute("data-bs-theme-color", next.theme_color || "default");
+      const themeColor = next.theme_color || "default";
+      document.documentElement.setAttribute("data-bs-theme-color", themeColor);
+      document.body.setAttribute("data-bs-theme-color", themeColor);
+      document.body.classList.remove("card-default", "card-glass", "card-transparent");
+      if (next.card_style) {
+        document.body.classList.add(next.card_style);
+      }
       let styleEl = document.getElementById("kivi-theme-customization") as HTMLStyleElement | null;
       if (!styleEl) {
         styleEl = document.createElement("style");
@@ -152,9 +158,9 @@ export function AppProvider({
     }
   }, []);
 
-  const refreshAuth = useCallback(async () => {
+  const refreshAuth = useCallback(async (fresh = false) => {
     try {
-      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      const res = await fetch(fresh ? "/api/auth/me?fresh=1" : "/api/auth/me", { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
       setUser(data.user || null);
@@ -187,8 +193,10 @@ export function AppProvider({
     document.body.setAttribute("data-bs-theme", saved);
     if (!initialState) {
       refreshAuth();
+    } else if (initialState.customization) {
+      applyCustomization(initialState.customization);
     }
-  }, [refreshAuth, initialState]);
+  }, [refreshAuth, applyCustomization, initialState]);
 
   useEffect(() => {
     const onChunkFailure = (event: ErrorEvent | PromiseRejectionEvent | Event) => {

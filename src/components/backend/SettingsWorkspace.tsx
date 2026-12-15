@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { KiviCrudModule } from "@/components/backend/KiviCrudModule";
 import { SortableTh, useClientTableSort } from "@/components/backend/SortableTh";
@@ -57,10 +58,16 @@ const SETTING_MENUS: MenuItem[] = [
 ];
 
 export function SettingsWorkspace({ section = "general" }: { section?: string }) {
+  const router = useRouter();
   const { refreshAuth } = useApp();
   const [activeTab, setActiveTab] = useState(
     SETTING_MENUS.some((m) => m.key === section) ? section : "general"
   );
+  useEffect(() => {
+    if (section && SETTING_MENUS.some((m) => m.key === section)) {
+      setActiveTab(section);
+    }
+  }, [section]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -181,8 +188,10 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
       });
       const d = await res.json();
       if (d.status) {
+        setValues((prev) => ({ ...prev, ...pairs }));
         toast.success(successMsg);
-        await refreshAuth();
+        await refreshAuth(true);
+        router.refresh();
       } else {
         toast.error(d.message || "Save failed.");
       }
@@ -233,7 +242,12 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
                 <button
                   key={m.key}
                   type="button"
-                  onClick={() => setActiveTab(m.key)}
+                  onClick={() => {
+                    setActiveTab(m.key);
+                    if (typeof window !== "undefined") {
+                      window.history.replaceState(null, "", `/app/settings/${m.key}`);
+                    }
+                  }}
                   style={
                     active
                       ? {

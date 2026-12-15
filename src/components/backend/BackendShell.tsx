@@ -615,14 +615,22 @@ export function BackendShell({
     },
   ];
 
-  const effectiveSidebarMini = sidebarMini || customization.sidebar_type.includes("sidebar-mini");
+  const isHoverMode = customization.sidebar_type.includes("sidebar-hover");
+  const isBoxedMode = customization.sidebar_type.includes("sidebar-boxed");
+  const effectiveSidebarMini =
+    sidebarMini || customization.sidebar_type.includes("sidebar-mini") || isHoverMode;
   const sidebarHidden = customization.sidebar_show === "sidebar-none";
   const navbarHidden = customization.navbar_show.includes("iq-navbar-none");
+  const darkSidebarSurface =
+    theme === "dark" ||
+    customization.sidebar_color === "sidebar-dark" ||
+    customization.sidebar_color === "sidebar-color";
+  const navStyle = customization.header_navbar || "navs-default";
   const sidebarExtraClasses = [
     customization.sidebar_color || "sidebar-white",
     customization.sidebar_menu_style || "sidebar-default navs-rounded-all",
     ...(customization.sidebar_type || []).filter((c) => c !== "sidebar-mini"),
-    sidebarHidden ? "d-none" : "",
+    sidebarHidden ? "sidebar-none d-none" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -640,36 +648,32 @@ export function BackendShell({
 
       {/* Hope UI Left Sidebar */}
       <aside
+        data-toggle="main-sidebar"
         className={`sidebar sidebar-base ${sidebarExtraClasses} kivi-backend-sidebar ${
           effectiveSidebarMini ? "sidebar-mini" : ""
         } ${mobileSidebar ? "sidebar-open" : ""}`}
       >
-        <div
-          className={`sidebar-header d-flex align-items-center border-bottom ${
-            sidebarMini ? "justify-content-center px-2 py-3" : "justify-content-between px-3 py-3"
-          }`}
-        >
+        <div className="sidebar-header d-flex align-items-center border-bottom justify-content-between px-3 py-3">
           <Link
             href={dashboardHref}
             className="navbar-brand d-flex align-items-center justify-content-center m-0 p-0"
             title={branding.app_name}
           >
-            {sidebarMini ? (
-              <img
-                src={theme === "dark" ? branding.dark_mini_logo : branding.mini_logo}
-                width={32}
-                height={32}
-                style={{ width: 32, height: 32, objectFit: "contain" }}
-                alt={branding.app_name}
-              />
-            ) : (
-              <img
-                src={theme === "dark" ? branding.dark_logo : branding.logo}
-                height={34}
-                style={{ height: 34, width: "auto", objectFit: "contain" }}
-                alt={branding.app_name}
-              />
-            )}
+            <img
+              className="kivi-logo-mini"
+              src={darkSidebarSurface ? branding.dark_mini_logo : branding.mini_logo}
+              width={32}
+              height={32}
+              style={{ width: 32, height: 32, objectFit: "contain" }}
+              alt={branding.app_name}
+            />
+            <img
+              className="kivi-logo-full"
+              src={darkSidebarSurface ? branding.dark_logo : branding.logo}
+              height={34}
+              style={{ height: 34, width: "auto", objectFit: "contain" }}
+              alt={branding.app_name}
+            />
           </Link>
           <button
             type="button"
@@ -690,17 +694,13 @@ export function BackendShell({
           </button>
         </div>
 
-        <div className={`sidebar-body pt-2 pb-5 ${sidebarMini ? "px-1" : "px-2"}`}>
+        <div className={`sidebar-body pt-2 pb-5 ${effectiveSidebarMini ? "px-1" : "px-2"}`}>
           <ul className="navbar-nav iq-main-menu list-unstyled" id="sidebar-menu">
             {menuItems
               .filter((m) => m.show)
               .map((item) => {
                 if (item.section) {
-                  return sidebarMini ? (
-                    <li key={item.key} className="nav-item my-2 px-3">
-                      <hr className="my-1 opacity-25" />
-                    </li>
-                  ) : (
+                  return (
                     <li key={item.key} className="nav-item static-item mt-3 mb-1 px-3">
                       <span
                         className="default-icon text-uppercase text-muted fw-bold"
@@ -708,6 +708,7 @@ export function BackendShell({
                       >
                         {item.section}
                       </span>
+                      <hr className="mini-icon my-1 opacity-25" />
                     </li>
                   );
                 }
@@ -720,45 +721,42 @@ export function BackendShell({
                     (ch) => pathname === ch.href || pathname.startsWith(`${ch.href}/`)
                   );
                   return (
-                    <li key={item.key} className="nav-item mb-1">
+                    <li key={item.key} className={`nav-item mb-1 ${groupHasActive ? "active" : ""}`}>
                       <button
                         type="button"
                         title={item.title}
+                        aria-expanded={isOpen}
                         onClick={() => {
-                          if (sidebarMini) {
+                          if (sidebarMini && !isHoverMode) {
                             setSidebarMini(false);
                             setOpenMenus((prev) => ({ ...prev, [item.key]: true }));
                           } else {
                             toggleGroup(item.key);
                           }
                         }}
-                        className={`nav-link w-100 d-flex align-items-center border-0 bg-transparent text-start rounded ${
-                          sidebarMini ? "justify-content-center px-0 py-2" : "justify-content-between px-3 py-2"
-                        } ${groupHasActive ? "active text-primary fw-semibold" : ""}`}
+                        className={`nav-link w-100 d-flex align-items-center justify-content-between px-3 py-2 border-0 text-start ${
+                          groupHasActive ? "active fw-semibold" : ""
+                        }`}
                       >
                         <i className={`${item.icon} fs-5 kivi-nav-icon flex-shrink-0`} />
-                        {!sidebarMini && (
-                          <>
-                            <span className="item-name ms-2 me-auto">{item.title}</span>
-                            <i className={`ph ${isOpen ? "ph-caret-down" : "ph-caret-right"} small kivi-nav-icon`} />
-                          </>
-                        )}
+                        <span className="item-name ms-2 me-auto">{item.title}</span>
+                        <i className={`ph ${isOpen ? "ph-caret-down" : "ph-caret-right"} small kivi-nav-icon kivi-nav-caret`} />
                       </button>
-                      {isOpen && !sidebarMini && (
+                      {isOpen && (
                         <ul className="sub-nav list-unstyled ps-4 mt-1">
                           {visibleChildren.map((ch) => {
                             const active = pathname === ch.href || pathname.startsWith(`${ch.href}/`);
                             return (
-                              <li key={ch.href} className="nav-item mb-1">
+                              <li key={ch.href} className={`nav-item mb-1 ${active ? "active" : ""}`}>
                                 <Link
                                   href={ch.href}
                                   onClick={() => setMobileSidebar(false)}
-                                  className={`nav-link d-flex align-items-center gap-2 px-3 py-1 rounded ${
-                                    active ? "active bg-primary text-white" : ""
+                                  className={`nav-link d-flex align-items-center gap-2 px-3 py-1 ${
+                                    active ? "active" : ""
                                   }`}
                                 >
                                   <i className={`${ch.icon} kivi-nav-icon flex-shrink-0`} />
-                                  <span className="small">{ch.title}</span>
+                                  <span className="item-name small">{ch.title}</span>
                                 </Link>
                               </li>
                             );
@@ -775,17 +773,17 @@ export function BackendShell({
                     : Boolean(item.href && (pathname === item.href || pathname.startsWith(`${item.href}/`)));
 
                 return (
-                  <li key={item.key} className={`nav-item mb-1 ${item.blurred ? "blurred-menu" : ""}`}>
+                  <li key={item.key} className={`nav-item mb-1 ${active ? "active" : ""} ${item.blurred ? "blurred-menu" : ""}`}>
                     <Link
                       href={item.href || "#"}
                       onClick={() => setMobileSidebar(false)}
                       title={item.blurred ? "Pharma plugin deactivated" : item.title}
-                      className={`nav-link d-flex align-items-center rounded ${
-                        sidebarMini ? "justify-content-center px-0 py-2" : "gap-2 px-3 py-2"
-                      } ${active ? "active bg-primary text-white" : ""}`}
+                      className={`nav-link d-flex align-items-center gap-2 px-3 py-2 ${
+                        active ? "active" : ""
+                      }`}
                     >
                       <i className={`${item.icon} fs-5 kivi-nav-icon flex-shrink-0`} />
-                      {!sidebarMini && <span className="item-name">{item.title}</span>}
+                      <span className="item-name">{item.title}</span>
                     </Link>
                   </li>
                 );
@@ -796,12 +794,18 @@ export function BackendShell({
 
       {/* Main Content Area */}
       <div
-        className={`main-content kivi-backend-main ${effectiveSidebarMini ? "is-mini" : ""}`}
+        className={`main-content kivi-backend-main ${effectiveSidebarMini ? "is-mini" : ""} ${
+          isBoxedMode && !sidebarHidden ? "has-boxed-sidebar" : ""
+        }`}
         style={sidebarHidden ? { marginLeft: 0 } : undefined}
       >
         {/* Top Hope UI Navbar */}
-        {!navbarHidden && (
-        <nav className={`nav navbar navbar-expand-lg iq-navbar ${customization.header_navbar || "navs-default"} border-bottom px-3 px-md-4 py-2 sticky-top bg-body`}>
+        {!navbarHidden ? (
+        <nav
+          className={`nav navbar navbar-expand-lg iq-navbar kivi-backend-navbar ${navStyle} ${
+            navStyle === "navs-sticky" ? "sticky-top menu-sticky" : ""
+          } border-bottom px-3 px-md-4 py-2`}
+        >
           <div className="container-fluid p-0 d-flex align-items-center justify-content-between gap-3">
             <div className="d-flex align-items-center gap-3">
               <button
@@ -1138,6 +1142,18 @@ export function BackendShell({
             </div>
           </div>
         </nav>
+        ) : (
+          !sidebarHidden && (
+            <button
+              type="button"
+              onClick={() => setMobileSidebar(true)}
+              className="btn btn-sm btn-primary position-fixed d-xl-none shadow"
+              style={{ top: 12, left: 12, zIndex: 1055 }}
+              aria-label="Open Sidebar"
+            >
+              <i className="ph ph-list" />
+            </button>
+          )
         )}
 
         <div className="container-fluid content-inner py-4 flex-grow-1" id="page_layout">
@@ -1162,11 +1178,11 @@ export function BackendShell({
         </div>
 
         <footer
-          className={`footer border-top py-3 px-4 bg-body mt-auto ${
+          className={`footer border-top py-3 px-4 mt-auto ${
             customization.footer_style === "sticky"
-              ? "sticky-bottom"
+              ? "sticky"
               : customization.footer_style === "glass"
-              ? "glass-footer"
+              ? "glass"
               : ""
           }`}
         >

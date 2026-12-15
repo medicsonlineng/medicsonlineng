@@ -27,8 +27,8 @@ export const THEME_COLOR_PRESETS: ThemeColorPalette[] = [
     secondary: "#573BFF",
     success: "#0D953E",
     warning: "#EC7D10",
-    danger: "#c03221",
-    info: "#08b1ba",
+    danger: "#E30000",
+    info: "#07A2C7",
   },
   {
     id: "color-2",
@@ -36,7 +36,7 @@ export const THEME_COLOR_PRESETS: ThemeColorPalette[] = [
     primary: "#91969E",
     secondary: "#FD8D00",
     success: "#18B55F",
-    warning: "#db7817",
+    warning: "#DB7817",
     danger: "#F53030",
     info: "#05B2DC",
   },
@@ -46,9 +46,9 @@ export const THEME_COLOR_PRESETS: ThemeColorPalette[] = [
     primary: "#DB5363",
     secondary: "#366AF0",
     success: "#16DB65",
-    warning: "#faa938",
-    danger: "#c03221",
-    info: "#2e93b9",
+    warning: "#F79256",
+    danger: "#F0544F",
+    info: "#2E93B9",
   },
   {
     id: "color-4",
@@ -57,8 +57,8 @@ export const THEME_COLOR_PRESETS: ThemeColorPalette[] = [
     secondary: "#6410F1",
     success: "#33C889",
     warning: "#E76F51",
-    danger: "#c03221",
-    info: "#08b1ba",
+    danger: "#FF5959",
+    info: "#64ABC6",
   },
   {
     id: "color-5",
@@ -168,10 +168,16 @@ export function parseCustomizationFromSettings(
         }
         if (s.sidebar_color?.value) out.sidebar_color = String(s.sidebar_color.value);
         if (Array.isArray(s.sidebar_type?.value)) {
-          out.sidebar_type = s.sidebar_type.value.map(String);
+          out.sidebar_type = s.sidebar_type.value.map(String).filter(Boolean);
+        } else if (typeof s.sidebar_type?.value === "string" && s.sidebar_type.value.trim()) {
+          out.sidebar_type = s.sidebar_type.value.trim().split(/\s+/);
         }
-        if (s.sidebar_menu_style?.value) out.sidebar_menu_style = String(s.sidebar_menu_style.value);
-        if (s.sidebar_show?.value) out.sidebar_show = String(s.sidebar_show.value);
+        if (s.sidebar_menu_style?.value) out.sidebar_menu_style = String(s.sidebar_menu_style.value).trim();
+        if (s.sidebar_show?.value) {
+          out.sidebar_show = Array.isArray(s.sidebar_show.value)
+            ? s.sidebar_show.value.join(" ")
+            : String(s.sidebar_show.value);
+        }
         if (s.footer_style?.value) out.footer_style = String(s.footer_style.value);
         if (s.body_font_family?.value) out.body_font_family = String(s.body_font_family.value);
         if (s.heading_font_family?.value) out.heading_font_family = String(s.heading_font_family.value);
@@ -184,6 +190,16 @@ export function parseCustomizationFromSettings(
           if (colorsMap["--{{prefix}}warning"]) out.warning = sanitizeHex(colorsMap["--{{prefix}}warning"], out.warning);
           if (colorsMap["--{{prefix}}danger"]) out.danger = sanitizeHex(colorsMap["--{{prefix}}danger"], out.danger);
           if (colorsMap["--{{prefix}}info"]) out.info = sanitizeHex(colorsMap["--{{prefix}}info"], out.info);
+        } else if (out.theme_color && out.theme_color !== "default" && out.theme_color !== "custom") {
+          const matchedPreset = THEME_COLOR_PRESETS.find((p) => p.id === out.theme_color);
+          if (matchedPreset) {
+            out.primary = matchedPreset.primary;
+            out.secondary = matchedPreset.secondary;
+            out.success = matchedPreset.success;
+            out.warning = matchedPreset.warning;
+            out.danger = matchedPreset.danger;
+            out.info = matchedPreset.info;
+          }
         }
       }
     } catch {
@@ -339,16 +355,26 @@ export function buildThemeCssText(cfg: ThemeCustomizationConfig): string {
     const darkRules = Object.entries(darkVars)
       .map(([k, v]) => `  ${k}: ${v};`)
       .join("\n");
-    chunks.push(`:root, html[data-bs-theme="light"] {\n${lightRules}\n}`);
-    chunks.push(`html[data-bs-theme="dark"], html.dark {\n${darkRules}\n}`);
     chunks.push(
-      `.btn-primary { --bs-btn-bg: ${cfg.primary}; --bs-btn-border-color: ${cfg.primary}; --bs-btn-hover-bg: ${vars["--bs-primary-hover-bg"]}; --bs-btn-hover-border-color: ${vars["--bs-primary-hover-border"]}; --bs-btn-active-bg: ${vars["--bs-primary-active-bg"]}; }`
+      `html[data-bs-theme="light"][data-bs-theme-color], body[data-bs-theme="light"], html[data-bs-theme="light"] body, :root[data-bs-theme="light"] {\n${lightRules}\n}`
     );
     chunks.push(
-      `.btn-outline-primary { --bs-btn-color: ${cfg.primary}; --bs-btn-border-color: ${cfg.primary}; --bs-btn-hover-bg: ${cfg.primary}; --bs-btn-hover-border-color: ${cfg.primary}; }`
+      `html[data-bs-theme="dark"][data-bs-theme-color], body[data-bs-theme="dark"], html[data-bs-theme="dark"] body, html.dark[data-bs-theme-color], :root[data-bs-theme="dark"] {\n${darkRules}\n}`
     );
     chunks.push(
-      `.btn-secondary { --bs-btn-bg: ${cfg.secondary}; --bs-btn-border-color: ${cfg.secondary}; --bs-btn-hover-bg: ${vars["--bs-secondary-hover-bg"]}; }`
+      `html body .btn-primary { --bs-btn-bg: ${cfg.primary}; --bs-btn-border-color: ${cfg.primary}; --bs-btn-hover-bg: ${vars["--bs-primary-hover-bg"]}; --bs-btn-hover-border-color: ${vars["--bs-primary-hover-border"]}; --bs-btn-active-bg: ${vars["--bs-primary-active-bg"]}; --bs-btn-active-border-color: ${vars["--bs-primary-hover-border"]}; --bs-btn-disabled-bg: ${cfg.primary}; --bs-btn-disabled-border-color: ${cfg.primary}; }`
+    );
+    chunks.push(
+      `html body .btn-outline-primary { --bs-btn-color: ${cfg.primary}; --bs-btn-border-color: ${cfg.primary}; --bs-btn-hover-bg: ${cfg.primary}; --bs-btn-hover-border-color: ${cfg.primary}; }`
+    );
+    chunks.push(
+      `html body .btn-secondary { --bs-btn-bg: ${cfg.secondary}; --bs-btn-border-color: ${cfg.secondary}; --bs-btn-hover-bg: ${vars["--bs-secondary-hover-bg"]}; --bs-btn-hover-border-color: ${vars["--bs-secondary-hover-border"]}; --bs-btn-active-bg: ${vars["--bs-secondary-hover-bg"]}; --bs-btn-disabled-bg: ${cfg.secondary}; --bs-btn-disabled-border-color: ${cfg.secondary}; }`
+    );
+    chunks.push(
+      `html body .btn-primary-subtle { color: ${cfg.primary}; background-color: ${vars["--bs-primary-bg-subtle"]}; border-color: ${vars["--bs-primary-bg-subtle"]}; }`
+    );
+    chunks.push(
+      `html[data-bs-theme="dark"] body .btn-primary-subtle { color: ${tintHex(cfg.primary, 0.45)}; background-color: ${darkVars["--bs-primary-bg-subtle"]}; border-color: ${darkVars["--bs-primary-border-subtle"]}; }`
     );
   }
 
@@ -363,11 +389,11 @@ export function buildThemeCssText(cfg: ThemeCustomizationConfig): string {
 
   if (cfg.card_style === "card-glass") {
     chunks.push(
-      `.kivi-backend-main .card { background: rgba(var(--bs-body-bg-rgb, 255,255,255), 0.72) !important; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(var(--bs-primary-rgb, 86,112,204), 0.16) !important; }`
+      `body.card-glass .card, .backend-wrapper.card-glass .card { background: rgba(var(--bs-body-bg-rgb, 255,255,255), 0.72) !important; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(var(--bs-primary-rgb, 86,112,204), 0.16) !important; }`
     );
   } else if (cfg.card_style === "card-transparent") {
     chunks.push(
-      `.kivi-backend-main .card { background: transparent !important; box-shadow: none !important; border: 1px solid var(--bs-border-color) !important; }`
+      `body.card-transparent .card, .backend-wrapper.card-transparent .card { background: transparent !important; box-shadow: none !important; border: 1px solid var(--bs-border-color) !important; }`
     );
   }
 

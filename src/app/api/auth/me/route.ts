@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getSessionUser, LOCALE_COOKIE_NAME } from "@/lib/auth";
 import { getSettingsMap, getPrimaryCurrency, isMultiVendor, isPluginActive } from "@/lib/settings";
@@ -7,11 +7,12 @@ import { parseCustomizationFromSettings } from "@/lib/theme-customization";
 import { connectDB } from "@/lib/db";
 import { Notification, Wallet } from "@/models";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    const fresh = request.nextUrl.searchParams.get("fresh") === "1";
     const [user, settings, currency, multiVendor, pharmaActive, cookieStore] = await Promise.all([
       getSessionUser(),
-      getSettingsMap(),
+      getSettingsMap(fresh),
       getPrimaryCurrency(),
       isMultiVendor(),
       isPluginActive("pharma"),
