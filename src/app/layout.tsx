@@ -1,13 +1,33 @@
 import type { Metadata, Viewport } from "next";
-import { cookies } from "next/headers";
+import { Inter_Tight, Jaldi, Kalam } from "next/font/google";
 import { Toaster } from "sonner";
 import { AppProvider } from "@/components/providers/AppProvider";
-import { LOCALE_COOKIE_NAME } from "@/lib/auth";
-import { normalizeLocale, isRtlLocale } from "@/lib/i18n";
+import { getClientMessages, isRtlLocale, normalizeLocale } from "@/lib/i18n";
 import { BRAND_NAME } from "@/lib/settings";
-import { getInitialAppBootstrap } from "@/lib/bootstrap";
+import { getInitialPublicBootstrap } from "@/lib/bootstrap";
 import { buildThemeCssText } from "@/lib/theme-customization";
 import "./globals.css";
+
+const interTight = Inter_Tight({
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700", "800"],
+  variable: "--font-inter-tight",
+  display: "swap",
+});
+
+const jaldi = Jaldi({
+  subsets: ["latin"],
+  weight: ["400", "700"],
+  variable: "--font-jaldi",
+  display: "swap",
+});
+
+const kalam = Kalam({
+  subsets: ["latin"],
+  weight: ["300", "400", "700"],
+  variable: "--font-kalam",
+  display: "swap",
+});
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -34,11 +54,10 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const [cookieStore, initialBootstrap] = await Promise.all([cookies(), getInitialAppBootstrap()]);
-  const locale = normalizeLocale(
-    cookieStore.get(LOCALE_COOKIE_NAME)?.value || initialBootstrap.misc.default_language
-  );
+  const initialBootstrap = await getInitialPublicBootstrap();
+  const locale = normalizeLocale(initialBootstrap.misc.default_language);
   const dir = isRtlLocale(locale) ? "rtl" : "ltr";
+  const initialMessages = await getClientMessages(locale);
   const customThemeCss = buildThemeCssText(initialBootstrap.customization);
   const themeColorAttr = initialBootstrap.customization.theme_color || "default";
   const rawGaId = (initialBootstrap.misc.google_analytics || "").trim();
@@ -48,6 +67,7 @@ export default async function RootLayout({
     <html
       lang={locale}
       dir={dir}
+      className={`${interTight.variable} ${jaldi.variable} ${kalam.variable}`}
       data-bs-theme="light"
       data-bs-theme-color={themeColorAttr}
       suppressHydrationWarning
@@ -59,16 +79,8 @@ export default async function RootLayout({
           }}
         />
         <style id="kivi-theme-customization" dangerouslySetInnerHTML={{ __html: customThemeCss }} />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,100..900;1,100..900&family=Jaldi:wght@400;700&family=Kalam:wght@300;400;700&display=swap"
-          rel="stylesheet"
-        />
-        <link rel="stylesheet" href="/iconly/css/style.css" />
         <link rel="stylesheet" href="/phosphor-icons/style.css" />
         <link rel="stylesheet" href="/phosphor-icons/fill/style.css" />
-        <link rel="stylesheet" href="/css/icon.min.css" />
         {dir === "rtl" && <link rel="stylesheet" href="/css/rtl.css" />}
         {safeGaId && (
           <>
@@ -82,7 +94,12 @@ export default async function RootLayout({
         )}
       </head>
       <body>
-        <AppProvider initialLocale={locale} initialDir={dir} initialState={initialBootstrap}>
+        <AppProvider
+          initialLocale={locale}
+          initialDir={dir}
+          initialState={initialBootstrap}
+          initialMessages={initialMessages}
+        >
           {children}
           <Toaster position="bottom-right" richColors closeButton />
         </AppProvider>

@@ -107,11 +107,23 @@ html[data-bs-theme="dark"] .bg-body-tertiary {
   color: var(--kivi-text-body, #D8D9D9);
 }
 
+html:root,
+html[data-bs-theme],
+body[data-bs-theme] {
+  --bs-font-sans-serif: var(--font-inter-tight), "Inter Tight", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --bs-body-font-family: var(--font-inter-tight), "Inter Tight", sans-serif;
+}
+
 body {
-  font-family: var(--bs-body-font-family, "Inter Tight", sans-serif);
+  font-family: var(--font-inter-tight), "Inter Tight", sans-serif !important;
   margin: 0;
   color: var(--bs-body-color);
   background-color: var(--bs-body-bg);
+}
+
+.section-title .sub-title,
+.vector-title {
+  font-family: var(--font-kalam), "Kalam", serif !important;
 }
 
 /* Match PHP Heading & Contrast Token Cascade */

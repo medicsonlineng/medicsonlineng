@@ -4,7 +4,12 @@ import { connectDB } from "@/lib/db";
 import { Page } from "@/models";
 import { Breadcrumb } from "@/components/frontend/Cards";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  return [];
+}
 
 export default async function CmsSlugPage({
   params,

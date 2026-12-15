@@ -4,8 +4,6 @@ import { FrontendHeader } from "@/components/frontend/FrontendHeader";
 import { FrontendFooter } from "@/components/frontend/FrontendFooter";
 import { SilentLocationSync } from "@/components/frontend/SilentLocationSync";
 
-export const dynamic = "force-dynamic";
-
 export default async function FrontendLayout({
   children,
 }: {

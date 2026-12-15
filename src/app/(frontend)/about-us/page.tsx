@@ -4,7 +4,7 @@ import { Page } from "@/models";
 import { Breadcrumb } from "@/components/frontend/Cards";
 import { BRAND_NAME } from "@/lib/settings";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function AboutUsPage() {
   await connectDB();

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
-import { AVAILABLE_LOCALES, type LocaleCode } from "@/lib/i18n";
+import type { AuthSessionUser } from "@/lib/auth";
+import { AVAILABLE_LOCALES, type LocaleCode } from "@/lib/i18n-shared";
 import {
   canAccessBackendPath,
   getPrimaryBackendRole,
@@ -35,15 +36,17 @@ export function BackendShell({
   children,
   initialForbidden = false,
   initialPath = "",
+  initialUser = null,
 }: {
   children: React.ReactNode;
   initialForbidden?: boolean;
   initialPath?: string;
+  initialUser?: AuthSessionUser | null;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const {
-    user,
+    user: ctxUser,
     unreadNotifications,
     locale,
     theme,
@@ -55,7 +58,15 @@ export function BackendShell({
     hasRole,
     hasPermission,
     refreshAuth,
+    hydrateUser,
   } = useApp();
+  const user = ctxUser ?? initialUser;
+
+  useEffect(() => {
+    if (initialUser && !ctxUser) {
+      hydrateUser(initialUser);
+    }
+  }, [initialUser, ctxUser, hydrateUser]);
 
   const [sidebarMini, setSidebarMini] = useState(false);
   const [mobileSidebar, setMobileSidebar] = useState(false);

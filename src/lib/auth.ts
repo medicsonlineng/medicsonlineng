@@ -353,19 +353,35 @@ export function hasPermission(user: AuthSessionUser | null, perm: string | strin
   return list.some((p) => user.permissions.includes(p));
 }
 
+export const SESSION_HINT_COOKIE_NAME = "medics_has_session";
+
 export function setSessionCookie(response: NextResponse, token: string, remember = true): void {
+  const maxAge = remember ? 60 * 60 * 24 * 30 : 60 * 60 * 24;
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: remember ? 60 * 60 * 24 * 30 : 60 * 60 * 24,
+    maxAge,
+  });
+  response.cookies.set(SESSION_HINT_COOKIE_NAME, "1", {
+    httpOnly: false,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge,
   });
 }
 
 export function clearSessionCookie(response: NextResponse): void {
   response.cookies.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
+  response.cookies.set(SESSION_HINT_COOKIE_NAME, "", {
+    httpOnly: false,
     sameSite: "lax",
     path: "/",
     maxAge: 0,

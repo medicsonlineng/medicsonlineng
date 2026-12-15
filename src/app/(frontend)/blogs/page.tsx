@@ -4,7 +4,7 @@ import { connectDB } from "@/lib/db";
 import { Blog, User } from "@/models";
 import { Breadcrumb } from "@/components/frontend/Cards";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function BlogsPage() {
   await connectDB();

@@ -2,7 +2,7 @@ import React from "react";
 import { getEnrichedCategories } from "@/lib/frontend-data";
 import { Breadcrumb, CategoryCard } from "@/components/frontend/Cards";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 120;
 
 export default async function CategoriesPage() {
   const categories = await getEnrichedCategories();

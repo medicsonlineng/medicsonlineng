@@ -4,7 +4,7 @@ import { getEnrichedClinics } from "@/lib/frontend-data";
 import { Breadcrumb } from "@/components/frontend/Cards";
 import { LocationPickerMap } from "@/components/common/LocationPickerMap";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function ContactUsPage() {
   const [settings, clinics] = await Promise.all([

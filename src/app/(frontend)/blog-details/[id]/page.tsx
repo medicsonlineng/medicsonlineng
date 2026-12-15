@@ -4,7 +4,12 @@ import { connectDB } from "@/lib/db";
 import { Blog, User } from "@/models";
 import { Breadcrumb } from "@/components/frontend/Cards";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  return [];
+}
 
 export default async function BlogDetailsPage({
   params,
@@ -16,7 +21,6 @@ export default async function BlogDetailsPage({
   const blog = await Blog.findOne({ id: Number(id), deleted_at: null }).lean<Record<string, unknown>>();
   if (!blog) notFound();
 
-  await Blog.updateOne({ id: Number(id) }, { $inc: { total_views: 1 } });
   const author = blog.author_id
     ? await User.findOne({ id: Number(blog.author_id) }).lean<Record<string, unknown>>()
     : null;
@@ -40,7 +44,7 @@ export default async function BlogDetailsPage({
               />
               <div className="d-flex flex-wrap gap-3 text-muted font-size-14 mb-3">
                 <span><i className="ph ph-user me-1" /> {authorName}</span>
-                <span><i className="ph ph-eye me-1" /> {Number(blog.total_views || 0) + 1} views</span>
+                <span><i className="ph ph-eye me-1" /> {Number(blog.total_views || 0)} views</span>
                 {Boolean(blog.tags) && (
                   <span><i className="ph ph-tag me-1" /> {String(blog.tags)}</span>
                 )}

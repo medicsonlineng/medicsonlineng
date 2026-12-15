@@ -4,7 +4,7 @@ import { Faq } from "@/models";
 import { Breadcrumb } from "@/components/frontend/Cards";
 import { FaqAccordionClient } from "@/components/frontend/FaqAccordionClient";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function FaqPage() {
   await connectDB();

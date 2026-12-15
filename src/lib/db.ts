@@ -77,12 +77,17 @@ export async function connectDB(): Promise<typeof mongoose> {
     cached.promise = mongoose
       .connect(uri, {
         bufferCommands: false,
-        maxPoolSize: 20,
-        minPoolSize: 2,
+        maxPoolSize: 10,
+        minPoolSize: 0,
         serverSelectionTimeoutMS: 6000,
       })
       .then((m) => {
-        if (m.connection.db) ensureHotIndexesOnce(m.connection.db);
+        if (
+          m.connection.db &&
+          (!process.env.VERCEL || process.env.ENSURE_INDEXES_ON_CONNECT === "1")
+        ) {
+          ensureHotIndexesOnce(m.connection.db);
+        }
         return m;
       })
       .catch((err) => {

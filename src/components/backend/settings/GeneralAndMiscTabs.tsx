@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { toast } from "sonner";
 import { DEFAULT_LOGOS } from "@/lib/settings-shared";
-import { AVAILABLE_LOCALES, type LocaleCode } from "@/lib/i18n";
+import { AVAILABLE_LOCALES, type LocaleCode } from "@/lib/i18n-shared";
 import {
   PHP_DATE_FORMATS,
   PHP_TIME_FORMATS,

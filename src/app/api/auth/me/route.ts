@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { getSessionUser, LOCALE_COOKIE_NAME } from "@/lib/auth";
+import { getSessionUser, LOCALE_COOKIE_NAME, SESSION_HINT_COOKIE_NAME } from "@/lib/auth";
 import { getSettingsMap, getPrimaryCurrency, isMultiVendor, isPluginActive } from "@/lib/settings";
-import { normalizeLocale, isRtlLocale } from "@/lib/i18n";
+import { normalizeLocale, isRtlLocale } from "@/lib/i18n-shared";
 import { parseCustomizationFromSettings } from "@/lib/theme-customization";
 import { connectDB } from "@/lib/db";
 import { Notification, Wallet } from "@/models";
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
       walletBalance = Number(wallet?.amount || 0);
     }
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       status: true,
       user,
       wallet_balance: walletBalance,
@@ -70,6 +70,23 @@ export async function GET(request: NextRequest) {
         time_formate: settings.time_formate || "g:i A",
       },
     });
+    if (user) {
+      response.cookies.set(SESSION_HINT_COOKIE_NAME, "1", {
+        httpOnly: false,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 30,
+      });
+    } else {
+      response.cookies.set(SESSION_HINT_COOKIE_NAME, "", {
+        httpOnly: false,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+      });
+    }
+    return response;
   } catch (err) {
     console.error("[Auth Me]", err);
     return NextResponse.json({ status: false, user: null }, { status: 500 });

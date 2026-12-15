@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
-import { AVAILABLE_LOCALES, type LocaleCode } from "@/lib/i18n";
+import { AVAILABLE_LOCALES, type LocaleCode } from "@/lib/i18n-shared";
 import { PortalDropdown } from "@/components/common/PortalDropdown";
 
 interface HeaderNotif {

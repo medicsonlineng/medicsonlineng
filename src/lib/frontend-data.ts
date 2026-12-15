@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { unstable_cache, revalidateTag } from "next/cache";
 import { connectDB } from "@/lib/db";
 import { getMediaMap } from "@/lib/media";
 import { calculateInclusiveTax, getActiveInclusiveServiceTaxes } from "@/lib/pricing";
@@ -142,6 +143,11 @@ const CATALOG_TTL_MS = 120_000;
 export function clearFrontendDataCache(): void {
   frontendDataCache.clear();
   frontendDataInFlight.clear();
+  try {
+    revalidateTag("frontend-catalog");
+  } catch {
+    // Ignore outside Next.js request/cache context
+  }
 }
 
 async function cachedCatalog<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
@@ -154,7 +160,19 @@ async function cachedCatalog<T>(key: string, ttlMs: number, loader: () => Promis
   if (existing) {
     return (await existing) as T;
   }
-  const promise = loader()
+  const runPersistent = async () => {
+    try {
+      const ttlSec = Math.max(20, Math.round(ttlMs / 1000));
+      const fn = unstable_cache(loader, ["kivi-catalog", key], {
+        revalidate: ttlSec,
+        tags: ["frontend-catalog"],
+      });
+      return await fn();
+    } catch {
+      return loader();
+    }
+  };
+  const promise = runPersistent()
     .then((val) => {
       frontendDataCache.set(key, { val, expiresAt: Date.now() + ttlMs });
       return val;
@@ -208,23 +226,9 @@ export const getEnrichedServices = cache(async (opts?: {
   userLat?: number;
   userLng?: number;
 }): Promise<EnrichedService[]> => {
-  const isIdFilterOnly =
-    Boolean(opts?.ids?.length) &&
-    !opts?.categoryId &&
-    !opts?.clinicId &&
-    !opts?.doctorId &&
-    !opts?.type &&
-    !opts?.search;
-  if (isIdFilterOnly) {
-    const idSet = new Set(opts!.ids!.map(Number));
-    const baseAll = await getEnrichedServices({
-      userLat: opts?.userLat,
-      userLng: opts?.userLng,
-    });
-    const matched = baseAll.filter((s) => idSet.has(s.id));
-    return opts?.limit ? matched.slice(0, opts.limit) : matched;
-  }
-
+  const normalizedIds = opts?.ids?.length
+    ? Array.from(new Set(opts.ids.map(Number).filter(Boolean))).sort((a, b) => a - b)
+    : undefined;
   const key = opts?.search
     ? null
     : `services:${JSON.stringify({
@@ -232,7 +236,7 @@ export const getEnrichedServices = cache(async (opts?: {
         clinicId: opts?.clinicId,
         doctorId: opts?.doctorId,
         type: opts?.type,
-        ids: opts?.ids,
+        ids: normalizedIds,
       })}`;
   const run = async (): Promise<EnrichedService[]> => {
   await connectDB();
@@ -414,7 +418,7 @@ export const getLocationFilterOptions = cache(async (): Promise<{
   states: Array<{ id: number; name: string }>;
   cities: Array<{ id: number; name: string; state_id?: number }>;
 }> => {
-  return cachedCatalog("location_filter_options", 30_000, async () => {
+  return cachedCatalog("location_filter_options", CATALOG_TTL_MS, async () => {
     await connectDB();
     const clinics = await Clinic.find({ status: 1, deleted_at: null })
       .select("state city")
@@ -448,8 +452,20 @@ export const getEnrichedClinics = cache(async (opts?: {
   limit?: number;
   includeDetails?: boolean;
 }): Promise<EnrichedClinic[]> => {
-  const hasGeo = opts?.lat !== undefined || opts?.lng !== undefined;
-  const key = opts?.search || hasGeo ? null : `clinics:${JSON.stringify(opts || {})}`;
+  const normalizedIds = opts?.ids?.length
+    ? Array.from(new Set(opts.ids.map(Number).filter(Boolean))).sort((a, b) => a - b)
+    : undefined;
+  const key = opts?.search
+    ? null
+    : `clinics:${JSON.stringify({
+        ids: normalizedIds,
+        categoryId: opts?.categoryId,
+        serviceId: opts?.serviceId,
+        cityId: opts?.cityId,
+        stateId: opts?.stateId,
+        limit: opts?.lat === undefined && opts?.lng === undefined ? opts?.limit : undefined,
+        includeDetails: Boolean(opts?.includeDetails),
+      })}`;
   const run = async (): Promise<EnrichedClinic[]> => {
   await connectDB();
   const filter: Record<string, unknown> = { status: 1, deleted_at: null };
@@ -550,7 +566,12 @@ export const getEnrichedClinics = cache(async (opts?: {
     stateIds.length ? State.find({ id: { $in: stateIds } }).select("id name").lean<Array<{ id: number; name: string }>>() : [],
     countryIds.length ? Country.find({ id: { $in: countryIds } }).select("id name").lean<Array<{ id: number; name: string }>>() : [],
     sysCatIds.length ? SystemServiceCategory.find({ id: { $in: sysCatIds }, deleted_at: null }).select("id name").lean<Array<{ id: number; name: string }>>() : [],
-    opts?.includeDetails ? ClinicSession.find({ clinic_id: { $in: ids } }).sort({ id: 1 }).lean<Array<Record<string, unknown>>>() : [],
+    opts?.includeDetails
+      ? ClinicSession.find({ clinic_id: { $in: ids } })
+          .select("-_id clinic_id day start_time end_time is_holiday breaks")
+          .sort({ id: 1 })
+          .lean<Array<Record<string, unknown>>>()
+      : [],
     opts?.includeDetails ? ClinicGallery.find({ clinic_id: { $in: ids }, deleted_at: null }).select("clinic_id full_url").lean<Array<{ clinic_id: number; full_url?: string }>>() : [],
   ]);
 
@@ -700,14 +721,14 @@ export const getEnrichedClinics = cache(async (opts?: {
     }
   }
 
-  if (opts?.lat !== undefined && opts?.lng !== undefined && Number.isFinite(opts.lat) && Number.isFinite(opts.lng)) {
-    const sorted = sortClinicsByDistance(results, opts.lat, opts.lng, opts.radiusKm);
-    return opts.limit ? sorted.slice(0, opts.limit) : sorted;
-  }
-
   return results;
   };
-  return key ? cachedCatalog(key, 20_000, run) : run();
+  const baseResults = await (key ? cachedCatalog(key, CATALOG_TTL_MS, run) : run());
+  if (opts?.lat !== undefined && opts?.lng !== undefined && Number.isFinite(opts.lat) && Number.isFinite(opts.lng)) {
+    const sorted = sortClinicsByDistance(baseResults, opts.lat, opts.lng, opts.radiusKm);
+    return opts.limit ? sorted.slice(0, opts.limit) : sorted;
+  }
+  return opts?.limit ? baseResults.slice(0, opts.limit) : baseResults;
 });
 
 export const getEnrichedDoctors = cache(async (opts?: {
@@ -841,7 +862,7 @@ export const getEnrichedDoctors = cache(async (opts?: {
   }
   return enriched;
   };
-  return key ? cachedCatalog(key, 20_000, run) : run();
+  return key ? cachedCatalog(key, CATALOG_TTL_MS, run) : run();
 });
 
 export const getHomeLandingData = cache(async () => {

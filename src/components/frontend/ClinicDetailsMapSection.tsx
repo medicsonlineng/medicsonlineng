@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
 import { LocationPickerMap, buildLocationQuery, type GeocodeSuggestion } from "@/components/common/LocationPickerMap";
 import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
-import { persistUserGeoClient } from "@/lib/geo-cookie";
+import { persistUserGeoClient, readUserGeoClient } from "@/lib/geo-cookie";
 import { calculateDistanceKm, inferClinicCoordinates } from "@/lib/location";
 
 export function ClinicDetailsMapSection({
@@ -41,6 +41,19 @@ export function ClinicDetailsMapSection({
   const [suggestions, setSuggestions] = useState<GeocodeSuggestion[]>([]);
   const [showSuggest, setShowSuggest] = useState(false);
   const [areaInput, setAreaInput] = useState(initialUserAddress);
+
+  useEffect(() => {
+    if (initialUserLat !== undefined && initialUserLng !== undefined) return;
+    const saved = readUserGeoClient();
+    if (!saved) return;
+    setUserLat(saved.lat);
+    setUserLng(saved.lng);
+    if (saved.label) {
+      setUserAddress(saved.label);
+      setAreaInput(saved.label);
+    }
+    setPinUserByCoords(saved.source === "gps");
+  }, [initialUserLat, initialUserLng]);
 
   const hasUserLoc =
     userLat !== undefined &&

@@ -3,13 +3,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getEnrichedClinics, getEnrichedDoctors, getEnrichedServices } from "@/lib/frontend-data";
 import { getPrimaryCurrency } from "@/lib/settings";
-import { getRequestUserGeo } from "@/lib/server-geo";
 import { Breadcrumb } from "@/components/frontend/Cards";
 import { FallbackImg } from "@/components/common/FallbackImg";
 import { ClinicDetailsTabsClient } from "@/components/frontend/ClinicDetailsTabsClient";
 import { ClinicDetailsMapSection } from "@/components/frontend/ClinicDetailsMapSection";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 120;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  return [];
+}
 
 function formatSessionTime12h(t?: unknown): string {
   const s = String(t || "").trim();
@@ -46,16 +50,13 @@ function parseSessionBreaks(raw: unknown): Array<{ start: string; end: string }>
 
 export default async function ClinicDetailsPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ lat?: string; lng?: string; loc?: string }>;
 }) {
-  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const { id } = await params;
   const clinicId = Number(id);
   if (!Number.isFinite(clinicId) || clinicId <= 0) notFound();
 
-  const userGeo = await getRequestUserGeo(sp);
   const [clinics, services, doctors, currency] = await Promise.all([
     getEnrichedClinics({ ids: [clinicId], includeDetails: true }),
     getEnrichedServices({ clinicId }),
@@ -178,12 +179,7 @@ export default async function ClinicDetailsPage({
 
           {/* Clinic Location & Directions Map */}
           <div className="mt-5">
-            <ClinicDetailsMapSection
-              clinic={clinic}
-              initialUserLat={userGeo?.lat}
-              initialUserLng={userGeo?.lng}
-              initialUserAddress={sp.loc || userGeo?.label || ""}
-            />
+            <ClinicDetailsMapSection clinic={clinic} />
           </div>
         </div>
       </div>

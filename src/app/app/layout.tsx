@@ -59,12 +59,13 @@ export default async function BackendAppLayout({
 
   return (
     <>
+      <link rel="stylesheet" href="/css/icon.min.css" />
       <link rel="stylesheet" href="/css/libs.min.css" />
       <link rel="stylesheet" href="/css/backend.css" />
       <link rel="stylesheet" href="/css/custom.css" />
       <link rel="stylesheet" href="/custom-css/dashboard.css" />
       <link rel="stylesheet" href="/css/customizer.css" />
-      <BackendShell initialForbidden={!allowed} initialPath={pathname}>
+      <BackendShell initialForbidden={!allowed} initialPath={pathname} initialUser={user}>
         {allowed ? children : null}
       </BackendShell>
     </>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback } from "react";
 import type { AuthSessionUser } from "@/lib/auth";
 import type { PrimaryCurrencyInfo } from "@/lib/currency";
 import type { InitialAppBootstrap } from "@/lib/bootstrap";
@@ -9,9 +9,68 @@ import {
   buildThemeCssText,
   type ThemeCustomizationConfig,
 } from "@/lib/theme-customization";
-import { translate, type LocaleCode, AVAILABLE_LOCALES } from "@/lib/i18n";
+import {
+  AVAILABLE_LOCALES,
+  isRtlLocale,
+  normalizeLocale,
+  translateFromDictionary,
+  type LocaleCode,
+  type TranslationDictionary,
+} from "@/lib/i18n-shared";
 import { formatWithPhpDate, formatWithPhpTime } from "@/lib/date-format";
 import { isChunkLoadError, recoverFromChunkError } from "@/lib/chunk-recovery";
+
+const SESSION_HINT_COOKIE = "medics_has_session";
+const UI_USER_CACHE_KEY = "medics_ui_user_v1";
+const PROTECTED_PATH_PREFIXES = [
+  "/app",
+  "/patient-dashboard",
+  "/appointment-list",
+  "/appointment-details",
+  "/encounter-list",
+  "/medicine-list",
+  "/wallet-history",
+  "/manage-profile",
+  "/edit-profile",
+  "/account-setting",
+  "/user-notifications",
+  "/incidence",
+  "/booking",
+];
+
+function readCookieValue(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const entry = document.cookie
+    .split(";")
+    .map((c) => c.trim())
+    .find((c) => c.startsWith(`${name}=`));
+  return entry ? decodeURIComponent(entry.slice(name.length + 1)) : null;
+}
+
+function saveUiUserHint(user: AuthSessionUser | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!user) {
+      localStorage.removeItem(UI_USER_CACHE_KEY);
+      return;
+    }
+    localStorage.setItem(UI_USER_CACHE_KEY, JSON.stringify(user));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadUiUserHint(): AuthSessionUser | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(UI_USER_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthSessionUser;
+    return parsed && typeof parsed.id === "number" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface AppMiscSettings {
   google_analytics: string;
@@ -57,6 +116,7 @@ export interface AppContextValue {
   misc: AppMiscSettings;
   loading: boolean;
   refreshAuth: (fresh?: boolean) => Promise<void>;
+  hydrateUser: (nextUser: AuthSessionUser | null) => void;
   applyCustomization: (next: ThemeCustomizationConfig) => void;
   toggleTheme: () => void;
   setLocale: (loc: LocaleCode) => Promise<void>;
@@ -117,17 +177,22 @@ export function AppProvider({
   initialLocale = "en",
   initialDir = "ltr",
   initialState,
+  initialMessages,
 }: {
   children: React.ReactNode;
   initialLocale?: LocaleCode;
   initialDir?: "ltr" | "rtl";
   initialState?: InitialAppBootstrap;
+  initialMessages?: { dict: TranslationDictionary; fallbackDict?: TranslationDictionary };
 }) {
   const [user, setUser] = useState<AuthSessionUser | null>(initialState?.user ?? null);
   const [walletBalance, setWalletBalance] = useState<number>(initialState?.walletBalance ?? 0);
   const [unreadNotifications, setUnreadNotifications] = useState<number>(initialState?.unreadNotifications ?? 0);
   const [locale, setLocaleState] = useState<LocaleCode>(initialLocale);
   const [dir, setDir] = useState<"ltr" | "rtl">(initialDir);
+  const [messages, setMessages] = useState<{ dict: TranslationDictionary; fallbackDict?: TranslationDictionary }>(
+    initialMessages ?? { dict: {} }
+  );
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [currency, setCurrency] = useState<PrimaryCurrencyInfo>(initialState?.currency ?? DEFAULT_CURRENCY);
   const [branding, setBranding] = useState<AppBranding>(initialState?.branding ?? DEFAULT_BRANDING);
@@ -137,6 +202,11 @@ export function AppProvider({
   );
   const [misc, setMisc] = useState<AppMiscSettings>(initialState?.misc ?? DEFAULT_MISC);
   const [loading, setLoading] = useState<boolean>(!initialState);
+
+  const hydrateUser = useCallback((nextUser: AuthSessionUser | null) => {
+    setUser(nextUser);
+    saveUiUserHint(nextUser);
+  }, []);
 
   const applyCustomization = useCallback((next: ThemeCustomizationConfig) => {
     setCustomization(next);
@@ -163,7 +233,9 @@ export function AppProvider({
       const res = await fetch(fresh ? "/api/auth/me?fresh=1" : "/api/auth/me", { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
-      setUser(data.user || null);
+      const nextUser = data.user || null;
+      setUser(nextUser);
+      saveUiUserHint(nextUser);
       setWalletBalance(Number(data.wallet_balance || 0));
       setUnreadNotifications(Number(data.unread_notifications || 0));
       if (data.locale) {
@@ -183,20 +255,62 @@ export function AppProvider({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyCustomization]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const saved = (localStorage.getItem("data-bs-theme") as "light" | "dark") || "light";
     setTheme(saved);
     document.documentElement.setAttribute("data-bs-theme", saved);
     document.documentElement.classList.toggle("dark", saved === "dark");
     document.body.setAttribute("data-bs-theme", saved);
-    if (!initialState) {
-      refreshAuth();
-    } else if (initialState.customization) {
+
+    const hasSessionHint = readCookieValue(SESSION_HINT_COOKIE) === "1";
+    const pathNow = typeof window !== "undefined" ? window.location.pathname : "";
+    const onProtectedPath = PROTECTED_PATH_PREFIXES.some(
+      (p) => pathNow === p || pathNow.startsWith(`${p}/`)
+    );
+
+    if (!initialState?.user && hasSessionHint) {
+      const cachedUiUser = loadUiUserHint();
+      if (cachedUiUser) setUser(cachedUiUser);
+    } else if (!hasSessionHint && !onProtectedPath) {
+      saveUiUserHint(null);
+    }
+  }, [initialState]);
+
+  useEffect(() => {
+    if (initialState?.customization) {
       applyCustomization(initialState.customization);
     }
-  }, [refreshAuth, applyCustomization, initialState]);
+
+    const cookieLocaleRaw = readCookieValue("locale");
+    if (cookieLocaleRaw) {
+      const cookieLoc = normalizeLocale(cookieLocaleRaw);
+      if (cookieLoc !== initialLocale) {
+        const nextDir = isRtlLocale(cookieLoc) ? "rtl" : "ltr";
+        setLocaleState(cookieLoc);
+        setDir(nextDir);
+        document.documentElement.setAttribute("dir", nextDir);
+        document.documentElement.setAttribute("lang", cookieLoc);
+        fetch(`/api/language/${cookieLoc}?dict=1`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (d?.dict) setMessages({ dict: d.dict, fallbackDict: d.fallbackDict || undefined });
+          })
+          .catch(() => {});
+      }
+    }
+
+    const hasSessionHint = readCookieValue(SESSION_HINT_COOKIE) === "1";
+    const pathNow = typeof window !== "undefined" ? window.location.pathname : "";
+    const onProtectedPath = PROTECTED_PATH_PREFIXES.some(
+      (p) => pathNow === p || pathNow.startsWith(`${p}/`)
+    );
+
+    if (!initialState || hasSessionHint || onProtectedPath) {
+      void refreshAuth();
+    }
+  }, [refreshAuth, applyCustomization, initialState, initialLocale]);
 
   useEffect(() => {
     const onChunkFailure = (event: ErrorEvent | PromiseRejectionEvent | Event) => {
@@ -215,21 +329,14 @@ export function AppProvider({
   useEffect(() => {
     if (!user) return;
     const syncNotifications = () => {
-      refreshAuth();
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") refreshAuth();
+      void refreshAuth();
     };
     window.addEventListener("medics:notifications-updated", syncNotifications);
-    window.addEventListener("focus", syncNotifications);
-    document.addEventListener("visibilitychange", onVisibility);
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") refreshAuth();
-    }, 30_000);
+      if (document.visibilityState === "visible") void refreshAuth();
+    }, 180_000);
     return () => {
       window.removeEventListener("medics:notifications-updated", syncNotifications);
-      window.removeEventListener("focus", syncNotifications);
-      document.removeEventListener("visibilitychange", onVisibility);
       window.clearInterval(timer);
     };
   }, [user, refreshAuth]);
@@ -257,9 +364,9 @@ export function AppProvider({
 
   const t = useCallback(
     (key: string, fallback?: string, replacements?: Record<string, string | number>) => {
-      return translate(locale, key, replacements, fallback);
+      return translateFromDictionary(messages.dict, messages.fallbackDict, key, replacements, fallback);
     },
-    [locale]
+    [messages]
   );
 
   const formatCurrency = useCallback(
@@ -326,6 +433,7 @@ export function AppProvider({
         misc,
         loading,
         refreshAuth,
+        hydrateUser,
         applyCustomization,
         toggleTheme,
         setLocale,

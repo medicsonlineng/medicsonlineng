@@ -1,13 +1,19 @@
 import React from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getEnrichedClinics, getEnrichedDoctors, getEnrichedServices } from "@/lib/frontend-data";
 import { formatCurrencyAmount, getPrimaryCurrency } from "@/lib/settings";
-import { getRequestUserGeo } from "@/lib/server-geo";
-import { sortClinicsByDistance } from "@/lib/location";
-import { Breadcrumb, ClinicCard, DoctorCard } from "@/components/frontend/Cards";
+import { Breadcrumb, DoctorCard } from "@/components/frontend/Cards";
+import {
+  ServiceDetailsBookButton,
+  ServiceDetailsClinicsGrid,
+} from "@/components/frontend/ServiceDetailsClientSections";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 120;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  return [];
+}
 
 export default async function ServiceDetailsPage({
   params,
@@ -16,18 +22,15 @@ export default async function ServiceDetailsPage({
 }) {
   const { id } = await params;
   const serviceId = Number(id);
-  const [services, clinicsRaw, doctors, currency, userGeo] = await Promise.all([
+  const [services, clinics, doctors, currency] = await Promise.all([
     getEnrichedServices({ ids: [serviceId] }),
     getEnrichedClinics({ serviceId }),
     getEnrichedDoctors({ serviceId }),
     getPrimaryCurrency(),
-    getRequestUserGeo(),
   ]);
 
   const service = services[0];
   if (!service) notFound();
-
-  const clinics = userGeo ? sortClinicsByDistance(clinicsRaw, userGeo.lat, userGeo.lng) : clinicsRaw;
 
   const fmt = (n: number) => formatCurrencyAmount(n, currency);
 
@@ -82,25 +85,12 @@ export default async function ServiceDetailsPage({
                   </div>
                 </div>
 
-                <Link href={`/booking/${service.id}`} className="btn btn-secondary btn-lg px-5">
-                  <i className="ph ph-calendar-plus me-2" /> Book Appointment Now
-                </Link>
+                <ServiceDetailsBookButton serviceId={service.id} clinics={clinics} />
               </div>
             </div>
           </div>
 
-          {clinics.length > 0 && (
-            <div id="available-clinics" className="mt-5">
-              <h4 className="fw-semibold mb-4">Available At Clinics</h4>
-              <div className="row row-cols-1 row-cols-md-3 g-4">
-                {clinics.map((c) => (
-                  <div key={c.id} className="col">
-                    <ClinicCard clinic={c} />
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <ServiceDetailsClinicsGrid clinics={clinics} />
 
           {doctors.length > 0 && (
             <div className="mt-5">
