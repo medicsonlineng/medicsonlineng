@@ -124,3 +124,25 @@ export const Incidence = createKiviModel(
   },
   []
 );
+
+export const AppOnboardScreen = createKiviModel(
+  "AppOnboardScreen",
+  "app_onboard_screens",
+  {
+    "id": { type: Number, default: null },
+    "title": { type: String, default: null },
+    "sub_title": { type: String, default: null },
+    "image": { type: String, default: null },
+    "file_url": { type: String, default: null },
+    "type": { type: String, default: "USER" },
+    "sort_order": { type: Number, default: 0 },
+    "status": { type: Number, default: 1 },
+    "created_by": { type: Number, default: null },
+    "updated_by": { type: Number, default: null },
+    "deleted_by": { type: Number, default: null },
+    "deleted_at": { type: Date, default: null },
+    "created_at": { type: Date, default: null },
+    "updated_at": { type: Date, default: null },
+  },
+  [{ "fields": { "type": 1, "status": 1, "sort_order": 1 } }]
+);

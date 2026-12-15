@@ -303,6 +303,7 @@ export const SUPER_ADMIN_ONLY_RESOURCES = new Set<string>([
   "blogs",
   "faqs",
   "sliders",
+  "onboard-screens",
   "incidences",
   "countries",
   "states",

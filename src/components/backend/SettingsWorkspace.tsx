@@ -9,6 +9,7 @@ import { SortableTh, useClientTableSort } from "@/components/backend/SortableTh"
 import { useApp } from "@/components/providers/AppProvider";
 import { CustomizationTab } from "@/components/backend/settings/CustomizationTab";
 import { TelemedTab } from "@/components/backend/settings/TelemedTab";
+import { MobileAppTab } from "@/components/backend/settings/MobileAppTab";
 import {
   GeneralTab,
   ModuleSettingTab,
@@ -39,6 +40,7 @@ const SETTING_MENUS: MenuItem[] = [
   { key: "quick-booking", label: "Quick Booking", icon: "ph-lightning" },
   { key: "invoice-setting", label: "Invoice Setting", icon: "ph-receipt" },
   { key: "custom-code", label: "Custom Code", icon: "ph-code" },
+  { key: "mobile-app", label: "Mobile App & Splash", icon: "ph-device-mobile-camera" },
   { key: "app-configuration", label: "Other Settings", icon: "ph-device-mobile" },
   { key: "customization", label: "Customization", icon: "ph-palette" },
   { key: "mail-setting", label: "Mail Setting", icon: "ph-envelope-simple" },
@@ -285,6 +287,7 @@ export function SettingsWorkspace({ section = "general" }: { section?: string })
               {activeTab === "quick-booking" && <QuickBookingTab {...tabProps} />}
               {activeTab === "invoice-setting" && <InvoiceTab {...tabProps} />}
               {activeTab === "custom-code" && <CustomCodeTab {...tabProps} />}
+              {activeTab === "mobile-app" && <MobileAppTab {...tabProps} />}
               {activeTab === "app-configuration" && <AppConfigTab {...tabProps} />}
               {activeTab === "customization" && (
                 <CustomizationTab

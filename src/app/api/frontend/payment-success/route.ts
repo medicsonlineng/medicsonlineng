@@ -21,10 +21,16 @@ export async function GET(request: NextRequest) {
 
   const baseUrl = resolveRequestOrigin(request);
   const entityId = purpose === "wallet_topup" ? userId : appointmentId;
-  const returnTo = sp.get("return_to") === "quick_booking" ? "quick_booking" : "";
+  const rawReturnTo = sp.get("return_to") || "";
+  const returnTo =
+    rawReturnTo === "quick_booking" || rawReturnTo === "mobile_app" || rawReturnTo === "mobile_app_web"
+      ? rawReturnTo
+      : "";
   const failTarget =
     purpose === "wallet_topup"
       ? `${baseUrl}/wallet-history`
+      : returnTo === "mobile_app" || returnTo === "mobile_app_web"
+      ? `${baseUrl}/api/v1/payment/complete`
       : returnTo === "quick_booking"
       ? `${baseUrl}/quick-booking`
       : appointmentId > 0
@@ -33,6 +39,9 @@ export async function GET(request: NextRequest) {
 
   // 1. Require valid gateway & HMAC-signed callback parameters
   if (!gateway || !entityId || amount <= 0) {
+    if (returnTo === "mobile_app" || returnTo === "mobile_app_web") {
+      return NextResponse.redirect(`${failTarget}?status=error&msg=${encodeURIComponent("Invalid payment callback parameters.")}&platform=${returnTo === "mobile_app_web" ? "web" : "app"}`);
+    }
     return NextResponse.redirect(`${failTarget}?payment=failed&reason=${encodeURIComponent("Invalid payment callback parameters.")}`);
   }
 
@@ -45,6 +54,9 @@ export async function GET(request: NextRequest) {
     sig,
   });
   if (!validSig) {
+    if (returnTo === "mobile_app" || returnTo === "mobile_app_web") {
+      return NextResponse.redirect(`${failTarget}?status=error&msg=${encodeURIComponent("Payment callback signature verification failed.")}&platform=${returnTo === "mobile_app_web" ? "web" : "app"}`);
+    }
     return NextResponse.redirect(`${failTarget}?payment=failed&reason=${encodeURIComponent("Payment callback signature verification failed.")}`);
   }
 
@@ -56,6 +68,9 @@ export async function GET(request: NextRequest) {
   });
 
   if (!verification.verified || !verification.externalTransactionId) {
+    if (returnTo === "mobile_app" || returnTo === "mobile_app_web") {
+      return NextResponse.redirect(`${failTarget}?status=error&msg=${encodeURIComponent(verification.reason || "Payment could not be verified.")}&platform=${returnTo === "mobile_app_web" ? "web" : "app"}`);
+    }
     return NextResponse.redirect(
       `${failTarget}?payment=failed&reason=${encodeURIComponent(
         verification.reason || "Payment could not be verified with the gateway."
@@ -92,6 +107,11 @@ export async function GET(request: NextRequest) {
         isAdvance,
         isCash: false,
       });
+    }
+    if (returnTo === "mobile_app" || returnTo === "mobile_app_web") {
+      return NextResponse.redirect(
+        `${baseUrl}/api/v1/payment/complete?status=success&trx=${encodeURIComponent(verification.externalTransactionId)}&appointment_id=${appointmentId}&platform=${returnTo === "mobile_app_web" ? "web" : "app"}`
+      );
     }
     if (returnTo === "quick_booking") {
       return NextResponse.redirect(`${baseUrl}/quick-booking?payment=success&appointment_id=${appointmentId}`);

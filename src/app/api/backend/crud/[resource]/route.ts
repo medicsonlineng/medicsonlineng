@@ -16,6 +16,7 @@ import {
   validateBeforeCrudWrite,
 } from "@/lib/crud-hooks";
 import { getMediaMap } from "@/lib/media";
+import { ensureDefaultOnboardScreens } from "@/lib/v1-mobile";
 import { resolvePublicAssetUrl } from "@/lib/r2";
 import { syncAllInclusiveTaxServices } from "@/lib/pricing";
 import { clearFrontendDataCache } from "@/lib/frontend-data";
@@ -63,6 +64,7 @@ import {
   Faq,
   Page,
   Slider,
+  AppOnboardScreen,
   Incidence,
   Country,
   State,
@@ -135,6 +137,7 @@ const RESOURCES: Record<string, ResourceConfig> = {
   faqs: { model: Faq, table: "faqs", searchFields: ["question", "answer"], hasSoftDelete: true },
   pages: { model: Page, table: "pages", searchFields: ["name", "slug"], hasSoftDelete: true },
   sliders: { model: Slider, table: "sliders", searchFields: ["name", "type", "link"], hasSoftDelete: true },
+  "onboard-screens": { model: AppOnboardScreen, table: "app_onboard_screens", searchFields: ["title", "sub_title", "type"], hasSoftDelete: true },
   incidences: { model: Incidence, table: "incidences", searchFields: ["title", "description", "email", "phone"], hasSoftDelete: true },
   countries: { model: Country, table: "countries", searchFields: ["name", "code"], hasSoftDelete: true },
   states: { model: State, table: "states", searchFields: ["name"], hasSoftDelete: true },
@@ -194,6 +197,9 @@ export async function GET(
   }
 
   await connectDB();
+  if (resource === "onboard-screens") {
+    await ensureDefaultOnboardScreens();
+  }
   const scope = await resolveTenantScope(user);
   const sp = request.nextUrl.searchParams;
   const search = (sp.get("search") || "").trim();
@@ -1130,6 +1136,9 @@ export async function POST(
   if (!cfg) return NextResponse.json({ status: false, message: "Unknown resource" }, { status: 404 });
 
   await connectDB();
+  if (resource === "onboard-screens") {
+    await ensureDefaultOnboardScreens();
+  }
   const scope = await resolveTenantScope(user);
   const body = await request.json();
 
@@ -1463,6 +1472,13 @@ export async function POST(
     payload.link = payload.link ? String(payload.link).trim() : null;
     payload.link_id = payload.link_id ? Number(payload.link_id) : 0;
   }
+  if (resource === "onboard-screens") {
+    const img = String(payload.file_url || payload.image || "/img/frontend/banner.jpg").trim();
+    payload.file_url = img;
+    payload.image = img;
+    payload.type = String(payload.type || "USER").toUpperCase();
+    payload.sort_order = Number(payload.sort_order || 0);
+  }
 
   if (resource === "services") {
     const reqClinics = Array.isArray(payload.clinic_ids)
@@ -1528,6 +1544,13 @@ export async function POST(
   if (resource === "sliders") {
     payload.link = payload.link ? String(payload.link).trim() : null;
     payload.link_id = payload.link_id ? Number(payload.link_id) : 0;
+  }
+  if (resource === "onboard-screens") {
+    const img = String(payload.file_url || payload.image || "/img/frontend/banner.jpg").trim();
+    payload.file_url = img;
+    payload.image = img;
+    payload.type = String(payload.type || "USER").toUpperCase();
+    payload.sort_order = Number(payload.sort_order || 0);
   }
 
   if (resource === "taxes") {
@@ -1610,6 +1633,9 @@ export async function PUT(
   }
 
   await connectDB();
+  if (resource === "onboard-screens") {
+    await ensureDefaultOnboardScreens();
+  }
   const scope = await resolveTenantScope(user);
   const body = await request.json();
   const id = Number(body.id || 0);
@@ -1673,6 +1699,16 @@ export async function PUT(
   if (resource === "sliders") {
     updatePayload.link = updatePayload.link ? String(updatePayload.link).trim() : null;
     updatePayload.link_id = updatePayload.link_id ? Number(updatePayload.link_id) : 0;
+  }
+  if (resource === "onboard-screens") {
+    if (updatePayload.file_url || updatePayload.image) {
+      const img = String(updatePayload.file_url || updatePayload.image).trim();
+      updatePayload.file_url = img;
+      updatePayload.image = img;
+    }
+    if (updatePayload.type) {
+      updatePayload.type = String(updatePayload.type).toUpperCase();
+    }
   }
 
   if (resource === "taxes") {
@@ -1759,6 +1795,9 @@ export async function DELETE(
   if (!id) return NextResponse.json({ status: false, message: "Missing id" }, { status: 422 });
 
   await connectDB();
+  if (resource === "onboard-screens") {
+    await ensureDefaultOnboardScreens();
+  }
   const scope = await resolveTenantScope(user);
   const existingRow = await cfg.model.findOne({ id }).lean<Record<string, unknown>>();
   if (!(await assertRecordTenantAccess(resource, existingRow, scope, user))) {

@@ -587,6 +587,7 @@ export function BackendShell({
       ],
     },
     { key: "pages", title: "Pages", href: "/app/pages", icon: "ph ph-note", show: isAdmin },
+    { key: "mobile_app", title: "Mobile App", href: "/app/settings/mobile-app", icon: "ph ph-device-mobile", show: isAdmin },
     { key: "app_banners", title: "App Banners", href: "/app/app-banners", icon: "ph ph-exam", show: isAdmin },
     { key: "custom_forms", title: "Custom Forms", href: "/app/settings/customform", icon: "ph ph-table", show: isAdmin },
     {

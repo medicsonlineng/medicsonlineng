@@ -29,7 +29,7 @@ export interface PaymentInitRequest {
   customerName: string;
   customerPhone?: string;
   origin?: string;
-  returnTo?: "quick_booking";
+  returnTo?: "quick_booking" | "mobile_app" | "mobile_app_web";
 }
 
 export interface PaymentInitResponse {
@@ -525,7 +525,7 @@ async function initiateDigitalGatewayCheckout(opts: {
   customerName: string;
   customerPhone?: string;
   origin?: string;
-  returnTo?: "quick_booking";
+  returnTo?: "quick_booking" | "mobile_app" | "mobile_app_web";
 }): Promise<PaymentInitResponse> {
   const settings = await getSettingsMap();
   const currency = await getPrimaryCurrency();
@@ -540,10 +540,12 @@ async function initiateDigitalGatewayCheckout(opts: {
     advance: adv,
   });
 
-  const returnParam = opts.returnTo === "quick_booking" ? "&return_to=quick_booking" : "";
+  const returnParam = opts.returnTo ? `&return_to=${encodeURIComponent(opts.returnTo)}` : "";
   const cancelUrl =
     opts.purpose === "wallet_topup"
       ? `${baseUrl}/wallet-history?payment=cancelled`
+      : opts.returnTo === "mobile_app" || opts.returnTo === "mobile_app_web"
+      ? `${baseUrl}/api/v1/payment/complete?status=error&msg=${encodeURIComponent("Payment was cancelled.")}&platform=${opts.returnTo === "mobile_app_web" ? "web" : "app"}`
       : opts.returnTo === "quick_booking"
       ? `${baseUrl}/quick-booking?payment=cancelled&appointment_id=${opts.referenceEntityId}`
       : `${baseUrl}/appointment-details/${opts.referenceEntityId}?payment=cancelled`;

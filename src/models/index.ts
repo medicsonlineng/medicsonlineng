@@ -8,7 +8,7 @@ import { PatientEncounter, EncounterMedicalHistory, EncounterMedicalReport, Enco
 import { BedType, BedMaster, BedAllocation } from "./bed";
 import { Medicine, MedicineCategory, MedicineForm, MedicineHistory, Manufacturer, Supplier, SupplierType, PurchasedOrder, StockLog } from "./pharma";
 import { Tax, Commission, CommissionEarning, EmployeeCommission, VendorCommission, Earning, EmployeeEarning, TipEarning, Wallet, WalletHistory, Currency, PayoutRequest } from "./finance";
-import { FrontendSetting, Page, Blog, Faq, Slider, Incidence } from "./cms";
+import { FrontendSetting, Page, Blog, Faq, Slider, Incidence, AppOnboardScreen } from "./cms";
 import { Notification, NotificationTemplate, NotificationTemplateContentMapping, WebhookCall } from "./notification";
 import { CustomForm, CustomFormData, CustomFieldGroup, CustomField, CustomFieldData } from "./customForm";
 import { Country, State, City, Language } from "./world";
@@ -105,6 +105,7 @@ export { Blog } from "./cms";
 export { Faq } from "./cms";
 export { Slider } from "./cms";
 export { Incidence } from "./cms";
+export { AppOnboardScreen } from "./cms";
 export { Notification } from "./notification";
 export { NotificationTemplate } from "./notification";
 export { NotificationTemplateContentMapping } from "./notification";
@@ -259,6 +260,7 @@ export const MODELS_BY_TABLE: Record<string, Model<any>> = {
   "faqs": Faq,
   "sliders": Slider,
   "incidences": Incidence,
+  "app_onboard_screens": AppOnboardScreen,
   "notifications": Notification,
   "notification_templates": NotificationTemplate,
   "notification_template_content_mapping": NotificationTemplateContentMapping,
