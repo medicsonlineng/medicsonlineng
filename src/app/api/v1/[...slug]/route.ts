@@ -654,7 +654,7 @@ async function handleV1Request(
         name: String(s.name || "Health Service"),
         description: String(s.description || "Clinical consultation & screening package"),
         title: String(s.name || "Service"),
-        offer_price: `${currency.currency_symbol || "₦"}${offer}`,
+        offer_price: String(offer),
         status: 1,
       };
     });
