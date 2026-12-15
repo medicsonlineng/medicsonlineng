@@ -14,7 +14,7 @@ import { getMediaMap } from "@/lib/media";
 import { uploadToR2 } from "@/lib/r2";
 import { sendMailDetailed } from "@/lib/mail";
 import { dispatchNotification } from "@/lib/notifications";
-import { initiatePaymentGateway } from "@/lib/payments";
+import { getOrCreateWallet, initiatePaymentGateway } from "@/lib/payments";
 import { calculateServicePricing, generateAvailableTimeSlots } from "@/lib/pricing";
 import {
   BRAND_NAME,
@@ -53,6 +53,7 @@ import {
   DoctorServiceMapping,
   ModelHasRole,
   Notification,
+  OtherPatient,
   PasswordReset,
   PersonalAccessToken,
   Role,
@@ -264,15 +265,17 @@ async function handleV1Request(
   if (routeLower === "frontend/schedule/check" && method === "POST") {
     const doctorId = Number(body.doctor_id || 0);
     const scheduleId = Number(body.schedule_id || 1);
+    const serviceId = Number(body.service_id || 0);
     const dateStr = String(body.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
     const dcm = await Clinic.findOne({ status: 1, deleted_at: null }).select("id").lean<{ id: number }>();
-    const clinicId = Number(body.clinic_id || dcm?.id || 1);
+    const clinicId = Number(body.clinic_id || body.hospital_id || dcm?.id || 1);
 
     const { schedule } = await fetchDoctorWeeklySchedules(doctorId);
     const slots = await generateAvailableTimeSlots({
       appointmentDate: dateStr,
       clinicId,
       doctorId,
+      serviceId: serviceId || undefined,
     });
 
     const jsDay = new Date(`${dateStr}T12:00:00Z`).getUTCDay();
@@ -282,7 +285,7 @@ async function handleV1Request(
       schedule.find((s) => String(s.day) === flutterDay) ||
       schedule[0];
 
-    const availableSlot = slots.formattedSlots.length > 0 ? slots.formattedSlots.length : 8;
+    const availableSlot = slots.formattedSlots.length;
     const fromTime = slots.formattedSlots[0] || String(matchedSched?.from_time || "09:00");
     const toTime =
       slots.formattedSlots[slots.formattedSlots.length - 1] ||
@@ -291,8 +294,39 @@ async function handleV1Request(
     return v1Success(["Schedule availability checked."], {
       available_slot: availableSlot,
       schedule_id: Number(matchedSched?.id || scheduleId || 1),
+      clinic_id: clinicId,
       from_time: fromTime,
       to_time: toTime,
+      raw_slots: slots.rawSlots,
+      formatted_slots: slots.formattedSlots,
+    });
+  }
+
+  if (routeLower === "frontend/booking/pricing" && method === "POST") {
+    const serviceId = Number(body.service_id || 0);
+    const doctorId = Number(body.doctor_id || 0);
+    const clinicId = Number(body.clinic_id || body.hospital_id || 1);
+    const sessionUser = await getSessionUser();
+    const [pricing, wallet, paymentGateways] = await Promise.all([
+      serviceId > 0 ? calculateServicePricing(serviceId, doctorId, clinicId) : null,
+      sessionUser ? getOrCreateWallet(sessionUser.id) : null,
+      buildFlutterPaymentGateways(origin),
+    ]);
+    return v1Success(["Pricing calculated successfully."], {
+      pricing: pricing || {
+        service_price: 5000,
+        service_amount: 5000,
+        discount_amount: 0,
+        total_inclusive_tax: 0,
+        total_exclusive_tax: 0,
+        total_amount: 5000,
+        is_enable_advance_payment: 0,
+        advance_payment_percentage: 0,
+        advance_payable_amount: 0,
+        exclusive_tax_data: [],
+      },
+      wallet_balance: Number(wallet?.amount || 0),
+      payment_gateway: paymentGateways,
     });
   }
 
@@ -760,22 +794,75 @@ async function handleV1Request(
     });
   }
 
+  if (routeLower === "user/family-members" && method === "GET") {
+    const members = await OtherPatient.find({ user_id: authUser.id, deleted_at: null })
+      .sort({ id: -1 })
+      .lean<Array<Record<string, unknown>>>();
+    return v1Success(["Family members fetched successfully."], {
+      members: members.map((m) => ({
+        id: Number(m.id),
+        first_name: String(m.first_name || ""),
+        last_name: String(m.last_name || ""),
+        full_name: `${m.first_name || ""} ${m.last_name || ""}`.trim(),
+        contactNumber: String(m.contactNumber || ""),
+        dob: String(m.dob || ""),
+        gender: String(m.gender || "male"),
+        relation: String(m.relation || "Other"),
+      })),
+    });
+  }
+
+  if (routeLower === "user/family-members" && method === "POST") {
+    const first_name = String(body.first_name || "").trim();
+    const last_name = String(body.last_name || "").trim();
+    const contactNumber = String(body.contactNumber || body.mobile || "").trim();
+    const dob = String(body.dob || "").trim();
+    const gender = String(body.gender || "male").toLowerCase();
+    const relation = String(body.relation || "Other").trim();
+    if (!first_name) {
+      return v1Error(["Family member first name is required."], 422);
+    }
+    const created = await createWithAutoId(OtherPatient, "other_patients", {
+      user_id: authUser.id,
+      first_name,
+      last_name,
+      contactNumber,
+      dob,
+      gender,
+      relation,
+    });
+    return v1Success(["Family member saved successfully."], {
+      member: {
+        id: Number(created.id),
+        first_name,
+        last_name,
+        full_name: `${first_name} ${last_name}`.trim(),
+        contactNumber,
+        dob,
+        gender,
+        relation,
+      },
+    });
+  }
+
   if (routeLower === "user/doctor/booking/checkout" && method === "POST") {
     const doctorId = Number(body.doctor_id || 0);
     const scheduleId = Number(body.schedule_id || 1);
     const dateStr = String(body.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
 
-    const [dsm, clinic] = await Promise.all([
+    const [dsm, clinic, wallet] = await Promise.all([
       DoctorServiceMapping.findOne({ doctor_id: doctorId, deleted_at: null }).lean<{
         service_id?: number;
         clinic_id?: number;
         charges?: number;
       }>(),
       Clinic.findOne({ status: 1, deleted_at: null }).select("id").lean<{ id: number }>(),
+      getOrCreateWallet(authUser.id),
     ]);
 
-    const clinicId = Number(body.hospital_id || dsm?.clinic_id || clinic?.id || 1);
+    const clinicId = Number(body.clinic_id || body.hospital_id || dsm?.clinic_id || clinic?.id || 1);
     const serviceId = Number(body.service_id || dsm?.service_id || 0);
+    const otherPatientId = body.otherpatient_id ? Number(body.otherpatient_id) : null;
 
     let price = Number(dsm?.charges || 5000);
     let totalCharge = 0;
@@ -805,6 +892,7 @@ async function handleV1Request(
       clinic_id: clinicId,
       service_id: serviceId,
       schedule_id: scheduleId,
+      otherpatient_id: otherPatientId,
       name: String(body.name || authUser.full_name || "Patient"),
       gender: String(body.gender || "male"),
       age: String(body.age || "25"),
@@ -840,6 +928,7 @@ async function handleV1Request(
       image_path: "api/v1/asset",
       default_image: defaultAsset,
       uuid,
+      wallet_balance: Number(wallet?.amount || 0),
       payment_gateway: paymentGateways,
       booking: {
         id: Number(draftRec.id || 1),
@@ -868,6 +957,7 @@ async function handleV1Request(
     }
 
     const draft = JSON.parse(draftDoc.value) as Record<string, unknown>;
+    const payMethod = String(body.payment_method || "cash").toLowerCase() === "wallet" ? "wallet" : "cash";
     const appointmentDate = String(draft.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
     const appointmentTime = String(draft.time || "09:00").slice(0, 5);
 
@@ -878,12 +968,13 @@ async function handleV1Request(
     }
 
     const appt = await createWithAutoId(Appointment, "appointments", {
-      status: "pending",
+      status: payMethod === "wallet" ? "confirmed" : "pending",
       start_date_time: `${appointmentDate} ${appointmentTime}:00`,
       user_id: authUser.id,
       clinic_id: Number(draft.clinic_id || 1),
       doctor_id: Number(draft.doctor_id || 0),
       service_id: serviceId,
+      otherpatient_id: draft.otherpatient_id ? Number(draft.otherpatient_id) : null,
       appointment_date: appointmentDate,
       appointment_time: appointmentTime,
       duration: 30,
@@ -894,11 +985,18 @@ async function handleV1Request(
       created_by: authUser.id,
     });
 
+    await createWithAutoId(AppointmentTransaction, "appointment_transactions", {
+      appointment_id: Number(appt.id),
+      transaction_type: payMethod,
+      total_amount: Number(draft.payable_price || 0),
+      payment_status: 0,
+    });
+
     const payRes = await initiatePaymentGateway({
       appointmentId: Number(appt.id),
       userId: authUser.id,
       amount: Number(draft.payable_price || 0),
-      method: "cash",
+      method: payMethod,
       customerEmail: String(draft.email || authUser.email),
       customerName: String(draft.name || authUser.full_name),
       customerPhone: String(draft.number || authUser.mobile || ""),
@@ -906,11 +1004,17 @@ async function handleV1Request(
     });
 
     if (!payRes.status) {
-      return v1Error([payRes.message || "Cash payment could not be completed."], 422);
+      await Appointment.deleteOne({ id: Number(appt.id) });
+      await AppointmentTransaction.deleteMany({ appointment_id: Number(appt.id) });
+      return v1Error([payRes.message || "Payment could not be completed."], 422);
     }
 
     await Constant.deleteOne({ id: draftDoc.id });
-    return v1Success(["Appointment confirmed! Pay cash at the clinic reception."], {
+    return v1Success([
+      payMethod === "wallet"
+        ? "Appointment confirmed and paid from wallet!"
+        : "Appointment confirmed! Pay cash at the clinic reception.",
+    ], {
       appointment_id: Number(appt.id),
       transaction_id: payRes.transactionId,
     });
@@ -1044,6 +1148,7 @@ async function handleV1Request(
 
   if (routeLower === "user/service/booking/checkout" && method === "POST") {
     const hospitalId = Number(body.hospital_id || 1);
+    const doctorId = Number(body.doctor_id || 0);
     const rawInvs = Array.isArray(body.investigations)
       ? body.investigations.map(Number).filter(Boolean)
       : [];
@@ -1051,15 +1156,35 @@ async function handleV1Request(
       ? await ClinicsService.find({ id: { $in: rawInvs }, deleted_at: null }).lean<Array<Record<string, unknown>>>()
       : await ClinicsService.find({ status: 1, deleted_at: null }).limit(1).lean<Array<Record<string, unknown>>>();
 
-    const price = Math.round(
-      selectedSvcs.reduce((acc, s) => acc + Number(s.charges || 0), 0) || 5000
-    );
+    let totalPrice = 0;
+    let totalCharge = 0;
+    let payableTotal = 0;
+    for (const s of selectedSvcs) {
+      const p = await calculateServicePricing(Number(s.id), doctorId, hospitalId);
+      totalPrice += p.service_price > 0 ? p.service_price : Number(s.charges || 0);
+      payableTotal += p.total_amount > 0 ? p.total_amount : Number(s.charges || 0);
+    }
+    if (payableTotal <= 0) {
+      totalPrice = Math.round(selectedSvcs.reduce((acc, s) => acc + Number(s.charges || 0), 0) || 5000);
+      payableTotal = totalPrice;
+    }
+    totalCharge = Math.max(0, Math.round((payableTotal - totalPrice) * 100) / 100);
+    const price = Math.round(payableTotal);
+
+    const [paymentGateways, wallet] = await Promise.all([
+      buildFlutterPaymentGateways(origin),
+      getOrCreateWallet(authUser.id),
+    ]);
+    const defaultAsset = "api/v1/asset/" + encodeV1AssetRef("/img/default.webp");
     const uuid = uuidv4();
     const dateStr = String(body.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
 
     const payload = {
       name: String(body.name || authUser.full_name || "Patient"),
       hospital_id: hospitalId,
+      doctor_id: doctorId,
+      otherpatient_id: body.otherpatient_id ? Number(body.otherpatient_id) : null,
+      service_mode: String(body.service_mode || "Home Visit"),
       gender: String(body.gender || "male"),
       age: String(body.age || "25"),
       shift: String(body.shift || "Morning Shift"),
@@ -1071,6 +1196,8 @@ async function handleV1Request(
       date: dateStr,
       investigations: rawInvs.length ? rawInvs : selectedSvcs.map((s) => Number(s.id)).filter(Boolean),
       message: String(body.message || ""),
+      service_price: Math.round(totalPrice),
+      total_charge: totalCharge,
       price,
       user_id: authUser.id,
       slug: `svc-${uuid.slice(0, 8)}`,
@@ -1085,6 +1212,11 @@ async function handleV1Request(
     });
 
     return v1Success(["Home service checkout prepared."], {
+      base_url: origin,
+      image_path: "api/v1/asset",
+      default_image: defaultAsset,
+      wallet_balance: Number(wallet?.amount || 0),
+      payment_gateway: paymentGateways,
       uuid,
       slug: payload.slug,
       data: payload,
@@ -1110,44 +1242,84 @@ async function handleV1Request(
     const docMap = await DoctorServiceMapping.findOne({ service_id: primarySvcId, deleted_at: null }).lean<{
       doctor_id?: number;
     }>();
+    const doctorId = Number(draft.doctor_id || docMap?.doctor_id || 0);
     const dateStr = String(draft.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
-    const timeStr = String(draft.time || "10:30");
+    const timeStr = String(draft.time || "10:30").slice(0, 12);
 
+    const requestedMethod = String(body.payment_method || "cash").toLowerCase();
+    let gatewayKey = requestedMethod;
+    const isOnline = requestedMethod === "automatic" || Boolean(body.currency);
+    if (isOnline) {
+      const rawAlias = String(body.currency || body.gateway || "").trim().toLowerCase();
+      gatewayKey = rawAlias.includes("-") ? rawAlias.split("-")[0] : (rawAlias || requestedMethod);
+      const resolvedGateway = await resolveActiveBookingPaymentGateway(gatewayKey || null, {
+        includeCash: false,
+        includeWallet: true,
+      });
+      if (!resolvedGateway.ok) {
+        return v1Error([resolvedGateway.message], 422);
+      }
+      gatewayKey = resolvedGateway.gateway.id.toLowerCase();
+    } else if (requestedMethod !== "wallet") {
+      gatewayKey = "cash";
+    }
+
+    const platform = String(body.platform || "").toLowerCase() === "web" ? "web" : "app";
     const addrPart = draft.address ? ` | Address: ${draft.address}` : "";
+    const modeTag = String(draft.service_mode || "Home Visit") === "Clinic Visit" ? "[CLINIC_SERVICE]" : "[HOME_SERVICE]";
     const appt = await createWithAutoId(Appointment, "appointments", {
-      status: "pending",
+      status: gatewayKey === "wallet" ? "confirmed" : "pending",
       start_date_time: `${dateStr} ${timeStr}`,
       user_id: authUser.id,
       clinic_id: clinicId,
-      doctor_id: Number(docMap?.doctor_id || 0),
+      doctor_id: doctorId,
       service_id: primarySvcId,
+      otherpatient_id: draft.otherpatient_id ? Number(draft.otherpatient_id) : null,
       appointment_date: dateStr,
       appointment_time: timeStr,
       duration: 30,
-      service_price: Number(draft.price || 0),
+      service_price: Number(draft.service_price || draft.price || 0),
       service_amount: Number(draft.price || 0),
       total_amount: Number(draft.price || 0),
-      appointment_extra_info: `[HOME_SERVICE] Shift: ${draft.shift || "Morning"}${addrPart}${draft.message ? ` — ${draft.message}` : ""}`,
+      appointment_extra_info: `${modeTag} Shift: ${draft.shift || "Morning"}${addrPart}${draft.message ? ` — ${draft.message}` : ""}`,
       created_by: authUser.id,
     });
 
     await createWithAutoId(AppointmentTransaction, "appointment_transactions", {
       appointment_id: Number(appt.id),
-      transaction_type: "cash",
+      transaction_type: gatewayKey,
       external_transaction_id: `SVC-${appt.id}-${Date.now()}`,
       total_amount: Number(draft.price || 0),
       payment_status: 0,
     });
 
+    const payRes = await initiatePaymentGateway({
+      appointmentId: Number(appt.id),
+      userId: authUser.id,
+      amount: Number(draft.price || 0),
+      method: gatewayKey,
+      customerEmail: String(draft.email || authUser.email),
+      customerName: String(draft.name || authUser.full_name),
+      customerPhone: String(draft.number || authUser.mobile || ""),
+      origin,
+      returnTo: platform === "web" ? "mobile_app_web" : "mobile_app",
+    });
+
+    if (!payRes.status) {
+      await Appointment.deleteOne({ id: Number(appt.id) });
+      await AppointmentTransaction.deleteMany({ appointment_id: Number(appt.id) });
+      return v1Error([payRes.message || "Payment could not be completed."], 422);
+    }
+
     await dispatchNotification({
       type: "new_appointment",
       includeTemplateRoles: true,
-      recipientUserIds: [authUser.id, Number(docMap?.doctor_id || 0)].filter(Boolean),
+      recipientUserIds: [authUser.id, doctorId].filter(Boolean),
       variables: {
         id: Number(appt.id),
         appointment_id: Number(appt.id),
         user_id: authUser.id,
-        user_name: authUser.full_name,
+        user_name: String(draft.name || authUser.full_name),
         clinic_id: clinicId,
         service_id: primarySvcId,
         appointment_date: dateStr,
@@ -1156,8 +1328,19 @@ async function handleV1Request(
     }).catch(() => undefined);
 
     await Constant.deleteOne({ id: draftDoc.id });
-    return v1Success(["Home service booking confirmed successfully!"], {
+    if (isOnline && payRes.redirectUrl) {
+      return v1Success(["Payment session ready."], {
+        appointment_id: Number(appt.id),
+        redirect_url: payRes.redirectUrl,
+      });
+    }
+    return v1Success([
+      gatewayKey === "wallet"
+        ? "Service booking confirmed and paid from wallet!"
+        : "Service booking confirmed successfully!",
+    ], {
       appointment_id: Number(appt.id),
+      transaction_id: payRes.transactionId,
     });
   }
 
