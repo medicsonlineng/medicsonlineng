@@ -1,10 +1,24 @@
 import { connectDB } from "@/lib/db";
 import { getSetting, isMultiVendor } from "@/lib/settings";
 import {
+  computeSlotsFromBundle,
+  formatTimeDisplay,
+  getNowMinutesInTimeZone,
+  getTodayInTimeZone,
+  minutesToHHMM,
+  normalizeDateYMD,
+  parseSessionBreaks,
+  parseTimeToMinutes,
+  type ClinicDoctorScheduleBundle,
+  type DateHolidayWindow,
+  type DaySessionSlotRule,
+} from "@/lib/slots-engine";
+import {
   ClinicsService,
   DoctorServiceMapping,
   Tax,
   Clinic,
+  ClinicSession,
   Doctor,
   DoctorSession,
   Holiday,
@@ -21,6 +35,8 @@ import {
   Medicine,
   createWithAutoId,
 } from "@/models";
+
+export { formatTimeDisplay };
 
 export interface TaxItemBreakdown {
   title: string;
@@ -429,30 +445,220 @@ export async function calculateServicePricing(
 }
 
 /**
- * Exact KiviCare slot generator honoring DoctorSession, Breaks, Clinic Holidays,
- * Doctor Holidays, and existing non-cancelled Appointments.
+ * Exact KiviCare slot generator honoring DoctorSession, ClinicSession fallback,
+ * Breaks, Clinic Holidays, Doctor Holidays, and existing non-cancelled Appointments.
  */
-function parseTimeToMinutes(t: string): number {
-  const parts = String(t || "00:00").trim().split(":");
-  return Number(parts[0] || 0) * 60 + Number(parts[1] || 0);
+function buildSessionRule(raw: Record<string, unknown>, fallbackDay: string): DaySessionSlotRule {
+  return {
+    day: String(raw.day || fallbackDay).toLowerCase(),
+    start_time: String(raw.start_time || "09:00"),
+    end_time: String(raw.end_time || "18:00"),
+    is_holiday: Number(raw.is_holiday || 0),
+    breaks: parseSessionBreaks(raw.breaks),
+  };
 }
 
-function minutesToHHMM(mins: number): string {
-  const h = Math.floor(mins / 60) % 24;
-  const m = mins % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
-
-export function formatTimeDisplay(hhmm: string, format = "h:i A"): string {
-  const [hStr, mStr] = hhmm.split(":");
-  const h = Number(hStr || 0);
-  const m = Number(mStr || 0);
-  if (format.includes("H")) {
-    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+function resolveSlotDuration(
+  svc: { time_slot?: string; duration_min?: number } | null | undefined,
+  clinic: { time_slot?: number } | null | undefined
+): number {
+  let slotDuration = 15;
+  if (svc) {
+    if (svc.time_slot && svc.time_slot !== "clinic_slot" && Number(svc.time_slot) > 0) {
+      slotDuration = Number(svc.time_slot);
+    } else {
+      slotDuration = Number(clinic?.time_slot || svc.duration_min || 15);
+    }
+  } else if (clinic) {
+    slotDuration = Number(clinic.time_slot || 15);
   }
-  const period = h >= 12 ? "PM" : "AM";
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${period}`;
+  return slotDuration > 0 ? slotDuration : 15;
+}
+
+export async function getBookingSlotBundlesForService(opts: {
+  serviceId?: number | null;
+  clinicIds: number[];
+  doctorIds: number[]; // Accepts Doctor.doctor_id (user_id) values
+}): Promise<{
+  todayStr: string;
+  timezone: string;
+  timeFormat: string;
+  bundles: Record<string, ClinicDoctorScheduleBundle>;
+}> {
+  await connectDB();
+  const cleanClinicIds = Array.from(new Set(opts.clinicIds.map(Number).filter((n) => n > 0)));
+  const cleanDoctorUserIds = Array.from(new Set(opts.doctorIds.map(Number).filter((n) => n > 0)));
+
+  const yesterdayStr = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+
+  const [
+    svc,
+    clinics,
+    doctorSessions,
+    clinicSessions,
+    clinicHolidaysRaw,
+    doctorHolidaysRaw,
+    apptsRaw,
+    timezone,
+    timeFormat,
+  ] = await Promise.all([
+    opts.serviceId
+      ? ClinicsService.findOne({ id: opts.serviceId }).select("id time_slot duration_min").lean<{
+          id: number;
+          time_slot?: string;
+          duration_min?: number;
+        }>()
+      : Promise.resolve(null),
+    cleanClinicIds.length
+      ? Clinic.find({ id: { $in: cleanClinicIds } }).select("id time_slot").lean<
+          Array<{ id: number; time_slot?: number }>
+        >()
+      : Promise.resolve([]),
+    cleanDoctorUserIds.length
+      ? DoctorSession.find({ doctor_id: { $in: cleanDoctorUserIds }, deleted_at: null })
+          .select("clinic_id doctor_id day start_time end_time is_holiday breaks")
+          .lean<Array<Record<string, unknown>>>()
+      : Promise.resolve([]),
+    cleanClinicIds.length
+      ? ClinicSession.find({ clinic_id: { $in: cleanClinicIds }, deleted_at: null })
+          .select("clinic_id day start_time end_time is_holiday breaks")
+          .lean<Array<Record<string, unknown>>>()
+      : Promise.resolve([]),
+    cleanClinicIds.length
+      ? Holiday.find({ clinic_id: { $in: cleanClinicIds } })
+          .select("clinic_id date start_time end_time")
+          .lean<Array<{ clinic_id?: number; date?: unknown; start_time?: string; end_time?: string }>>()
+      : Promise.resolve([]),
+    cleanDoctorUserIds.length
+      ? DoctorHoliday.find({ doctor_id: { $in: cleanDoctorUserIds } })
+          .select("doctor_id date start_time end_time")
+          .lean<Array<{ doctor_id?: number; date?: unknown; start_time?: string; end_time?: string }>>()
+      : Promise.resolve([]),
+    cleanDoctorUserIds.length
+      ? Appointment.find({
+          doctor_id: { $in: cleanDoctorUserIds },
+          appointment_date: { $gte: yesterdayStr },
+          status: { $ne: "cancelled" },
+          deleted_at: null,
+        })
+          .select("doctor_id appointment_date appointment_time duration")
+          .lean<Array<{ doctor_id?: number; appointment_date?: unknown; appointment_time?: string; duration?: number }>>()
+      : Promise.resolve([]),
+    getSetting("default_time_zone", process.env.APP_TIMEZONE || "Africa/Lagos"),
+    getSetting("time_formate", "g:i A"),
+  ]);
+
+  const effectiveTz = timezone || process.env.APP_TIMEZONE || "Africa/Lagos";
+  const effectiveFormat = timeFormat || "g:i A";
+  const todayStr = getTodayInTimeZone(effectiveTz);
+
+  const clinicMap = new Map(clinics.map((c) => [Number(c.id), c]));
+
+  // Index clinic sessions: clinicId -> dayLower -> rule
+  const clinicSessionMap = new Map<number, Record<string, DaySessionSlotRule>>();
+  for (const cs of clinicSessions) {
+    const cid = Number(cs.clinic_id || 0);
+    const dayLower = String(cs.day || "").toLowerCase().trim();
+    if (!cid || !dayLower) continue;
+    const byDay = clinicSessionMap.get(cid) || {};
+    byDay[dayLower] = buildSessionRule(cs, dayLower);
+    clinicSessionMap.set(cid, byDay);
+  }
+
+  // Index doctor sessions: `${clinicId}:${doctorUserId}` -> dayLower -> rule, and fallback `doctorUserId` -> dayLower -> rule
+  const docClinicSessionMap = new Map<string, Record<string, DaySessionSlotRule>>();
+  const docFallbackSessionMap = new Map<number, Record<string, DaySessionSlotRule>>();
+  for (const ds of doctorSessions) {
+    const cid = Number(ds.clinic_id || 0);
+    const did = Number(ds.doctor_id || 0);
+    const dayLower = String(ds.day || "").toLowerCase().trim();
+    if (!did || !dayLower) continue;
+    const rule = buildSessionRule(ds, dayLower);
+    if (cid) {
+      const k = `${cid}:${did}`;
+      const byDay = docClinicSessionMap.get(k) || {};
+      byDay[dayLower] = rule;
+      docClinicSessionMap.set(k, byDay);
+    }
+    const fb = docFallbackSessionMap.get(did) || {};
+    if (!fb[dayLower]) {
+      fb[dayLower] = rule;
+      docFallbackSessionMap.set(did, fb);
+    }
+  }
+
+  // Index clinic holidays & doctor holidays (>= todayStr)
+  const clinicHolidayMap = new Map<number, DateHolidayWindow[]>();
+  for (const h of clinicHolidaysRaw) {
+    const cid = Number(h.clinic_id || 0);
+    const ymd = normalizeDateYMD(h.date);
+    if (!cid || !ymd || ymd < todayStr) continue;
+    const list = clinicHolidayMap.get(cid) || [];
+    list.push({
+      date: ymd,
+      start_time: String(h.start_time || "00:00"),
+      end_time: String(h.end_time || "23:59"),
+    });
+    clinicHolidayMap.set(cid, list);
+  }
+
+  const doctorHolidayMap = new Map<number, DateHolidayWindow[]>();
+  for (const h of doctorHolidaysRaw) {
+    const did = Number(h.doctor_id || 0);
+    const ymd = normalizeDateYMD(h.date);
+    if (!did || !ymd || ymd < todayStr) continue;
+    const list = doctorHolidayMap.get(did) || [];
+    list.push({
+      date: ymd,
+      start_time: String(h.start_time || "00:00"),
+      end_time: String(h.end_time || "23:59"),
+    });
+    doctorHolidayMap.set(did, list);
+  }
+
+  const bundles: Record<string, ClinicDoctorScheduleBundle> = {};
+  for (const cid of cleanClinicIds) {
+    const clinic = clinicMap.get(cid);
+    const slotDuration = resolveSlotDuration(svc, clinic);
+    const clinicSessionsByDay = clinicSessionMap.get(cid) || {};
+    const clinicHolidays = clinicHolidayMap.get(cid) || [];
+
+    for (const did of cleanDoctorUserIds) {
+      const bookedByDate: Record<string, Array<[number, number]>> = {};
+      for (const a of apptsRaw) {
+        if (Number(a.doctor_id) !== did) continue;
+        const ymd = normalizeDateYMD(a.appointment_date);
+        if (!ymd || ymd < todayStr) continue;
+        const s = parseTimeToMinutes(String(a.appointment_time || "00:00"));
+        const dur = Number(a.duration || slotDuration);
+        if (!bookedByDate[ymd]) bookedByDate[ymd] = [];
+        bookedByDate[ymd].push([s, s + dur]);
+      }
+
+      const key = `${cid}:${did}`;
+      bundles[key] = {
+        clinicId: cid,
+        doctorUserId: did,
+        slotDuration,
+        timezone: effectiveTz,
+        timeFormat: effectiveFormat,
+        todayStr,
+        sessionsByDay: docClinicSessionMap.get(key) || {},
+        fallbackSessionsByDay: docFallbackSessionMap.get(did) || {},
+        clinicSessionsByDay,
+        clinicHolidays,
+        doctorHolidays: doctorHolidayMap.get(did) || [],
+        bookedByDate,
+      };
+    }
+  }
+
+  return {
+    todayStr,
+    timezone: effectiveTz,
+    timeFormat: effectiveFormat,
+    bundles,
+  };
 }
 
 export async function generateAvailableTimeSlots(opts: {
@@ -460,55 +666,84 @@ export async function generateAvailableTimeSlots(opts: {
   clinicId: number;
   doctorId: number; // Accepts either Doctor.id or User.id (doctor_id)
   serviceId?: number | null;
-}): Promise<{ rawSlots: string[]; formattedSlots: string[] }> {
+}): Promise<{ rawSlots: string[]; formattedSlots: string[]; bundle?: ClinicDoctorScheduleBundle }> {
   await connectDB();
-
-  // Resolve doctor user_id
-  let doctorUserId = opts.doctorId;
-  const docRecord = await Doctor.findOne({
-    $or: [{ id: opts.doctorId }, { doctor_id: opts.doctorId }],
-    deleted_at: null,
-  }).lean<{ doctor_id?: number }>();
-  if (docRecord?.doctor_id) {
-    doctorUserId = Number(docRecord.doctor_id);
-  }
-
-  let slotDuration = 15;
-  if (opts.serviceId) {
-    const svc = await ClinicsService.findOne({ id: opts.serviceId }).lean<{ time_slot?: string; duration_min?: number }>();
-    if (svc?.time_slot && svc.time_slot !== "clinic_slot" && Number(svc.time_slot) > 0) {
-      slotDuration = Number(svc.time_slot);
-    } else {
-      const clinic = await Clinic.findOne({ id: opts.clinicId }).lean<{ time_slot?: number }>();
-      slotDuration = Number(clinic?.time_slot || svc?.duration_min || 15);
-    }
-  } else {
-    const clinic = await Clinic.findOne({ id: opts.clinicId }).lean<{ time_slot?: number }>();
-    slotDuration = Number(clinic?.time_slot || 15);
-  }
-  if (slotDuration <= 0) slotDuration = 15;
 
   const dateObj = new Date(`${opts.appointmentDate}T12:00:00Z`);
   if (isNaN(dateObj.getTime())) return { rawSlots: [], formattedSlots: [] };
 
   const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const dayName = days[dateObj.getUTCDay()];
+  const dayLower = dayName.toLowerCase();
 
-  let session = await DoctorSession.findOne({
-    clinic_id: opts.clinicId,
-    doctor_id: doctorUserId,
-    day: new RegExp(`^${dayName}$`, "i"),
-    deleted_at: null,
-  }).lean<Record<string, unknown>>();
-
-  if (!session) {
-    session = await DoctorSession.findOne({
-      doctor_id: doctorUserId,
-      day: new RegExp(`^${dayName}$`, "i"),
+  const [docRecord, svc, clinic, timezone, timeFormat] = await Promise.all([
+    Doctor.findOne({
+      $or: [{ id: opts.doctorId }, { doctor_id: opts.doctorId }],
       deleted_at: null,
-    }).lean<Record<string, unknown>>();
+    })
+      .select("doctor_id")
+      .lean<{ doctor_id?: number }>(),
+    opts.serviceId
+      ? ClinicsService.findOne({ id: opts.serviceId })
+          .select("time_slot duration_min")
+          .lean<{ time_slot?: string; duration_min?: number }>()
+      : Promise.resolve(null),
+    Clinic.findOne({ id: opts.clinicId }).select("time_slot").lean<{ time_slot?: number }>(),
+    getSetting("default_time_zone", process.env.APP_TIMEZONE || "Africa/Lagos"),
+    getSetting("time_formate", "g:i A"),
+  ]);
+
+  const doctorUserId = docRecord?.doctor_id ? Number(docRecord.doctor_id) : opts.doctorId;
+  const slotDuration = resolveSlotDuration(svc, clinic);
+  const effectiveTz = timezone || process.env.APP_TIMEZONE || "Africa/Lagos";
+  const effectiveFormat = timeFormat || "g:i A";
+  const todayStr = getTodayInTimeZone(effectiveTz);
+
+  if (opts.appointmentDate < todayStr) {
+    return { rawSlots: [], formattedSlots: [] };
   }
 
+  const [clinicSpecificDocSession, anyDocSession, clinicSession, clinicHolidaysRaw, doctorHolidaysRaw, existingAppts] =
+    await Promise.all([
+      DoctorSession.findOne({
+        clinic_id: opts.clinicId,
+        doctor_id: doctorUserId,
+        day: { $in: [dayLower, dayName] },
+        deleted_at: null,
+      })
+        .select("day start_time end_time is_holiday breaks")
+        .lean<Record<string, unknown>>(),
+      DoctorSession.findOne({
+        doctor_id: doctorUserId,
+        day: { $in: [dayLower, dayName] },
+        deleted_at: null,
+      })
+        .select("day start_time end_time is_holiday breaks")
+        .lean<Record<string, unknown>>(),
+      ClinicSession.findOne({
+        clinic_id: opts.clinicId,
+        day: { $in: [dayLower, dayName] },
+        deleted_at: null,
+      })
+        .select("day start_time end_time is_holiday breaks")
+        .lean<Record<string, unknown>>(),
+      Holiday.find({ clinic_id: opts.clinicId })
+        .select("date start_time end_time")
+        .lean<Array<{ date?: unknown; start_time?: string; end_time?: string }>>(),
+      DoctorHoliday.find({ doctor_id: doctorUserId })
+        .select("date start_time end_time")
+        .lean<Array<{ date?: unknown; start_time?: string; end_time?: string }>>(),
+      Appointment.find({
+        appointment_date: { $in: [opts.appointmentDate, `${opts.appointmentDate} 00:00:00`] },
+        doctor_id: doctorUserId,
+        status: { $ne: "cancelled" },
+        deleted_at: null,
+      })
+        .select("appointment_time duration")
+        .lean<Array<{ appointment_time?: string; duration?: number }>>(),
+    ]);
+
+  let session = clinicSpecificDocSession || anyDocSession || clinicSession;
   if (session && Number(session.is_holiday) === 1) {
     return { rawSlots: [], formattedSlots: [] };
   }
@@ -522,18 +757,7 @@ export async function generateAvailableTimeSlots(opts: {
 
   const startMin = parseTimeToMinutes(String(session.start_time || "09:00"));
   const endMin = parseTimeToMinutes(String(session.end_time || "18:00"));
-
-  let breaks: Array<{ start_break: string; end_break: string }> = [];
-  if (typeof session.breaks === "string") {
-    try {
-      const parsed = JSON.parse(session.breaks);
-      if (Array.isArray(parsed)) breaks = parsed;
-    } catch {
-      breaks = [];
-    }
-  } else if (Array.isArray(session.breaks)) {
-    breaks = session.breaks as Array<{ start_break: string; end_break: string }>;
-  }
+  const breaks = parseSessionBreaks(session.breaks);
 
   let candidateMinutes: number[] = [];
   for (let cur = startMin; cur < endMin; cur += slotDuration) {
@@ -545,35 +769,19 @@ export async function generateAvailableTimeSlots(opts: {
     if (!inBreak) candidateMinutes.push(cur);
   }
 
-  // Filter clinic holiday
-  const clinicHoliday = await Holiday.findOne({
-    clinic_id: opts.clinicId,
-    date: opts.appointmentDate,
-  }).lean<{ start_time?: string; end_time?: string }>();
-  if (clinicHoliday) {
-    const hs = parseTimeToMinutes(clinicHoliday.start_time || "00:00");
-    const he = parseTimeToMinutes(clinicHoliday.end_time || "23:59");
+  for (const ch of clinicHolidaysRaw) {
+    if (normalizeDateYMD(ch.date) !== opts.appointmentDate) continue;
+    const hs = parseTimeToMinutes(ch.start_time || "00:00");
+    const he = parseTimeToMinutes(ch.end_time || "23:59");
     candidateMinutes = candidateMinutes.filter((m) => !(m >= hs && m <= he));
   }
 
-  // Filter doctor holiday
-  const doctorHoliday = await DoctorHoliday.findOne({
-    doctor_id: doctorUserId,
-    date: opts.appointmentDate,
-  }).lean<{ start_time?: string; end_time?: string }>();
-  if (doctorHoliday) {
-    const hs = parseTimeToMinutes(doctorHoliday.start_time || "00:00");
-    const he = parseTimeToMinutes(doctorHoliday.end_time || "23:59");
+  for (const dh of doctorHolidaysRaw) {
+    if (normalizeDateYMD(dh.date) !== opts.appointmentDate) continue;
+    const hs = parseTimeToMinutes(dh.start_time || "00:00");
+    const he = parseTimeToMinutes(dh.end_time || "23:59");
     candidateMinutes = candidateMinutes.filter((m) => !(m >= hs && m <= he));
   }
-
-  // Filter already booked slots for this doctor on appointmentDate
-  const existingAppts = await Appointment.find({
-    appointment_date: opts.appointmentDate,
-    doctor_id: doctorUserId,
-    status: { $ne: "cancelled" },
-    deleted_at: null,
-  }).lean<Array<{ appointment_time?: string; duration?: number }>>();
 
   const blockedRanges = existingAppts.map((a) => {
     const s = parseTimeToMinutes(String(a.appointment_time || "00:00"));
@@ -581,24 +789,24 @@ export async function generateAvailableTimeSlots(opts: {
     return [s, s + dur] as const;
   });
 
-  candidateMinutes = candidateMinutes.filter(
-    (m) => !blockedRanges.some(([bs, be]) => m >= bs && m < be)
-  );
+  if (blockedRanges.length > 0) {
+    candidateMinutes = candidateMinutes.filter(
+      (m) => !blockedRanges.some(([bs, be]) => m >= bs && m < be)
+    );
+  }
 
-  // Filter past slots if appointmentDate === today
-  const todayStr = new Date().toISOString().slice(0, 10);
   if (opts.appointmentDate === todayStr) {
-    const now = new Date();
-    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const nowMin = getNowMinutesInTimeZone(effectiveTz);
     candidateMinutes = candidateMinutes.filter((m) => m > nowMin);
   }
 
-  const timeFormat = await getSetting("time_formate", "g:i A");
   const rawSlots = candidateMinutes.map(minutesToHHMM);
-  const formattedSlots = rawSlots.map((s) => formatTimeDisplay(s, timeFormat));
+  const formattedSlots = rawSlots.map((s) => formatTimeDisplay(s, effectiveFormat));
 
   return { rawSlots, formattedSlots };
 }
+
+export { computeSlotsFromBundle };
 
 /**
  * Exact KiviCare Cancellation Charge calculator

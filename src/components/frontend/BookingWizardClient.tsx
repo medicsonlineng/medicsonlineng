@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -10,6 +10,12 @@ import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
 import { LocationPickerMap } from "@/components/common/LocationPickerMap";
 import { useApp } from "@/components/providers/AppProvider";
 import { getGatewayDisplayLabel, getGatewayIconUrl } from "@/lib/payment-gateways";
+import {
+  computeSlotsFromBundle,
+  findNextAvailableDateFromBundle,
+  formatLocalDateYMD,
+  type ClinicDoctorScheduleBundle,
+} from "@/lib/slots-engine";
 
 interface PricingState {
   service_price: number;
@@ -32,28 +38,78 @@ export function BookingWizardClient({
   doctors,
   initialClinicId,
   initialDoctorId,
+  initialDate,
+  initialTodayStr,
+  initialSlotBundles,
 }: {
   service: EnrichedService;
   clinics: EnrichedClinic[];
   doctors: EnrichedDoctor[];
   initialClinicId?: number;
   initialDoctorId?: number;
+  initialDate?: string;
+  initialTodayStr?: string;
+  initialSlotBundles?: Record<string, ClinicDoctorScheduleBundle>;
 }) {
   const router = useRouter();
   const { user, formatCurrency, refreshAuth } = useApp();
 
-  const steps = ["Choose Clinic", "Choose Doctor", "Choose Date & Time", "Review & Pay"];
-  const [step, setStep] = useState<number>(initialClinicId ? (initialDoctorId ? 2 : 1) : 0);
+  const todayStr = initialTodayStr || formatLocalDateYMD(new Date());
+  const matchedInitialDoctor = useMemo(
+    () =>
+      initialDoctorId
+        ? doctors.find((d) => d.id === initialDoctorId || d.doctor_id === initialDoctorId) || null
+        : null,
+    [doctors, initialDoctorId]
+  );
+  const doctorLocked = Boolean(matchedInitialDoctor);
+  const doctorScopedClinics = useMemo(() => {
+    if (!matchedInitialDoctor || matchedInitialDoctor.clinic_ids.length === 0) return clinics;
+    const filtered = clinics.filter((c) => matchedInitialDoctor.clinic_ids.includes(c.id));
+    return filtered.length > 0 ? filtered : clinics;
+  }, [clinics, matchedInitialDoctor]);
 
-  const [selectedClinic, setSelectedClinic] = useState<EnrichedClinic | null>(
-    clinics.find((c) => c.id === initialClinicId) || clinics[0] || null
+  const initialClinicObj =
+    (initialClinicId ? clinics.find((c) => c.id === initialClinicId) : null) ||
+    doctorScopedClinics[0] ||
+    clinics[0] ||
+    null;
+
+  const initialDoctorObj =
+    matchedInitialDoctor ||
+    (initialClinicObj
+      ? doctors.find((d) => d.clinic_ids.length === 0 || d.clinic_ids.includes(initialClinicObj.id))
+      : null) ||
+    doctors[0] ||
+    null;
+
+  const startStep =
+    initialClinicId && (initialDoctorId || doctorLocked)
+      ? 2
+      : doctorLocked && doctorScopedClinics.length === 1
+      ? 2
+      : initialClinicId
+      ? 1
+      : 0;
+
+  const validInitialDate =
+    initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) && initialDate >= todayStr
+      ? initialDate
+      : todayStr;
+
+  const steps = ["Choose Clinic", "Choose Doctor", "Choose Date & Time", "Review & Pay"];
+  const [step, setStep] = useState<number>(startStep);
+
+  const [selectedClinic, setSelectedClinic] = useState<EnrichedClinic | null>(initialClinicObj);
+  const [selectedDoctor, setSelectedDoctor] = useState<EnrichedDoctor | null>(initialDoctorObj);
+  const [appointmentDate, setAppointmentDate] = useState<string>(validInitialDate);
+  const [slotBundles, setSlotBundles] = useState<Record<string, ClinicDoctorScheduleBundle>>(
+    () => initialSlotBundles || {}
   );
-  const [selectedDoctor, setSelectedDoctor] = useState<EnrichedDoctor | null>(
-    doctors.find((d) => d.id === initialDoctorId || d.doctor_id === initialDoctorId) || null
-  );
-  const [appointmentDate, setAppointmentDate] = useState<string>(new Date().toISOString().slice(0, 10));
-  const [slots, setSlots] = useState<string[]>([]);
-  const [formattedSlots, setFormattedSlots] = useState<string[]>([]);
+  const [liveOverrides, setLiveOverrides] = useState<
+    Record<string, { rawSlots: string[]; formattedSlots: string[] }>
+  >({});
+  const verifiedKeysRef = useRef<Set<string>>(new Set());
   const [selectedSlot, setSelectedSlot] = useState<string>("");
   const [loadingSlots, setLoadingSlots] = useState(false);
 
@@ -80,8 +136,8 @@ export function BookingWizardClient({
   const [locatingClinic, setLocatingClinic] = useState(false);
 
   const orderedClinics: Array<EnrichedClinic & { distance_km?: number }> = userCoords
-    ? sortClinicsByDistance(clinics, userCoords.lat, userCoords.lng)
-    : clinics;
+    ? sortClinicsByDistance(doctorScopedClinics, userCoords.lat, userCoords.lng)
+    : doctorScopedClinics;
 
   const handleSortNearest = async () => {
     setLocatingClinic(true);
@@ -117,6 +173,18 @@ export function BookingWizardClient({
 
   // Keep a valid doctor selected whenever clinic changes
   useEffect(() => {
+    if (doctorLocked && matchedInitialDoctor) {
+      if (
+        !selectedDoctor ||
+        (selectedDoctor.id !== matchedInitialDoctor.id &&
+          (matchedInitialDoctor.clinic_ids.length === 0 ||
+            !selectedClinic ||
+            matchedInitialDoctor.clinic_ids.includes(selectedClinic.id)))
+      ) {
+        setSelectedDoctor(matchedInitialDoctor);
+        return;
+      }
+    }
     if (filteredDoctors.length > 0 && (!selectedDoctor || !filteredDoctors.some((d) => d.id === selectedDoctor.id))) {
       setSelectedDoctor(filteredDoctors[0]);
     }
@@ -156,28 +224,110 @@ export function BookingWizardClient({
       });
   }, [service.id, selectedClinic?.id, selectedDoctor?.id, selectedDoctor?.doctor_id]);
 
-  // Fetch available time slots
+  const activeBundleKey =
+    selectedClinic && selectedDoctor
+      ? `${selectedClinic.id}:${selectedDoctor.doctor_id}`
+      : "";
+  const activeBundle = activeBundleKey ? slotBundles[activeBundleKey] : undefined;
+  const activeDateKey =
+    activeBundleKey && appointmentDate ? `${activeBundleKey}:${appointmentDate}` : "";
+
+  const instantBundleSlots = useMemo(() => {
+    if (!activeBundle || !/^\d{4}-\d{2}-\d{2}$/.test(appointmentDate)) return null;
+    return computeSlotsFromBundle(activeBundle, appointmentDate);
+  }, [activeBundle, appointmentDate]);
+
+  const activeSlotsData = useMemo(() => {
+    if (activeDateKey && liveOverrides[activeDateKey]) {
+      return liveOverrides[activeDateKey];
+    }
+    if (instantBundleSlots) {
+      return instantBundleSlots;
+    }
+    return { rawSlots: [] as string[], formattedSlots: [] as string[] };
+  }, [activeDateKey, liveOverrides, instantBundleSlots]);
+
+  const slots = activeSlotsData.rawSlots;
+  const formattedSlots = activeSlotsData.formattedSlots;
+
+  const nextAvailableDate = useMemo(() => {
+    if (!activeBundle || slots.length > 0 || loadingSlots || !/^\d{4}-\d{2}-\d{2}$/.test(appointmentDate)) {
+      return null;
+    }
+    return findNextAvailableDateFromBundle(activeBundle, appointmentDate, 14);
+  }, [activeBundle, slots.length, loadingSlots, appointmentDate]);
+
+  // Keep selectedSlot valid whenever slots change
   useEffect(() => {
-    if (!selectedClinic || !selectedDoctor || !appointmentDate) return;
-    setLoadingSlots(true);
+    if (slots.length === 0) {
+      if (selectedSlot !== "") setSelectedSlot("");
+      return;
+    }
+    if (!selectedSlot || !slots.includes(selectedSlot)) {
+      setSelectedSlot(slots[0]);
+    }
+  }, [slots, selectedSlot]);
+
+  // Background live verification (or fetch + cache bundle when preloaded bundle is missing)
+  useEffect(() => {
+    if (!selectedClinic || !selectedDoctor || !/^\d{4}-\d{2}-\d{2}$/.test(appointmentDate)) return;
+    const bundleKey = `${selectedClinic.id}:${selectedDoctor.doctor_id}`;
+    const cacheKey = `${bundleKey}:${appointmentDate}`;
+    const hasBundle = Boolean(slotBundles[bundleKey]);
+    if (hasBundle && verifiedKeysRef.current.has(cacheKey)) {
+      setLoadingSlots(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    if (!hasBundle) {
+      setLoadingSlots(true);
+    }
+
     fetch("/api/frontend/slots", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
       body: JSON.stringify({
         service_id: service.id,
         clinic_id: selectedClinic.id,
         doctor_id: selectedDoctor.doctor_id,
         appointment_date: appointmentDate,
+        include_bundle: !hasBundle,
       }),
     })
       .then((r) => r.json())
       .then((d) => {
-        setSlots(d.rawSlots || []);
-        setFormattedSlots(d.formattedSlots || []);
-        setSelectedSlot((d.rawSlots || [])[0] || "");
+        if (controller.signal.aborted || !d?.status) return;
+        verifiedKeysRef.current.add(cacheKey);
+        if (d.bundle) {
+          setSlotBundles((prev) => ({ ...prev, [bundleKey]: d.bundle }));
+        }
+        const liveRaw: string[] = Array.isArray(d.rawSlots) ? d.rawSlots : [];
+        const liveFormatted: string[] = Array.isArray(d.formattedSlots) ? d.formattedSlots : [];
+        const localRaw = instantBundleSlots?.rawSlots || [];
+        const changed =
+          !hasBundle ||
+          liveRaw.length !== localRaw.length ||
+          liveRaw.some((v, idx) => v !== localRaw[idx]);
+        if (changed) {
+          setLiveOverrides((prev) => ({
+            ...prev,
+            [cacheKey]: { rawSlots: liveRaw, formattedSlots: liveFormatted },
+          }));
+        }
       })
-      .finally(() => setLoadingSlots(false));
-  }, [service.id, selectedClinic, selectedDoctor, appointmentDate]);
+      .catch(() => {
+        // Ignore aborts / transient background errors when bundle slots are already displayed
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingSlots(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [service.id, selectedClinic, selectedDoctor, appointmentDate, slotBundles, instantBundleSlots]);
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -533,19 +683,35 @@ export function BookingWizardClient({
                   <input
                     type="date"
                     className="form-control"
-                    min={new Date().toISOString().slice(0, 10)}
+                    min={todayStr}
                     value={appointmentDate}
-                    onChange={(e) => setAppointmentDate(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+                        setAppointmentDate(val < todayStr ? todayStr : val);
+                      }
+                    }}
                   />
                 </div>
 
                 <div className="section-bg rounded p-3">
                   <h6 className="fw-semibold mb-3">Available Time Slots</h6>
-                  {loadingSlots ? (
+                  {loadingSlots && slots.length === 0 ? (
                     <div className="text-muted font-size-14">Checking doctor availability...</div>
                   ) : slots.length === 0 ? (
-                    <div className="text-danger font-size-14">
-                      No slots available for this date. Please pick another date.
+                    <div className="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                      <span className="text-danger font-size-14">
+                        No slots available for this date. Please pick another date.
+                      </span>
+                      {nextAvailableDate && (
+                        <button
+                          type="button"
+                          onClick={() => setAppointmentDate(nextAvailableDate)}
+                          className="btn btn-sm btn-outline-primary"
+                        >
+                          Jump to Next Available ({nextAvailableDate})
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="d-flex flex-wrap gap-2">
@@ -719,7 +885,13 @@ export function BookingWizardClient({
                   type="button"
                   className="btn btn-secondary px-4"
                   onClick={() => {
-                    if (step === 0 && !selectedClinic) return toast.error("Select a clinic first.");
+                    if (step === 0) {
+                      if (!selectedClinic) return toast.error("Select a clinic first.");
+                      if (doctorLocked && selectedDoctor) {
+                        setStep(2);
+                        return;
+                      }
+                    }
                     if (step === 1 && !selectedDoctor) return toast.error("Select a doctor first.");
                     if (step === 2 && !selectedSlot) return toast.error("Select an available time slot.");
                     setStep((s) => s + 1);

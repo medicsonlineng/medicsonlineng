@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getEnrichedClinics, getEnrichedDoctors, getEnrichedServices } from "@/lib/frontend-data";
-import { calculateServicePricing, generateAvailableTimeSlots } from "@/lib/pricing";
+import {
+  calculateServicePricing,
+  computeSlotsFromBundle,
+  generateAvailableTimeSlots,
+  getBookingSlotBundlesForService,
+} from "@/lib/pricing";
+import { getTodayInTimeZone } from "@/lib/slots-engine";
 import { initiatePaymentGateway } from "@/lib/payments";
 import { getApprovedPaymentGateways, resolveActiveBookingPaymentGateway, resolveRequestOrigin } from "@/lib/settings";
 import { getSessionUser, hashPassword } from "@/lib/auth";
@@ -21,7 +27,10 @@ export async function GET(request: NextRequest) {
   const serviceId = request.nextUrl.searchParams.get("service_id") ? Number(request.nextUrl.searchParams.get("service_id")) : undefined;
   const clinicId = request.nextUrl.searchParams.get("clinic_id") ? Number(request.nextUrl.searchParams.get("clinic_id")) : undefined;
   const doctorId = request.nextUrl.searchParams.get("doctor_id") ? Number(request.nextUrl.searchParams.get("doctor_id")) : undefined;
-  const date = request.nextUrl.searchParams.get("date") || new Date().toISOString().slice(0, 10);
+  const date =
+    request.nextUrl.searchParams.get("date") ||
+    getTodayInTimeZone(process.env.APP_TIMEZONE || "Africa/Lagos");
+  const includeBundle = request.nextUrl.searchParams.get("include_bundle") === "1";
   const categoryId = request.nextUrl.searchParams.get("category_id") ? Number(request.nextUrl.searchParams.get("category_id")) : undefined;
   const latParam = request.nextUrl.searchParams.get("lat");
   const lngParam = request.nextUrl.searchParams.get("lng");
@@ -65,6 +74,19 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ status: true, data: doctors });
   }
   if (step === "slots" && clinicId && doctorId) {
+    if (includeBundle) {
+      const bundleRes = await getBookingSlotBundlesForService({
+        serviceId,
+        clinicIds: [clinicId],
+        doctorIds: [doctorId],
+      });
+      const bundle = bundleRes.bundles[`${clinicId}:${doctorId}`];
+      const computed = bundle ? computeSlotsFromBundle(bundle, date) : { rawSlots: [], formattedSlots: [] };
+      return NextResponse.json({
+        status: true,
+        data: { ...computed, todayStr: bundleRes.todayStr, bundle },
+      });
+    }
     const slots = await generateAvailableTimeSlots({ appointmentDate: date, clinicId, doctorId, serviceId });
     return NextResponse.json({ status: true, data: slots });
   }

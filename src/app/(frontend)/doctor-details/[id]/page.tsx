@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { getEnrichedClinics, getEnrichedDoctors, getEnrichedServices } from "@/lib/frontend-data";
 import { getPrimaryCurrency } from "@/lib/settings";
 import { connectDB } from "@/lib/db";
-import { DoctorRating, DoctorSession, User } from "@/models";
+import { DoctorRating, DoctorServiceMapping, DoctorSession, User } from "@/models";
 import { Breadcrumb } from "@/components/frontend/Cards";
 import {
   DoctorDetailsBookButton,
@@ -30,13 +30,25 @@ export default async function DoctorDetailsPage({
   if (!doctor) notFound();
 
   await connectDB();
-  const [clinics, services, currency, sessions, ratingsRaw] = await Promise.all([
+  const [clinics, services, currency, sessions, ratingsRaw, docSvcMaps] = await Promise.all([
     doctor.clinic_ids.length ? getEnrichedClinics({ ids: doctor.clinic_ids }) : Promise.resolve([]),
     getEnrichedServices({ doctorId: doctor.doctor_id }),
     getPrimaryCurrency(),
     DoctorSession.find({ doctor_id: doctor.doctor_id, deleted_at: null }).lean<Array<Record<string, unknown>>>(),
     DoctorRating.find({ doctor_id: doctor.doctor_id }).sort({ id: -1 }).lean<Array<Record<string, unknown>>>(),
+    DoctorServiceMapping.find({ doctor_id: doctor.doctor_id, deleted_at: null })
+      .select("service_id clinic_id")
+      .lean<Array<{ service_id?: number; clinic_id?: number }>>(),
   ]);
+
+  const serviceClinicsMap: Record<number, number[]> = {};
+  for (const m of docSvcMaps) {
+    const sid = Number(m.service_id || 0);
+    const cid = Number(m.clinic_id || 0);
+    if (!sid || !cid) continue;
+    if (!serviceClinicsMap[sid]) serviceClinicsMap[sid] = [];
+    if (!serviceClinicsMap[sid].includes(cid)) serviceClinicsMap[sid].push(cid);
+  }
 
   const rUserIds = ratingsRaw.map((r) => Number(r.user_id)).filter(Boolean);
   const rUsers = await User.find({ id: { $in: rUserIds } }).lean<Array<Record<string, unknown>>>();
@@ -66,7 +78,12 @@ export default async function DoctorDetailsPage({
                     <h3 className="fw-bold mb-1">{doctor.full_name}</h3>
                     <p className="text-primary fw-semibold mb-0">{doctor.expert}</p>
                   </div>
-                  <DoctorDetailsBookButton doctorId={doctor.id} services={services} />
+                  <DoctorDetailsBookButton
+                    doctorId={doctor.id}
+                    doctorClinicIds={doctor.clinic_ids}
+                    serviceClinicsMap={serviceClinicsMap}
+                    services={services}
+                  />
                 </div>
 
                 <div className="d-flex flex-wrap gap-4 my-3 font-size-14">
@@ -113,7 +130,13 @@ export default async function DoctorDetailsPage({
             </div>
           )}
 
-          <DoctorDetailsServicesGrid services={services} currency={currency} />
+          <DoctorDetailsServicesGrid
+            services={services}
+            currency={currency}
+            doctorId={doctor.id}
+            doctorClinicIds={doctor.clinic_ids}
+            serviceClinicsMap={serviceClinicsMap}
+          />
 
           <DoctorDetailsClinicsGrid clinics={clinics} />
 

@@ -11,6 +11,11 @@ import { resolveCurrentClientLocation } from "@/lib/client-geolocation";
 import { readUserGeoClient, USER_GEO_EVENT, type UserGeoLocation } from "@/lib/geo-cookie";
 import { useApp } from "@/components/providers/AppProvider";
 import { getGatewayDisplayLabel, getGatewayIconUrl } from "@/lib/payment-gateways";
+import {
+  computeSlotsFromBundle,
+  formatLocalDateYMD,
+  type ClinicDoctorScheduleBundle,
+} from "@/lib/slots-engine";
 
 function formatSlot12h(hhmm: string): string {
   const [hStr, mStr] = hhmm.split(":");
@@ -57,14 +62,16 @@ export function HomeBannerClient({
   const [slideIdx, setSlideIdx] = useState(0);
   const [searchQ, setSearchQ] = useState("");
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const tomorrowStr = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const todayStr = formatLocalDateYMD(new Date());
+  const tomorrowStr = formatLocalDateYMD(new Date(Date.now() + 86400000));
 
   // Hero Quick Booking bar state (matches KiviCare banner.blade.php L87-143)
   const [selectedServiceId, setSelectedServiceId] = useState("");
   const [selectedClinicId, setSelectedClinicId] = useState("");
   const [appointmentDate, setAppointmentDate] = useState(todayStr);
   const [didAutoAdvanceDate, setDidAutoAdvanceDate] = useState(false);
+  const [quickBundles, setQuickBundles] = useState<Record<string, ClinicDoctorScheduleBundle>>({});
+  const verifiedQuickKeysRef = useRef<Set<string>>(new Set());
   const [slots, setSlots] = useState<string[]>([]);
   const [selectedSlot, setSelectedSlot] = useState("");
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -175,18 +182,45 @@ export function HomeBannerClient({
       setSelectedSlot("");
       return;
     }
-    setLoadingSlots(true);
+    const pairKey = `${selectedServiceId}:${selectedClinicId}`;
+    const dateKey = `${pairKey}:${appointmentDate}`;
+    const cachedBundle = quickBundles[pairKey];
+    if (cachedBundle) {
+      const instant = computeSlotsFromBundle(cachedBundle, appointmentDate);
+      if (instant.rawSlots.length === 0 && appointmentDate === todayStr && !didAutoAdvanceDate) {
+        setDidAutoAdvanceDate(true);
+        setAppointmentDate(tomorrowStr);
+        return;
+      }
+      setSlots(instant.rawSlots);
+      setSelectedSlot((prev) => (prev && instant.rawSlots.includes(prev) ? prev : instant.rawSlots[0] || ""));
+      setLoadingSlots(false);
+      if (verifiedQuickKeysRef.current.has(dateKey)) {
+        return;
+      }
+    } else {
+      setLoadingSlots(true);
+    }
+
+    const controller = new AbortController();
     fetch("/api/frontend/slots", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
       body: JSON.stringify({
         service_id: Number(selectedServiceId),
         clinic_id: Number(selectedClinicId),
         appointment_date: appointmentDate,
+        include_bundle: !cachedBundle,
       }),
     })
       .then((r) => r.json())
       .then((d) => {
+        if (controller.signal.aborted) return;
+        verifiedQuickKeysRef.current.add(dateKey);
+        if (d.bundle) {
+          setQuickBundles((prev) => ({ ...prev, [pairKey]: d.bundle }));
+        }
         const raw: string[] = Array.isArray(d.rawSlots) ? d.rawSlots : [];
         if (raw.length === 0 && appointmentDate === todayStr && !didAutoAdvanceDate) {
           setDidAutoAdvanceDate(true);
@@ -194,14 +228,20 @@ export function HomeBannerClient({
           return;
         }
         setSlots(raw);
-        setSelectedSlot(raw[0] || "");
+        setSelectedSlot((prev) => (prev && raw.includes(prev) ? prev : raw[0] || ""));
       })
       .catch(() => {
-        setSlots([]);
-        setSelectedSlot("");
+        if (!controller.signal.aborted && !cachedBundle) {
+          setSlots([]);
+          setSelectedSlot("");
+        }
       })
-      .finally(() => setLoadingSlots(false));
-  }, [selectedServiceId, selectedClinicId, appointmentDate, todayStr, tomorrowStr, didAutoAdvanceDate]);
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingSlots(false);
+      });
+
+    return () => controller.abort();
+  }, [selectedServiceId, selectedClinicId, appointmentDate, todayStr, tomorrowStr, didAutoAdvanceDate, quickBundles]);
 
   const handleQuickBookSubmit = async () => {
     if (!user) {

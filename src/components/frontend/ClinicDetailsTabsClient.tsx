@@ -217,7 +217,6 @@ export function ClinicDetailsTabsClient({
                       <ServiceCard
                         service={s}
                         currency={currency}
-                        hideClinicInfo
                         bookClinicId={clinic.id}
                       />
                     </div>

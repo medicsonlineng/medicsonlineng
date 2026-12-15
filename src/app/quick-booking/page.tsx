@@ -1,10 +1,15 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useApp } from "@/components/providers/AppProvider";
 import { getGatewayDisplayLabel, getGatewayIconUrl } from "@/lib/payment-gateways";
+import {
+  computeSlotsFromBundle,
+  formatLocalDateYMD,
+  type ClinicDoctorScheduleBundle,
+} from "@/lib/slots-engine";
 
 interface QuickPaymentOption {
   id: string;
@@ -21,11 +26,14 @@ export default function QuickBookingWidgetPage() {
   const [doctors, setDoctors] = useState<Array<Record<string, unknown>>>([]);
   const [slots, setSlots] = useState<string[]>([]);
 
+  const todayStr = formatLocalDateYMD(new Date());
   const [serviceId, setServiceId] = useState<number | null>(null);
   const [clinicId, setClinicId] = useState<number | null>(null);
   const [doctorId, setDoctorId] = useState<number | null>(null);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayStr);
   const [slot, setSlot] = useState("");
+  const [slotBundles, setSlotBundles] = useState<Record<string, ClinicDoctorScheduleBundle>>({});
+  const verifiedSlotKeysRef = useRef<Set<string>>(new Set());
   const [customer, setCustomer] = useState({
     first_name: "",
     last_name: "",
@@ -88,13 +96,38 @@ export default function QuickBookingWidgetPage() {
 
   useEffect(() => {
     if (!clinicId || !doctorId || !date) return;
-    fetch(`/api/quick-booking?step=slots&clinic_id=${clinicId}&doctor_id=${doctorId}&service_id=${serviceId || ""}&date=${date}`)
+    const bundleKey = `${clinicId}:${doctorId}:${serviceId || 0}`;
+    const dateKey = `${bundleKey}:${date}`;
+    const cachedBundle = slotBundles[bundleKey];
+    if (cachedBundle) {
+      const instant = computeSlotsFromBundle(cachedBundle, date);
+      setSlots(instant.rawSlots);
+      setSlot((prev) => (prev && instant.rawSlots.includes(prev) ? prev : instant.rawSlots[0] || ""));
+      if (verifiedSlotKeysRef.current.has(dateKey)) {
+        return;
+      }
+    }
+    const controller = new AbortController();
+    fetch(
+      `/api/quick-booking?step=slots&clinic_id=${clinicId}&doctor_id=${doctorId}&service_id=${serviceId || ""}&date=${date}${
+        !cachedBundle ? "&include_bundle=1" : ""
+      }`,
+      { signal: controller.signal }
+    )
       .then((r) => r.json())
       .then((d) => {
-        setSlots(d.data?.rawSlots || []);
-        setSlot((d.data?.rawSlots || [])[0] || "");
-      });
-  }, [clinicId, doctorId, serviceId, date]);
+        if (controller.signal.aborted) return;
+        verifiedSlotKeysRef.current.add(dateKey);
+        if (d.data?.bundle) {
+          setSlotBundles((prev) => ({ ...prev, [bundleKey]: d.data.bundle }));
+        }
+        const raw: string[] = Array.isArray(d.data?.rawSlots) ? d.data.rawSlots : [];
+        setSlots(raw);
+        setSlot((prev) => (prev && raw.includes(prev) ? prev : raw[0] || ""));
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [clinicId, doctorId, serviceId, date, slotBundles]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -265,9 +298,14 @@ export default function QuickBookingWidgetPage() {
                     <input
                       type="date"
                       className="form-control mb-3"
-                      min={new Date().toISOString().slice(0, 10)}
+                      min={todayStr}
                       value={date}
-                      onChange={(e) => setDate(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+                          setDate(val < todayStr ? todayStr : val);
+                        }
+                      }}
                     />
                     <div className="d-flex flex-wrap gap-2 mb-4">
                       {slots.map((sl) => (

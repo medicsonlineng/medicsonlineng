@@ -5,6 +5,7 @@ import { getRequestUserGeo } from "@/lib/server-geo";
 import { sortClinicsByDistance } from "@/lib/location";
 import { Breadcrumb } from "@/components/frontend/Cards";
 import { BookingWizardClient } from "@/components/frontend/BookingWizardClient";
+import { getBookingSlotBundlesForService } from "@/lib/pricing";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ export default async function BookingPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ clinic_id?: string; doctor_id?: string }>;
+  searchParams: Promise<{ clinic_id?: string; doctor_id?: string; date?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -34,6 +35,12 @@ export default async function BookingPage({
   const finalClinics = userGeo ? sortClinicsByDistance(rawClinics, userGeo.lat, userGeo.lng) : rawClinics;
   const finalDoctors = doctors.length > 0 ? doctors : await getEnrichedDoctors({ limit: 20 });
 
+  const slotBundleData = await getBookingSlotBundlesForService({
+    serviceId: service.id,
+    clinicIds: finalClinics.map((c) => c.id),
+    doctorIds: finalDoctors.map((d) => d.doctor_id),
+  });
+
   return (
     <div>
       <Breadcrumb
@@ -50,6 +57,9 @@ export default async function BookingPage({
         doctors={finalDoctors}
         initialClinicId={sp.clinic_id ? Number(sp.clinic_id) : undefined}
         initialDoctorId={sp.doctor_id ? Number(sp.doctor_id) : undefined}
+        initialDate={sp.date}
+        initialTodayStr={slotBundleData.todayStr}
+        initialSlotBundles={slotBundleData.bundles}
       />
     </div>
   );

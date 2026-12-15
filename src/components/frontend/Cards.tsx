@@ -75,27 +75,24 @@ export function CategoryCard({ category }: { category: EnrichedCategory }) {
 export function ServiceCard({
   service,
   currency,
-  hideClinicInfo = false,
+  hideClinicInfo: _hideClinicInfo = true,
   bookClinicId,
+  bookDoctorId,
 }: {
   service: EnrichedService;
   currency: PrimaryCurrencyInfo;
   hideClinicInfo?: boolean;
   bookClinicId?: number;
+  bookDoctorId?: number;
 }) {
+  void _hideClinicInfo;
   const fmt = (n: number) => formatCurrencyAmount(n, currency);
   const baseWithInc = service.charges + service.inclusive_tax_price;
-  const defaultClinic = service.clinics?.[0];
-  const primaryClinic = !hideClinicInfo ? defaultClinic : undefined;
-  const extraClinicsCount =
-    !hideClinicInfo && (service.clinics?.length || 0) > 1 ? service.clinics!.length - 1 : 0;
-  const clinicLocation = primaryClinic
-    ? [primaryClinic.city_name, primaryClinic.state_name].filter(Boolean).join(", ")
-    : "";
-  const targetClinicId = bookClinicId || defaultClinic?.id;
-  const bookHref = targetClinicId
-    ? `/booking/${service.id}?clinic_id=${targetClinicId}`
-    : `/booking/${service.id}`;
+  const qs = new URLSearchParams();
+  if (bookClinicId) qs.set("clinic_id", String(bookClinicId));
+  if (bookDoctorId) qs.set("doctor_id", String(bookDoctorId));
+  const query = qs.toString();
+  const bookHref = query ? `/booking/${service.id}?${query}` : `/booking/${service.id}`;
 
   return (
     <div className="services-card p-3 rounded h-100 d-flex flex-column">
@@ -172,57 +169,6 @@ export function ServiceCard({
           </div>
         )}
       </div>
-
-      {primaryClinic && (
-        <div className="service-clinic-box rounded-2 px-2 py-2 mb-3">
-          <div className="service-clinic-row">
-            <Link
-              href={`/clinic-details/${primaryClinic.id}`}
-              className="service-clinic-main text-decoration-none"
-              title={`View ${primaryClinic.name}`}
-            >
-              <i className="ph ph-hospital service-clinic-icon flex-shrink-0 font-size-14" />
-              <span className="service-clinic-name fw-semibold font-size-13">
-                {primaryClinic.name}
-              </span>
-            </Link>
-            <div className="d-flex align-items-center gap-1 flex-shrink-0">
-              {typeof primaryClinic.distance_km === "number" && (
-                <Link
-                  href={`/clinic-details/${primaryClinic.id}`}
-                  className="badge rounded-pill bg-primary-subtle text-primary font-size-11 flex-shrink-0 text-decoration-none"
-                  title="Distance from your location"
-                >
-                  {primaryClinic.distance_km < 1
-                    ? `${Math.round(primaryClinic.distance_km * 1000)} m`
-                    : `${primaryClinic.distance_km.toFixed(1)} km`}
-                </Link>
-              )}
-              {extraClinicsCount > 0 && (
-                <Link
-                  href={`/service-details/${service.id}#available-clinics`}
-                  className="badge rounded-pill bg-primary-subtle text-primary font-size-11 flex-shrink-0 text-decoration-none"
-                  title={`Available at ${service.clinics.length} hospitals — view all`}
-                >
-                  +{extraClinicsCount}
-                </Link>
-              )}
-            </div>
-          </div>
-          {clinicLocation && (
-            <Link
-              href={`/clinic-details/${primaryClinic.id}`}
-              className="service-clinic-loc-row mt-1 text-decoration-none"
-              title={clinicLocation}
-            >
-              <i className="ph ph-map-pin-line service-clinic-loc-icon flex-shrink-0 font-size-13" />
-              <span className="service-clinic-location font-size-12">
-                {clinicLocation}
-              </span>
-            </Link>
-          )}
-        </div>
-      )}
 
       <div className="service-duration d-flex align-items-center gap-2 mb-4 mt-auto">
         <div className="d-flex align-items-center gap-2">

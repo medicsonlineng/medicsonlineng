@@ -17,11 +17,30 @@ function useSavedGeoCoords(): { lat: number; lng: number } | null {
   return coords;
 }
 
+function resolveSingleDoctorClinicId(
+  service: EnrichedService,
+  doctorClinicIds?: number[],
+  serviceClinicsMap?: Record<number, number[]>
+): number | undefined {
+  const mapped = serviceClinicsMap?.[service.id];
+  const candidates =
+    mapped && mapped.length > 0
+      ? mapped
+      : doctorClinicIds && doctorClinicIds.length > 0
+      ? service.clinic_ids.filter((cid) => doctorClinicIds.includes(cid))
+      : service.clinic_ids;
+  return candidates.length === 1 ? candidates[0] : undefined;
+}
+
 export function DoctorDetailsBookButton({
   doctorId,
+  doctorClinicIds,
+  serviceClinicsMap,
   services,
 }: {
   doctorId: number;
+  doctorClinicIds?: number[];
+  serviceClinicsMap?: Record<number, number[]>;
   services: EnrichedService[];
 }) {
   const coords = useSavedGeoCoords();
@@ -32,8 +51,13 @@ export function DoctorDetailsBookButton({
   const firstService = sortedServices[0];
   if (!firstService) return null;
 
+  const singleClinicId = resolveSingleDoctorClinicId(firstService, doctorClinicIds, serviceClinicsMap);
+  const href = singleClinicId
+    ? `/booking/${firstService.id}?clinic_id=${singleClinicId}&doctor_id=${doctorId}`
+    : `/booking/${firstService.id}?doctor_id=${doctorId}`;
+
   return (
-    <Link href={`/booking/${firstService.id}?doctor_id=${doctorId}`} className="btn btn-secondary px-4">
+    <Link href={href} className="btn btn-secondary px-4">
       <i className="ph ph-calendar-plus me-2" /> Book Consultation
     </Link>
   );
@@ -42,9 +66,15 @@ export function DoctorDetailsBookButton({
 export function DoctorDetailsServicesGrid({
   services,
   currency,
+  doctorId,
+  doctorClinicIds,
+  serviceClinicsMap,
 }: {
   services: EnrichedService[];
   currency: PrimaryCurrencyInfo;
+  doctorId?: number;
+  doctorClinicIds?: number[];
+  serviceClinicsMap?: Record<number, number[]>;
 }) {
   const coords = useSavedGeoCoords();
   const sortedServices = useMemo(
@@ -57,11 +87,19 @@ export function DoctorDetailsServicesGrid({
     <div className="mb-5">
       <h4 className="fw-semibold mb-4">Services Provided</h4>
       <div className="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-4">
-        {sortedServices.map((s) => (
-          <div key={s.id} className="col">
-            <ServiceCard service={s} currency={currency} />
-          </div>
-        ))}
+        {sortedServices.map((s) => {
+          const singleClinicId = resolveSingleDoctorClinicId(s, doctorClinicIds, serviceClinicsMap);
+          return (
+            <div key={s.id} className="col">
+              <ServiceCard
+                service={s}
+                currency={currency}
+                bookDoctorId={doctorId}
+                bookClinicId={singleClinicId}
+              />
+            </div>
+          );
+        })}
       </div>
     </div>
   );
