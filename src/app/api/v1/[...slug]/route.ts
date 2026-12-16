@@ -42,6 +42,12 @@ import {
   V1_CORS_HEADERS,
 } from "@/lib/v1-mobile";
 import {
+  getEnrichedCategories,
+  getEnrichedClinics,
+  getEnrichedDoctors,
+  getEnrichedServices,
+} from "@/lib/frontend-data";
+import {
   Appointment,
   AppointmentTransaction,
   Clinic,
@@ -50,7 +56,11 @@ import {
   ClinicServiceMapping,
   Constant,
   Country,
+  Doctor,
+  DoctorClinicMapping,
+  DoctorRating,
   DoctorServiceMapping,
+  DoctorSession,
   ModelHasRole,
   Notification,
   OtherPatient,
@@ -61,6 +71,14 @@ import {
   Wallet,
   createWithAutoId,
 } from "@/models";
+
+function toV1AssetUrl(origin: string, url: unknown, fallback = "/img/default.webp"): string {
+  const s = String(url || "").trim() || fallback;
+  if (s.includes("/api/v1/asset/")) {
+    return s.startsWith("http") ? s : `${origin}${s.startsWith("/") ? "" : "/"}${s}`;
+  }
+  return `${origin}/api/v1/asset/${encodeV1AssetRef(s)}`;
+}
 
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: V1_CORS_HEADERS });
@@ -303,23 +321,68 @@ async function handleV1Request(
   }
 
   if (routeLower === "frontend/booking/pricing" && method === "POST") {
-    const serviceId = Number(body.service_id || 0);
     const doctorId = Number(body.doctor_id || 0);
-    const clinicId = Number(body.clinic_id || body.hospital_id || 1);
+    const bodyClinicId = Number(body.clinic_id || body.hospital_id || 0);
+    let serviceId = Number(body.service_id || 0);
+
+    let fallbackDsm: { service_id?: number; clinic_id?: number; charges?: number } | null = null;
+    if (serviceId <= 0 && doctorId > 0) {
+      fallbackDsm = await DoctorServiceMapping.findOne({
+        doctor_id: doctorId,
+        deleted_at: null,
+        ...(bodyClinicId > 0 ? { clinic_id: bodyClinicId } : {}),
+      }).lean<{ service_id?: number; clinic_id?: number; charges?: number }>();
+      if (!fallbackDsm && bodyClinicId > 0) {
+        fallbackDsm = await DoctorServiceMapping.findOne({
+          doctor_id: doctorId,
+          deleted_at: null,
+        }).lean<{ service_id?: number; clinic_id?: number; charges?: number }>();
+      }
+      serviceId = Number(fallbackDsm?.service_id || 0);
+    }
+
+    const clinicId = bodyClinicId || Number(fallbackDsm?.clinic_id || 1);
     const sessionUser = await getSessionUser();
-    const [pricing, wallet, paymentGateways] = await Promise.all([
+    const [pricing, wallet, paymentGateways, serviceDoc, clinicDoc] = await Promise.all([
       serviceId > 0 ? calculateServicePricing(serviceId, doctorId, clinicId) : null,
       sessionUser ? getOrCreateWallet(sessionUser.id) : null,
       buildFlutterPaymentGateways(origin),
+      serviceId > 0
+        ? ClinicsService.findOne({ id: serviceId, deleted_at: null })
+            .select("id name duration_min is_video_consultancy charges")
+            .lean<Record<string, unknown>>()
+        : null,
+      clinicId > 0
+        ? Clinic.findOne({ id: clinicId, deleted_at: null })
+            .select("id name address")
+            .lean<Record<string, unknown>>()
+        : null,
     ]);
     return v1Success(["Pricing calculated successfully."], {
+      resolved_service_id: serviceId,
+      resolved_clinic_id: clinicId,
+      service: serviceDoc
+        ? {
+            id: Number(serviceDoc.id),
+            name: String(serviceDoc.name || "Medical Consultation"),
+            duration_min: Number(serviceDoc.duration_min || 30),
+            is_video_consultancy: Number(serviceDoc.is_video_consultancy || 0),
+          }
+        : null,
+      clinic: clinicDoc
+        ? {
+            id: Number(clinicDoc.id),
+            name: String(clinicDoc.name || "Clinic"),
+            address: String(clinicDoc.address || ""),
+          }
+        : null,
       pricing: pricing || {
-        service_price: 5000,
-        service_amount: 5000,
+        service_price: Number(fallbackDsm?.charges || 5000),
+        service_amount: Number(fallbackDsm?.charges || 5000),
         discount_amount: 0,
         total_inclusive_tax: 0,
         total_exclusive_tax: 0,
-        total_amount: 5000,
+        total_amount: Number(fallbackDsm?.charges || 5000),
         is_enable_advance_payment: 0,
         advance_payment_percentage: 0,
         advance_payable_amount: 0,
@@ -327,6 +390,194 @@ async function handleV1Request(
       },
       wallet_balance: Number(wallet?.amount || 0),
       payment_gateway: paymentGateways,
+    });
+  }
+
+  if (routeLower === "frontend/services" && method === "GET") {
+    const categoryId = Number(sp.get("category_id") || 0) || undefined;
+    const clinicId = Number(sp.get("clinic_id") || 0) || undefined;
+    const doctorId = Number(sp.get("doctor_id") || 0) || undefined;
+    const type = sp.get("type")?.trim() || undefined;
+    const search = sp.get("search")?.trim() || undefined;
+    const limit = Number(sp.get("limit") || 0) || undefined;
+
+    const [services, categories, clinics, currency] = await Promise.all([
+      getEnrichedServices({ categoryId, clinicId, doctorId, type, search, limit }),
+      getEnrichedCategories(),
+      getEnrichedClinics({ limit: 50 }),
+      getPrimaryCurrency(),
+    ]);
+
+    return v1Success(["Services fetched successfully."], {
+      services: services.map((s) => ({
+        ...s,
+        image_url: toV1AssetUrl(origin, s.file_url, "/img/default.webp"),
+      })),
+      categories: categories.map((c) => ({
+        ...c,
+        image_url: toV1AssetUrl(origin, c.file_url, "/img/default.webp"),
+      })),
+      clinics: clinics.map((cl) => ({
+        ...cl,
+        image_url: toV1AssetUrl(origin, cl.file_url, "/img/default.webp"),
+      })),
+      currency,
+    });
+  }
+
+  if (routeLower.startsWith("frontend/services/") && method === "GET") {
+    const serviceId = Number(route.split("/").pop() || 0);
+    if (!serviceId) {
+      return v1Error(["Invalid service ID."], 400);
+    }
+
+    const matched = await getEnrichedServices({ ids: [serviceId] });
+    const service = matched.find((s) => Number(s.id) === serviceId);
+    if (!service) {
+      return v1Error(["Service not found."], 404);
+    }
+
+    const [clinics, doctors, dsmMappings, currency, pricing] = await Promise.all([
+      getEnrichedClinics(service.clinic_ids.length > 0 ? { ids: service.clinic_ids } : { limit: 20 }),
+      getEnrichedDoctors({ serviceId }),
+      DoctorServiceMapping.find({ service_id: serviceId, deleted_at: null })
+        .select("doctor_id clinic_id service_id charges is_enable_advance_payment advance_payment_amount")
+        .lean<Array<Record<string, unknown>>>(),
+      getPrimaryCurrency(),
+      calculateServicePricing(serviceId, 0, service.clinic_ids[0] || 1),
+    ]);
+
+    return v1Success(["Service details fetched successfully."], {
+      service: {
+        ...service,
+        image_url: toV1AssetUrl(origin, service.file_url, "/img/default.webp"),
+      },
+      clinics: clinics.map((cl) => ({
+        ...cl,
+        image_url: toV1AssetUrl(origin, cl.file_url, "/img/default.webp"),
+      })),
+      doctors: doctors.map((d) => ({
+        ...d,
+        id: d.doctor_id,
+        record_id: d.id,
+        image_url: toV1AssetUrl(origin, d.profile_image, "/img/frontend/doctor-img.jpeg"),
+      })),
+      mappings: dsmMappings.map((m) => ({
+        doctor_id: Number(m.doctor_id || 0),
+        clinic_id: Number(m.clinic_id || 0),
+        service_id: Number(m.service_id || 0),
+        charges: Number(m.charges || service.payable_amount || service.charges || 0),
+      })),
+      pricing,
+      currency,
+    });
+  }
+
+  if (routeLower.startsWith("frontend/doctors/") && method === "GET") {
+    const targetId = Number(route.split("/").pop() || 0);
+    if (!targetId) {
+      return v1Error(["Invalid doctor ID."], 400);
+    }
+
+    const allDocs = await getEnrichedDoctors();
+    const doc = allDocs.find((d) => Number(d.doctor_id) === targetId || Number(d.id) === targetId);
+    if (!doc) {
+      return v1Error(["Doctor not found."], 404);
+    }
+
+    const docUserId = Number(doc.doctor_id);
+    const [services, clinics, dsmMappings, sessions, ratings, currency, weekly] = await Promise.all([
+      getEnrichedServices({ doctorId: docUserId }),
+      doc.clinic_ids.length > 0 ? getEnrichedClinics({ ids: doc.clinic_ids }) : getEnrichedClinics({ limit: 20 }),
+      DoctorServiceMapping.find({ doctor_id: docUserId, deleted_at: null })
+        .select("doctor_id clinic_id service_id charges")
+        .lean<Array<Record<string, unknown>>>(),
+      DoctorSession.find({ doctor_id: docUserId, is_holiday: { $ne: 1 } })
+        .sort({ id: 1 })
+        .lean<Array<Record<string, unknown>>>(),
+      DoctorRating.find({ doctor_id: docUserId })
+        .sort({ id: -1 })
+        .limit(20)
+        .lean<Array<Record<string, unknown>>>(),
+      getPrimaryCurrency(),
+      fetchDoctorWeeklySchedules(docUserId),
+    ]);
+
+    const reviewerIds = Array.from(new Set(ratings.map((r) => Number(r.user_id)).filter(Boolean)));
+    const reviewers =
+      reviewerIds.length > 0
+        ? await User.find({ id: { $in: reviewerIds }, deleted_at: null })
+            .select("id first_name last_name")
+            .lean<Array<{ id: number; first_name?: string; last_name?: string }>>()
+        : [];
+    const reviewerMap = new Map(
+      reviewers.map((u) => [Number(u.id), `${u.first_name || ""} ${u.last_name || ""}`.trim() || "Patient"])
+    );
+
+    const servicesWithMapping = services.map((s) => {
+      const docMappingsForSvc = dsmMappings.filter((m) => Number(m.service_id) === Number(s.id));
+      const mappedClinicIds = Array.from(
+        new Set(docMappingsForSvc.map((m) => Number(m.clinic_id)).filter(Boolean))
+      );
+      const customCharge = docMappingsForSvc[0]?.charges !== undefined ? Number(docMappingsForSvc[0].charges) : null;
+      return {
+        ...s,
+        doctor_charges: customCharge !== null && customCharge > 0 ? customCharge : s.payable_amount,
+        doctor_clinic_ids: mappedClinicIds.length > 0 ? mappedClinicIds : doc.clinic_ids,
+        image_url: toV1AssetUrl(origin, s.file_url, "/img/default.webp"),
+      };
+    });
+
+    const defaultServiceId = Number(servicesWithMapping[0]?.id || 0);
+    const defaultClinicId = Number(
+      servicesWithMapping[0]?.doctor_clinic_ids?.[0] || clinics[0]?.id || 1
+    );
+    const defaultPricing =
+      defaultServiceId > 0
+        ? await calculateServicePricing(defaultServiceId, docUserId, defaultClinicId)
+        : null;
+
+    return v1Success(["Doctor details fetched successfully."], {
+      doctor: {
+        ...doc,
+        id: docUserId,
+        record_id: doc.id,
+        name: doc.full_name,
+        title: doc.expert || doc.experience || "Specialist",
+        qualification: doc.expert || "",
+        designation: doc.expert || "Medical Specialist",
+        image_url: toV1AssetUrl(origin, doc.profile_image, "/img/frontend/doctor-img.jpeg"),
+      },
+      services: servicesWithMapping,
+      clinics: clinics.map((cl) => ({
+        ...cl,
+        image_url: toV1AssetUrl(origin, cl.file_url, "/img/default.webp"),
+      })),
+      mappings: dsmMappings.map((m) => ({
+        doctor_id: Number(m.doctor_id || 0),
+        clinic_id: Number(m.clinic_id || 0),
+        service_id: Number(m.service_id || 0),
+        charges: Number(m.charges || 0),
+      })),
+      sessions: sessions.map((s) => ({
+        id: Number(s.id),
+        day: String(s.day || ""),
+        start_time: String(s.start_time || "09:00"),
+        end_time: String(s.end_time || "17:00"),
+        clinic_id: Number(s.clinic_id || 0),
+      })),
+      schedule: weekly.schedule,
+      ratings: ratings.map((r) => ({
+        id: Number(r.id || 0),
+        rating: Number(r.rating || 5),
+        review: String(r.review || r.title || ""),
+        patient_name: reviewerMap.get(Number(r.user_id || 0)) || "Verified Patient",
+        created_at: r.created_at || null,
+      })),
+      default_service_id: defaultServiceId,
+      default_clinic_id: defaultClinicId,
+      pricing: defaultPricing,
+      currency,
     });
   }
 
@@ -856,7 +1107,7 @@ async function handleV1Request(
         clinic_id?: number;
         charges?: number;
       }>(),
-      Clinic.findOne({ status: 1, deleted_at: null }).select("id").lean<{ id: number }>(),
+      Clinic.findOne({ status: 1, deleted_at: null }).select("id name").lean<{ id: number; name?: string }>(),
       getOrCreateWallet(authUser.id),
     ]);
 
@@ -864,17 +1115,31 @@ async function handleV1Request(
     const serviceId = Number(body.service_id || dsm?.service_id || 0);
     const otherPatientId = body.otherpatient_id ? Number(body.otherpatient_id) : null;
 
-    let price = Number(dsm?.charges || 5000);
+    const [serviceDoc, selectedClinicDoc, pricing] = await Promise.all([
+      serviceId > 0
+        ? ClinicsService.findOne({ id: serviceId, deleted_at: null })
+            .select("id name duration_min is_video_consultancy charges")
+            .lean<Record<string, unknown>>()
+        : null,
+      Clinic.findOne({ id: clinicId, deleted_at: null })
+        .select("id name")
+        .lean<{ id: number; name?: string }>(),
+      serviceId > 0 ? calculateServicePricing(serviceId, doctorId, clinicId) : null,
+    ]);
+
+    let price = Number(dsm?.charges || serviceDoc?.charges || 5000);
+    let discountAmount = 0;
     let totalCharge = 0;
     let payable = price;
 
-    if (serviceId > 0) {
-      const pricing = await calculateServicePricing(serviceId, doctorId, clinicId);
-      if (pricing.total_amount > 0) {
-        price = pricing.service_price;
-        totalCharge = Math.max(0, Math.round((pricing.total_amount - pricing.service_price) * 100) / 100);
-        payable = pricing.total_amount;
-      }
+    if (pricing && pricing.total_amount > 0) {
+      price = pricing.service_price;
+      discountAmount = Number(pricing.discount_amount || 0);
+      totalCharge = Math.max(
+        0,
+        Math.round((pricing.total_amount - (pricing.service_price - discountAmount)) * 100) / 100
+      );
+      payable = pricing.total_amount;
     }
 
     const slots = await generateAvailableTimeSlots({
@@ -890,7 +1155,11 @@ async function handleV1Request(
       user_id: authUser.id,
       doctor_id: doctorId,
       clinic_id: clinicId,
+      clinic_name: String(selectedClinicDoc?.name || clinic?.name || "Clinic"),
       service_id: serviceId,
+      service_name: String(serviceDoc?.name || "Medical Consultation"),
+      duration_min: Number(serviceDoc?.duration_min || 30),
+      is_video_consultancy: Number(serviceDoc?.is_video_consultancy || 0),
       schedule_id: scheduleId,
       otherpatient_id: otherPatientId,
       name: String(body.name || authUser.full_name || "Patient"),
@@ -904,8 +1173,10 @@ async function handleV1Request(
       visit_type: String(body.visit_type || "New"),
       message: String(body.message || ""),
       price,
+      discount_amount: discountAmount,
       total_charge: totalCharge,
       payable_price: payable,
+      exclusive_tax_data: pricing?.exclusive_tax_data || [],
       hospital_id: clinicId,
       slug: `booking-${uuid.slice(0, 8)}`,
       uuid,
