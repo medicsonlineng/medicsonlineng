@@ -46,7 +46,10 @@ import {
   getEnrichedClinics,
   getEnrichedDoctors,
   getEnrichedServices,
+  getLocationFilterOptions,
 } from "@/lib/frontend-data";
+import { sortClinicsByDistance } from "@/lib/location";
+import { GET as geocodeRouteGet } from "@/app/api/location/geocode/route";
 import {
   Appointment,
   AppointmentTransaction,
@@ -577,6 +580,103 @@ async function handleV1Request(
       default_service_id: defaultServiceId,
       default_clinic_id: defaultClinicId,
       pricing: defaultPricing,
+      currency,
+    });
+  }
+
+  if (routeLower === "frontend/geocode" && method === "GET") {
+    const geoRes = await geocodeRouteGet(req);
+    const payload = (await geoRes.json().catch(() => ({ status: false, results: [] }))) as Record<string, unknown>;
+    return v1Json(payload, geoRes.status);
+  }
+
+  if (routeLower === "frontend/clinics" && method === "GET") {
+    const rawLat = sp.get("lat");
+    const rawLng = sp.get("lng");
+    const latNum = rawLat !== null && rawLat.trim() !== "" ? Number(rawLat) : NaN;
+    const lngNum = rawLng !== null && rawLng.trim() !== "" ? Number(rawLng) : NaN;
+    const hasGeo =
+      Number.isFinite(latNum) &&
+      Number.isFinite(lngNum) &&
+      latNum >= -90 &&
+      latNum <= 90 &&
+      lngNum >= -180 &&
+      lngNum <= 180;
+
+    const rawRadius = Number(sp.get("radius") || 0);
+    const radiusKm = hasGeo && Number.isFinite(rawRadius) && rawRadius > 0 ? rawRadius : undefined;
+    const cityId = Number(sp.get("city_id") || 0) || undefined;
+    const stateId = Number(sp.get("state_id") || 0) || undefined;
+    const search = sp.get("search")?.trim() || undefined;
+    const limit = Number(sp.get("limit") || 0) || undefined;
+
+    const [clinicsRaw, locOpts] = await Promise.all([
+      getEnrichedClinics({
+        search,
+        cityId,
+        stateId,
+        lat: hasGeo ? latNum : undefined,
+        lng: hasGeo ? lngNum : undefined,
+        radiusKm,
+        limit: !hasGeo ? limit : undefined,
+      }),
+      getLocationFilterOptions(),
+    ]);
+
+    const clinicsLimited = hasGeo && limit && limit > 0 ? clinicsRaw.slice(0, limit) : clinicsRaw;
+    return v1Success(["Clinics fetched successfully."], {
+      clinics: clinicsLimited.map((c) => ({
+        ...c,
+        image_url: toV1AssetUrl(origin, c.file_url, "/img/default.webp"),
+      })),
+      states: locOpts.states,
+      cities: locOpts.cities,
+      has_geo: hasGeo,
+    });
+  }
+
+  if (routeLower.startsWith("frontend/clinics/") && method === "GET") {
+    const clinicId = Number(route.split("/").pop() || 0);
+    if (!clinicId) {
+      return v1Error(["Invalid clinic ID."], 400);
+    }
+
+    const rawLat = sp.get("lat");
+    const rawLng = sp.get("lng");
+    const latNum = rawLat !== null && rawLat.trim() !== "" ? Number(rawLat) : NaN;
+    const lngNum = rawLng !== null && rawLng.trim() !== "" ? Number(rawLng) : NaN;
+    const hasGeo = Number.isFinite(latNum) && Number.isFinite(lngNum);
+
+    const [clinicsRaw, services, doctors, currency] = await Promise.all([
+      getEnrichedClinics({ ids: [clinicId], includeDetails: true }),
+      getEnrichedServices({ clinicId }),
+      getEnrichedDoctors({ clinicId }),
+      getPrimaryCurrency(),
+    ]);
+
+    const baseClinic = clinicsRaw[0];
+    if (!baseClinic) {
+      return v1Error(["Clinic not found."], 404);
+    }
+    const localizedClinic = hasGeo
+      ? sortClinicsByDistance([baseClinic], latNum, lngNum)[0]
+      : baseClinic;
+
+    return v1Success(["Clinic details fetched successfully."], {
+      clinic: {
+        ...localizedClinic,
+        image_url: toV1AssetUrl(origin, localizedClinic.file_url, "/img/default.webp"),
+      },
+      services: services.map((s) => ({
+        ...s,
+        image_url: toV1AssetUrl(origin, s.file_url, "/img/default.webp"),
+      })),
+      doctors: doctors.map((d) => ({
+        ...d,
+        id: d.doctor_id,
+        record_id: d.id,
+        image_url: toV1AssetUrl(origin, d.profile_image, "/img/frontend/doctor-img.jpeg"),
+      })),
       currency,
     });
   }
